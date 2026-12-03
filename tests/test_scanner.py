@@ -1,0 +1,208 @@
+
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from app.analytics.scanner import scan_opportunities
+from app.data.options import OptionChain, OptionContract, OptionQuote
+
+
+@pytest.fixture
+def sample_chain():
+    today = date(2026, 12, 3)
+    expiration = today + timedelta(days=30)
+    now = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+    quotes = []
+
+    contracts = [
+        ("P90", "put", 90, 1.00, 1.10),
+        ("P95", "put", 95, 1.50, 1.60),
+        ("P100", "put", 100, 2.50, 2.60),
+        ("C100", "call", 100, 2.50, 2.60),
+        ("C105", "call", 105, 1.50, 1.60),
+        ("C110", "call", 110, 1.00, 1.10),
+    ]
+
+    for symbol, option_type, strike, bid, ask in contracts:
+        contract = OptionContract(
+            underlying_symbol="TEST",
+            contract_symbol=symbol,
+            option_type=option_type,
+            strike=strike,
+            expiration=expiration,
+            multiplier=100,
+        )
+
+        quotes.append(
+            OptionQuote(
+                contract=contract,
+                bid=bid,
+                ask=ask,
+                volume=500,
+                open_interest=2000,
+                implied_volatility=0.25,
+                underlying_price=100,
+                quote_timestamp=now,
+                source="test",
+            )
+        )
+
+    chain = OptionChain(
+        underlying_symbol="TEST",
+        underlying_price=100,
+        as_of=now,
+        contracts=quotes,
+    )
+
+    return chain, now
+
+
+def test_scanner_finds_all_four_strategies(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    strategies_found = {
+        opportunity.strategy
+        for opportunity in opportunities
+    }
+
+    assert strategies_found == {
+        "bull_put",
+        "bear_call",
+        "bull_call",
+        "bear_put",
+    }
+
+
+@pytest.mark.parametrize(
+    ("strategy", "expected_long", "expected_short"),
+    [
+        ("bull_put", 90, 95),
+        ("bear_call", 110, 105),
+        ("bull_call", 100, 105),
+        ("bear_put", 100, 95),
+    ],
+)
+def test_scanner_selects_correct_strikes(
+    sample_chain,
+    strategy,
+    expected_long,
+    expected_short,
+):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        strategies=(strategy,),
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    assert opportunities
+
+    candidate = next(
+        opportunity
+        for opportunity in opportunities
+        if (
+            opportunity.long_quote.contract.strike == expected_long
+            and opportunity.short_quote.contract.strike == expected_short
+        )
+    )
+
+    assert candidate.long_quote.contract.strike == expected_long
+    assert candidate.short_quote.contract.strike == expected_short
+
+
+def test_scanner_uses_executable_bid_ask_prices(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        strategies=("bull_put",),
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    candidate = next(
+        opportunity
+        for opportunity in opportunities
+        if (
+            opportunity.long_quote.contract.strike == 90
+            and opportunity.short_quote.contract.strike == 95
+        )
+    )
+
+    assert candidate.analysis.long_premium == 1.10
+    assert candidate.analysis.short_premium == 1.50
+    assert candidate.analysis.net_credit == pytest.approx(0.40)
+
+
+def test_scanner_scales_greeks_by_contract_multiplier(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        strategies=("bull_put",),
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    candidate = opportunities[0]
+
+    for metric, value in candidate.greeks_per_share.items():
+        assert candidate.greeks_total[metric] == pytest.approx(
+            value * 100
+        )
+
+
+def test_scanner_skips_missing_implied_volatility(sample_chain):
+    chain, now = sample_chain
+
+    modified_quotes = [
+        quote.model_copy(
+            update={"implied_volatility": None}
+        )
+        if quote.contract.contract_symbol == "P90"
+        else quote
+        for quote in chain.contracts
+    ]
+
+    modified_chain = chain.model_copy(
+        update={"contracts": modified_quotes}
+    )
+
+    opportunities = scan_opportunities(
+        modified_chain,
+        strategies=("bull_put",),
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    assert all(
+        opportunity.long_quote.contract.contract_symbol != "P90"
+        and opportunity.short_quote.contract.contract_symbol != "P90"
+        for opportunity in opportunities
+    )
+
+
+def test_scanner_rejects_naive_current_time(sample_chain):
+    chain, _ = sample_chain
+
+    naive_now = datetime(2026, 12, 3, 12, 0)
+
+    with pytest.raises(ValueError):
+        scan_opportunities(
+            chain,
+            now=naive_now,
+        )
