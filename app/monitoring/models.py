@@ -21,6 +21,13 @@ class AlertCategory(str, Enum):
     PORTFOLIO_CHANGE = "portfolio_change"
 
 
+class AlertChangeType(str, Enum):
+    NEW = "new"
+    WORSENED = "worsened"
+    IMPROVED = "improved"
+    RESOLVED = "resolved"
+
+
 @dataclass(frozen=True)
 class PortfolioAlert:
     alert_id: str
@@ -82,3 +89,59 @@ class PortfolioMonitoringResult:
         ):
             raise ValueError("info_count does not match alerts")
 
+
+@dataclass(frozen=True)
+class AlertChange:
+    change_type: AlertChangeType
+    alert_key: tuple[str, str, str, str]
+    previous_alert: Optional[PortfolioAlert]
+    current_alert: Optional[PortfolioAlert]
+    message: str
+
+
+@dataclass(frozen=True)
+class PortfolioChangeReport:
+    previous_evaluated_at: datetime
+    current_evaluated_at: datetime
+    change_count: int
+    new_count: int
+    worsened_count: int
+    improved_count: int
+    resolved_count: int
+    changes: tuple[AlertChange, ...]
+
+    def __post_init__(self) -> None:
+        if self.previous_evaluated_at.tzinfo is None:
+            raise ValueError(
+                "previous_evaluated_at must be timezone-aware"
+            )
+
+        if self.current_evaluated_at.tzinfo is None:
+            raise ValueError(
+                "current_evaluated_at must be timezone-aware"
+            )
+
+        if self.current_evaluated_at <= self.previous_evaluated_at:
+            raise ValueError(
+                "current evaluation must be later than previous evaluation"
+            )
+
+        if self.change_count != len(self.changes):
+            raise ValueError("change_count does not match changes")
+
+        expected_counts = {
+            AlertChangeType.NEW: self.new_count,
+            AlertChangeType.WORSENED: self.worsened_count,
+            AlertChangeType.IMPROVED: self.improved_count,
+            AlertChangeType.RESOLVED: self.resolved_count,
+        }
+
+        for change_type, expected in expected_counts.items():
+            actual = sum(
+                change.change_type == change_type
+                for change in self.changes
+            )
+            if expected != actual:
+                raise ValueError(
+                    f"{change_type.value} count does not match changes"
+                )
