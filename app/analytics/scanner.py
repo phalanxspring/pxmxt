@@ -5,11 +5,13 @@ from math import isfinite
 
 from app.analytics.pricing import black_scholes, combine_greeks
 from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
+from app.analytics.expected_value import calculate_expected_value
 from app.data.filters import filter_chain
 from app.data.options import OptionChain, OptionQuote
 from app.analytics.probability import (
     probability_of_profit as calculate_probability_of_profit,
 )
+
 
 SUPPORTED_STRATEGIES = (
     "bull_put",
@@ -27,6 +29,10 @@ class SpreadOpportunity:
     analysis: SpreadAnalysis
     probability_of_profit: float
     probability_volatility: float
+    expected_gross_pnl: float
+    commission_cost: float
+    expected_net_pnl: float
+    expected_return_on_risk: float
     greeks_per_share: dict[str, float]
     greeks_total: dict[str, float]
 
@@ -46,6 +52,7 @@ def scan_opportunities(
     quantity: int = 1,
     risk_free_rate: float = 0.0,
     dividend_yield: float = 0.0,
+    commission_per_contract_per_leg: float = 0.0,
     min_dte: int = 7,
     max_dte: int = 60,
     min_volume: int = 50,
@@ -68,13 +75,13 @@ def scan_opportunities(
 
     Greeks are calculated using each contract's implied volatility.
 
-    greeks_per_share includes the requested contract quantity,
-    but excludes the contract multiplier.
+    POP and expected value use the same breakeven-interpolated
+    implied volatility.
 
-    greeks_total includes both quantity and contract multiplier.
+    Greeks per share include quantity but exclude multiplier.
+    Total Greeks include both quantity and contract multiplier.
 
-    Ranking is by maximum-profit / maximum-loss ratio.
-    This is not an expected-return or probability-of-profit ranking.
+    Commission is specified per contract per leg.
     """
 
     if now is None:
@@ -92,9 +99,16 @@ def scan_opportunities(
 
     if not all(
         isfinite(value)
-        for value in (risk_free_rate, dividend_yield)
+        for value in (
+            risk_free_rate,
+            dividend_yield,
+            commission_per_contract_per_leg,
+        )
     ):
-        raise ValueError("Interest rate and dividend yield must be finite.")
+        raise ValueError("Rates and commission must be finite.")
+
+    if commission_per_contract_per_leg < 0:
+        raise ValueError("Commission cannot be negative.")
 
     if not strategies:
         raise ValueError("At least one strategy must be selected.")
@@ -133,11 +147,9 @@ def scan_opportunities(
                 first_contract = first.contract
                 second_contract = second.contract
 
-                # Both legs must expire together.
                 if first_contract.expiration != second_contract.expiration:
                     continue
 
-                # Both legs must have the same contract multiplier.
                 if first_contract.multiplier != second_contract.multiplier:
                     continue
 
@@ -155,7 +167,6 @@ def scan_opportunities(
                 long_contract = long_quote.contract
                 short_contract = short_quote.contract
 
-                # Both legs require usable market implied volatility.
                 long_iv = long_quote.implied_volatility
                 short_iv = short_quote.implied_volatility
 
@@ -163,7 +174,7 @@ def scan_opportunities(
                     continue
 
                 dte = (
-                    long_quote.contract.expiration - now.date()
+                    long_contract.expiration - now.date()
                 ).days
 
                 if dte <= 0:
@@ -172,7 +183,6 @@ def scan_opportunities(
                 time_to_expiry = dte / 365.0
 
                 try:
-                    # Conservative executable-side premium estimates.
                     long_premium = long_quote.ask
                     short_premium = short_quote.bid
 
@@ -211,8 +221,6 @@ def scan_opportunities(
                         (short_greeks, -1, quantity),
                     ])
 
-                    # Estimate IV at the spread breakeven by
-                    # interpolating between the two option legs.
                     strike_distance = (
                         short_contract.strike - long_contract.strike
                     )
@@ -242,8 +250,19 @@ def scan_opportunities(
                         dividend_yield=dividend_yield,
                     )
 
+                    expected_value = calculate_expected_value(
+                        analysis,
+                        spot=chain.underlying_price,
+                        time_to_expiry=time_to_expiry,
+                        volatility=breakeven_iv,
+                        risk_free_rate=risk_free_rate,
+                        dividend_yield=dividend_yield,
+                        commission_per_contract_per_leg=(
+                            commission_per_contract_per_leg
+                        ),
+                    )
+
                 except ValueError:
-                    # Invalid prices or model inputs make this candidate unusable.
                     continue
 
                 multiplier = long_contract.multiplier
@@ -261,12 +280,23 @@ def scan_opportunities(
                         analysis=analysis,
                         probability_of_profit=pop,
                         probability_volatility=breakeven_iv,
+                        expected_gross_pnl=(
+                            expected_value.expected_gross_pnl
+                        ),
+                        commission_cost=(
+                            expected_value.commission_cost
+                        ),
+                        expected_net_pnl=(
+                            expected_value.expected_net_pnl
+                        ),
+                        expected_return_on_risk=(
+                            expected_value.expected_return_on_risk
+                        ),
                         greeks_per_share=combined,
                         greeks_total=total_greeks,
                     )
                 )
 
-    # Highest maximum-profit / maximum-loss ratio first.
     opportunities.sort(
         key=lambda item: (
             -item.risk_reward_ratio,
