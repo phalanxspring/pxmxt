@@ -7,7 +7,9 @@ from app.analytics.pricing import black_scholes, combine_greeks
 from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
 from app.data.filters import filter_chain
 from app.data.options import OptionChain, OptionQuote
-
+from app.analytics.probability import (
+    probability_of_profit as calculate_probability_of_profit,
+)
 
 SUPPORTED_STRATEGIES = (
     "bull_put",
@@ -23,6 +25,8 @@ class SpreadOpportunity:
     long_quote: OptionQuote
     short_quote: OptionQuote
     analysis: SpreadAnalysis
+    probability_of_profit: float
+    probability_volatility: float
     greeks_per_share: dict[str, float]
     greeks_total: dict[str, float]
 
@@ -147,7 +151,7 @@ def scan_opportunities(
                         long_quote, short_quote = first, second
                     else:
                         long_quote, short_quote = second, first
-               
+
                 long_contract = long_quote.contract
                 short_contract = short_quote.contract
 
@@ -207,6 +211,37 @@ def scan_opportunities(
                         (short_greeks, -1, quantity),
                     ])
 
+                    # Estimate IV at the spread breakeven by
+                    # interpolating between the two option legs.
+                    strike_distance = (
+                        short_contract.strike - long_contract.strike
+                    )
+
+                    breakeven_position = (
+                        analysis.breakeven - long_contract.strike
+                    ) / strike_distance
+
+                    breakeven_iv = (
+                        long_iv
+                        + breakeven_position * (short_iv - long_iv)
+                    )
+
+                    direction = (
+                        "above"
+                        if strategy in ("bull_put", "bull_call")
+                        else "below"
+                    )
+
+                    pop = calculate_probability_of_profit(
+                        spot=chain.underlying_price,
+                        breakeven=analysis.breakeven,
+                        time_to_expiry=time_to_expiry,
+                        volatility=breakeven_iv,
+                        direction=direction,
+                        risk_free_rate=risk_free_rate,
+                        dividend_yield=dividend_yield,
+                    )
+
                 except ValueError:
                     # Invalid prices or model inputs make this candidate unusable.
                     continue
@@ -224,6 +259,8 @@ def scan_opportunities(
                         long_quote=long_quote,
                         short_quote=short_quote,
                         analysis=analysis,
+                        probability_of_profit=pop,
+                        probability_volatility=breakeven_iv,
                         greeks_per_share=combined,
                         greeks_total=total_greeks,
                     )

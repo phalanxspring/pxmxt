@@ -206,3 +206,58 @@ def test_scanner_rejects_naive_current_time(sample_chain):
             chain,
             now=naive_now,
         )
+
+
+def test_scanner_includes_probability_of_profit(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    assert opportunities
+
+    for opportunity in opportunities:
+        assert 0.0 <= opportunity.probability_of_profit <= 1.0
+        assert opportunity.probability_volatility > 0.0
+
+
+def test_credit_spread_probability_direction(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        strategies=("bull_put", "bear_call"),
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    assert opportunities
+
+    for opportunity in opportunities:
+        assert opportunity.probability_of_profit > 0.5
+
+
+def test_scanner_probability_uses_interpolated_volatility(sample_chain):
+    chain, now = sample_chain
+
+    opportunities = scan_opportunities(
+        chain,
+        min_volume=0,
+        min_open_interest=0,
+        now=now,
+    )
+
+    assert opportunities
+
+    for opportunity in opportunities:
+        long_iv = opportunity.long_quote.implied_volatility
+        short_iv = opportunity.short_quote.implied_volatility
+
+        assert opportunity.probability_volatility == pytest.approx(
+            (long_iv + short_iv) / 2
+        )
