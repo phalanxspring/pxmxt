@@ -10,6 +10,7 @@ from app.database.repositories.lifecycle import (
     get_alert_lifecycle,
     get_alert_lifecycle_history,
     list_open_alert_lifecycles,
+    list_open_alert_lifecycles_page,
 )
 from app.monitoring.models import (
     AlertLifecycleStatus,
@@ -36,7 +37,6 @@ def list_open_alerts(
     Results include active and acknowledged alerts by default.
     Optionally filter by lifecycle status.
     """
-
     if status == AlertLifecycleStatus.RESOLVED:
         raise ValueError(
             "list_open_alerts only supports active or acknowledged alerts"
@@ -48,6 +48,33 @@ def list_open_alerts(
         return list_open_alert_lifecycles(
             session,
             status=status,
+        )
+
+
+def list_open_alerts_page(
+    session: Session,
+    status: AlertLifecycleStatus | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[PortfolioAlertLifecycle], int]:
+    """
+    List one page of unresolved alerts and the total matching count.
+
+    Pagination is performed by the database rather than in memory.
+    """
+    if status == AlertLifecycleStatus.RESOLVED:
+        raise ValueError(
+            "list_open_alerts_page only supports active or acknowledged alerts"
+        )
+
+    _require_clean_session(session)
+
+    with session.begin():
+        return list_open_alert_lifecycles_page(
+            session,
+            status=status,
+            limit=limit,
+            offset=offset,
         )
 
 

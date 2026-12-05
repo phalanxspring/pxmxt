@@ -1,9 +1,11 @@
+
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from app.api.dependencies import get_db_session
 from app.database.services.lifecycle import acknowledge_portfolio_alert
@@ -30,10 +32,11 @@ def api_client(db_session):
 
     app.dependency_overrides[get_db_session] = override_get_db_session
 
-    with TestClient(app) as client:
-        yield client
-
-    app.dependency_overrides.clear()
+    try:
+        with TestClient(app) as client:
+            yield client
+    finally:
+        app.dependency_overrides.clear()
 
 
 def make_alert(
@@ -75,14 +78,19 @@ def make_result(
     )
 
 
-def create_alert(db_session, alert: PortfolioAlert | None = None) -> int:
+def create_alert(
+    db_session,
+    alert: PortfolioAlert | None = None,
+) -> int:
     """Persist one alert and return its lifecycle ID."""
+
+    metric = alert.metric if alert is not None else "max_delta"
 
     save_monitoring_cycle(
         db_session,
         make_result(
             BASE_TIME,
-            *( [alert] if alert is not None else [] ),
+            *([alert] if alert is not None else []),
         ),
     )
 
@@ -94,14 +102,33 @@ def create_alert(db_session, alert: PortfolioAlert | None = None) -> int:
         db_session,
         (
             AlertCategory.RISK_LIMIT.value,
-            alert.metric if alert is not None else "max_delta",
+            metric,
             "",
             "",
         ),
     )
+
     db_session.commit()
 
     return records[0].id
+
+
+def create_alert_collection(
+    db_session,
+    count: int,
+    evaluated_at: datetime = BASE_TIME,
+) -> None:
+    """Persist several uniquely identified alerts in one monitoring cycle."""
+
+    alerts = [
+        make_alert(f"metric_{index:03d}")
+        for index in range(count)
+    ]
+
+    save_monitoring_cycle(
+        db_session,
+        make_result(evaluated_at, *alerts),
+    )
 
 
 def test_health_endpoint(api_client):
@@ -254,6 +281,209 @@ def test_list_alerts_rejects_resolved_status(api_client):
     )
 
     assert response.status_code == 422
+
+
+def test_list_alerts_pagination_boundaries(api_client, db_session):
+    create_alert_collection(db_session, 3)
+
+    single_item = api_client.get(
+        "/api/v1/alerts",
+        params={"limit": 1, "offset": 0},
+    )
+
+    beyond_end = api_client.get(
+        "/api/v1/alerts",
+        params={"limit": 2, "offset": 100},
+    )
+
+    assert single_item.status_code == 200
+    assert single_item.json()["total"] == 3
+    assert len(single_item.json()["items"]) == 1
+
+    assert beyond_end.status_code == 200
+    assert beyond_end.json()["total"] == 3
+    assert beyond_end.json()["items"] == []
+    assert beyond_end.json()["limit"] == 2
+    assert beyond_end.json()["offset"] == 100
+
+
+def test_list_alerts_uses_stable_order_for_equal_timestamps(
+    api_client,
+    db_session,
+):
+    create_alert_collection(db_session, 4)
+
+    response = api_client.get("/api/v1/alerts")
+
+    assert response.status_code == 200
+
+    items = response.json()["items"]
+
+    lifecycle_ids = [
+        item["lifecycle_id"]
+        for item in items
+    ]
+
+    assert len(lifecycle_ids) == 4
+    assert lifecycle_ids == sorted(lifecycle_ids, reverse=True)
+
+
+
+def test_list_alerts_status_filter_returns_filtered_total(
+    api_client,
+    db_session,
+):
+    create_alert_collection(db_session, 3)
+
+    from app.database.repositories.lifecycle import (
+        get_alert_lifecycle_history,
+    )
+
+    acknowledged_records = get_alert_lifecycle_history(
+        db_session,
+        (
+            AlertCategory.RISK_LIMIT.value,
+            "metric_001",
+            "",
+            "",
+        ),
+    )
+
+    assert len(acknowledged_records) == 1
+
+    lifecycle_id = acknowledged_records[0].id
+
+    # End the read transaction before calling the service layer.
+    db_session.commit()
+
+    acknowledge_portfolio_alert(
+        db_session,
+        lifecycle_id,
+        "pagination-test-user",
+        BASE_TIME + timedelta(minutes=1),
+    )
+
+    active_response = api_client.get(
+        "/api/v1/alerts",
+        params={"status": "active"},
+    )
+
+    acknowledged_response = api_client.get(
+        "/api/v1/alerts",
+        params={"status": "acknowledged"},
+    )
+
+    assert active_response.status_code == 200
+    assert acknowledged_response.status_code == 200
+
+    assert active_response.json()["total"] == 2
+    assert acknowledged_response.json()["total"] == 1
+
+    assert all(
+        item["status"] == "active"
+        for item in active_response.json()["items"]
+    )
+
+    assert all(
+        item["status"] == "acknowledged"
+        for item in acknowledged_response.json()["items"]
+    )
+
+
+def test_list_alerts_returns_consistent_large_collection_pages(
+    api_client,
+    db_session,
+):
+    create_alert_collection(db_session, 7)
+
+    first_page = api_client.get(
+        "/api/v1/alerts",
+        params={"limit": 3, "offset": 0},
+    )
+
+    second_page = api_client.get(
+        "/api/v1/alerts",
+        params={"limit": 3, "offset": 3},
+    )
+
+    third_page = api_client.get(
+        "/api/v1/alerts",
+        params={"limit": 3, "offset": 6},
+    )
+
+    assert first_page.status_code == 200
+    assert second_page.status_code == 200
+    assert third_page.status_code == 200
+
+    first_items = first_page.json()["items"]
+    second_items = second_page.json()["items"]
+    third_items = third_page.json()["items"]
+
+    assert first_page.json()["total"] == 7
+    assert second_page.json()["total"] == 7
+    assert third_page.json()["total"] == 7
+
+    assert len(first_items) == 3
+    assert len(second_items) == 3
+    assert len(third_items) == 1
+
+    all_ids = [
+        item["lifecycle_id"]
+        for item in first_items + second_items + third_items
+    ]
+
+    assert len(all_ids) == 7
+    assert len(set(all_ids)) == 7
+
+
+def test_list_alerts_batches_snapshot_lookup(
+    api_client,
+    db_session,
+):
+    create_alert_collection(db_session, 5)
+
+    snapshot_queries = []
+
+    def count_snapshot_queries(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        normalized = statement.lower()
+
+        if (
+            "from portfolio_alerts" in normalized
+            and "join monitoring_snapshots" in normalized
+        ):
+            snapshot_queries.append(statement)
+
+    engine = db_session.get_bind()
+
+    event.listen(
+        engine,
+        "before_cursor_execute",
+        count_snapshot_queries,
+    )
+
+    try:
+        response = api_client.get("/api/v1/alerts")
+    finally:
+        event.remove(
+            engine,
+            "before_cursor_execute",
+            count_snapshot_queries,
+        )
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 5
+    assert len(response.json()["items"]) == 5
+
+    # All five lifecycle records should be resolved through one
+    # batched snapshot query rather than five individual queries.
+    assert len(snapshot_queries) == 1
 
 
 def test_get_alert_returns_details(api_client, db_session):

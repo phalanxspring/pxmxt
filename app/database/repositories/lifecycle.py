@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database.models import PortfolioAlertLifecycleRecord
@@ -262,3 +262,57 @@ def list_open_alert_lifecycles(
     records = session.execute(statement).scalars().all()
 
     return [_to_domain(record) for record in records]
+
+
+def list_open_alert_lifecycles_page(
+    session: Session,
+    status: AlertLifecycleStatus | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[PortfolioAlertLifecycle], int]:
+    """
+    Retrieve one page of unresolved lifecycle episodes and total count.
+
+    The total count applies to the complete filtered result, not
+    just the returned page.
+    """
+    if status is not None and not isinstance(
+        status, AlertLifecycleStatus
+    ):
+        raise TypeError("status must be an AlertLifecycleStatus or None")
+
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("limit must be a positive integer")
+
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("offset must be a non-negative integer")
+
+    filters = [
+        PortfolioAlertLifecycleRecord.resolved_at.is_(None)
+    ]
+
+    if status is not None:
+        filters.append(
+            PortfolioAlertLifecycleRecord.status == status.value
+        )
+
+    total = session.execute(
+        select(func.count())
+        .select_from(PortfolioAlertLifecycleRecord)
+        .where(*filters)
+    ).scalar_one()
+
+    statement = (
+        select(PortfolioAlertLifecycleRecord)
+        .where(*filters)
+        .order_by(
+            PortfolioAlertLifecycleRecord.last_seen_at.desc(),
+            PortfolioAlertLifecycleRecord.id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+
+    records = session.execute(statement).scalars().all()
+
+    return [_to_domain(record) for record in records], total

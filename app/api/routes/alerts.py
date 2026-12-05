@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_db_session
@@ -12,11 +12,12 @@ from app.database.models import (
 from app.database.services.lifecycle import (
     get_alert_lifecycle_details,
     get_alert_lifecycle_history_for_key,
-    list_open_alerts,
+    list_open_alerts_page,
 )
 from app.monitoring.models import (
     AlertCategory,
     AlertLifecycleStatus,
+    PortfolioAlertLifecycle,
 )
 from app.schemas.alerts import (
     AlertListResponse,
@@ -30,42 +31,89 @@ router = APIRouter(
 )
 
 
-def _alert_record_for_lifecycle(
+def _alert_records_for_lifecycles(
     session: Session,
-    lifecycle,
-) -> PortfolioAlertRecord | None:
-    """Find the alert from the snapshot matching the lifecycle's last sighting."""
+    lifecycles: list[PortfolioAlertLifecycle],
+) -> dict[int, PortfolioAlertRecord]:
+    """
+    Retrieve matching snapshot alert records for multiple lifecycles.
 
-    category, metric, underlying_symbol, position_id = (
-        lifecycle.alert_key
-    )
+    Uses one query for the entire collection rather than issuing
+    one query per lifecycle.
+
+    If multiple snapshot records match the same lifecycle identity
+    and timestamp, the record with the highest ID is selected.
+    """
+    if not lifecycles:
+        return {}
+
+    conditions = []
+
+    for lifecycle in lifecycles:
+        category, metric, underlying_symbol, position_id = (
+            lifecycle.alert_key
+        )
+
+        conditions.append(
+            and_(
+                MonitoringSnapshotRecord.evaluated_at
+                == lifecycle.last_seen_at,
+                PortfolioAlertRecord.category == category,
+                PortfolioAlertRecord.metric == metric,
+                PortfolioAlertRecord.underlying_symbol
+                == (underlying_symbol or None),
+                PortfolioAlertRecord.position_id
+                == (position_id or None),
+            )
+        )
 
     statement = (
-        select(PortfolioAlertRecord)
+        select(
+            PortfolioAlertRecord,
+            MonitoringSnapshotRecord.evaluated_at,
+        )
         .join(
             MonitoringSnapshotRecord,
             PortfolioAlertRecord.snapshot_id
             == MonitoringSnapshotRecord.id,
         )
-        .where(
-            MonitoringSnapshotRecord.evaluated_at
-            == lifecycle.last_seen_at,
-            PortfolioAlertRecord.category == category,
-            PortfolioAlertRecord.metric == metric,
-            PortfolioAlertRecord.underlying_symbol
-            == (underlying_symbol or None),
-            PortfolioAlertRecord.position_id
-            == (position_id or None),
-        )
+        .where(or_(*conditions))
         .order_by(PortfolioAlertRecord.id.desc())
-        .limit(1)
     )
 
-    return session.execute(statement).scalar_one_or_none()
+    rows = session.execute(statement).all()
+
+    alerts_by_key = {}
+
+    for alert, evaluated_at in rows:
+        key = (
+            evaluated_at,
+            alert.category,
+            alert.metric,
+            alert.underlying_symbol or "",
+            alert.position_id or "",
+        )
+
+        # Results are ordered by descending alert ID, so the first
+        # matching record is the newest one for this identity.
+        alerts_by_key.setdefault(key, alert)
+
+    return {
+        lifecycle.id: alerts_by_key.get(
+            (
+                lifecycle.last_seen_at,
+                lifecycle.alert_key[0],
+                lifecycle.alert_key[1],
+                lifecycle.alert_key[2],
+                lifecycle.alert_key[3],
+            )
+        )
+        for lifecycle in lifecycles
+    }
 
 
 def _present_alert(
-    lifecycle,
+    lifecycle: PortfolioAlertLifecycle,
     alert: PortfolioAlertRecord | None,
 ) -> AlertResponse:
     """Combine persisted alert data with its lifecycle state."""
@@ -111,24 +159,31 @@ def get_alerts(
     if status == AlertLifecycleStatus.RESOLVED:
         raise HTTPException(
             status_code=422,
-            detail="The alerts list only supports active or acknowledged status",
+            detail=(
+                "The alerts list only supports active or "
+                "acknowledged status"
+            ),
         )
 
-    lifecycles = list_open_alerts(
+    lifecycles, total = list_open_alerts_page(
         session,
         status=status,
+        limit=limit,
+        offset=offset,
     )
 
-    total = len(lifecycles)
-    page = lifecycles[offset : offset + limit]
-
     with session.begin():
+        alert_records = _alert_records_for_lifecycles(
+            session,
+            lifecycles,
+        )
+
         items = [
             _present_alert(
                 lifecycle,
-                _alert_record_for_lifecycle(session, lifecycle),
+                alert_records.get(lifecycle.id),
             )
-            for lifecycle in page
+            for lifecycle in lifecycles
         ]
 
     return AlertListResponse(
@@ -168,10 +223,15 @@ def get_alert_history(
     )
 
     with session.begin():
+        alert_records = _alert_records_for_lifecycles(
+            session,
+            lifecycles,
+        )
+
         return [
             _present_alert(
                 lifecycle,
-                _alert_record_for_lifecycle(session, lifecycle),
+                alert_records.get(lifecycle.id),
             )
             for lifecycle in lifecycles
         ]
@@ -196,9 +256,12 @@ def get_alert(
         )
 
     with session.begin():
-        alert = _alert_record_for_lifecycle(
+        alert_records = _alert_records_for_lifecycles(
             session,
-            lifecycle,
+            [lifecycle],
         )
 
-    return _present_alert(lifecycle, alert)
+    return _present_alert(
+        lifecycle,
+        alert_records.get(lifecycle.id),
+    )
