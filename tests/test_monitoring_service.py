@@ -218,3 +218,69 @@ def test_monitoring_cycle_rejects_session_with_active_transaction(
         save_monitoring_cycle(db_session, result)
 
     db_session.rollback()
+
+
+def test_monitoring_cycle_rejects_duplicate_timestamp_without_saving(
+    db_session,
+):
+    evaluated_at = datetime.now(timezone.utc)
+
+    first_result = make_monitoring_result(evaluated_at)
+
+    first_cycle = save_monitoring_cycle(
+        db_session,
+        first_result,
+    )
+
+    duplicate_result = make_monitoring_result(
+        evaluated_at,
+        alerts=(make_warning_alert(),),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="current snapshot must be later than previous snapshot",
+    ):
+        save_monitoring_cycle(db_session, duplicate_result)
+
+    latest = get_latest_monitoring_snapshot(db_session)
+
+    assert latest is not None
+    snapshot_id, saved_result = latest
+
+    assert snapshot_id == first_cycle.snapshot_id
+    assert saved_result.evaluated_at == evaluated_at
+
+
+def test_monitoring_cycle_rejects_out_of_order_timestamp_without_saving(
+    db_session,
+):
+    evaluated_at = datetime.now(timezone.utc)
+
+    first_result = make_monitoring_result(
+        evaluated_at + timedelta(minutes=10)
+    )
+
+    first_cycle = save_monitoring_cycle(
+        db_session,
+        first_result,
+    )
+
+    earlier_result = make_monitoring_result(
+        evaluated_at + timedelta(minutes=5),
+        alerts=(make_warning_alert(),),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="current snapshot must be later than previous snapshot",
+    ):
+        save_monitoring_cycle(db_session, earlier_result)
+
+    latest = get_latest_monitoring_snapshot(db_session)
+
+    assert latest is not None
+    snapshot_id, saved_result = latest
+
+    assert snapshot_id == first_cycle.snapshot_id
+    assert saved_result.evaluated_at == first_result.evaluated_at
