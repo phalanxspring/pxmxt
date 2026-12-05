@@ -250,6 +250,38 @@ class TestPortfolioChangeDetection(unittest.TestCase):
         self.assertEqual(result.improved_count, 1)
         self.assertEqual(result.resolved_count, 1)
 
+    def test_duplicate_identity_in_previous_snapshot_is_rejected(self):
+        first = self.make_alert(
+            alert_id="alert-1",
+            observed=120.0,
+        )
+        duplicate = self.make_alert(
+            alert_id="alert-2",
+            observed=150.0,
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "previous snapshot contains duplicate alert identity",
+        ):
+            self.compare([first, duplicate], [])
+
+    def test_duplicate_identity_in_current_snapshot_is_rejected(self):
+        first = self.make_alert(
+            alert_id="alert-1",
+            observed=120.0,
+        )
+        duplicate = self.make_alert(
+            alert_id="alert-2",
+            observed=150.0,
+        )
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "current snapshot contains duplicate alert identity",
+        ):
+            self.compare([], [first, duplicate])
+
     def test_same_timestamp_is_rejected(self):
         snapshot = self.make_snapshot([], self.timestamp)
 

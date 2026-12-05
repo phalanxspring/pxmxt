@@ -27,9 +27,31 @@ def _alert_key(alert) -> tuple[str, str, str, str]:
     )
 
 
+def _index_alerts(
+    alerts,
+    snapshot_name: str,
+) -> dict[tuple[str, str, str, str], object]:
+    """Index alerts while rejecting duplicate stable identities."""
+    indexed = {}
+
+    for alert in alerts:
+        key = _alert_key(alert)
+
+        if key in indexed:
+            raise ValueError(
+                f"{snapshot_name} snapshot contains duplicate "
+                f"alert identity: {key!r}"
+            )
+
+        indexed[key] = alert
+
+    return indexed
+
+
 def _format_value(value: float | None) -> str:
     if value is None:
         return "unavailable"
+
     return f"{value:.4f}"
 
 
@@ -45,6 +67,8 @@ def compare_monitoring_snapshots(
     Severity changes are evaluated independently from changes in
     observed numerical values. Numerical movement is reported when
     the alert remains at the same severity.
+
+    Duplicate alert identities within either snapshot are rejected.
 
     This function does not infer position openings or closures.
     """
@@ -63,15 +87,15 @@ def compare_monitoring_snapshots(
             "current snapshot must be later than previous snapshot"
         )
 
-    previous_alerts = {
-        _alert_key(alert): alert
-        for alert in previous.alerts
-    }
+    previous_alerts = _index_alerts(
+        previous.alerts,
+        "previous",
+    )
 
-    current_alerts = {
-        _alert_key(alert): alert
-        for alert in current.alerts
-    }
+    current_alerts = _index_alerts(
+        current.alerts,
+        "current",
+    )
 
     changes: list[AlertChange] = []
 
@@ -146,14 +170,16 @@ def compare_monitoring_snapshots(
         if old.observed_value != new.observed_value:
             changes.append(
                 AlertChange(
-                    change_type=AlertChangeType.IMPROVED
-                    if (
-                        old.observed_value is not None
-                        and new.observed_value is not None
-                        and abs(new.observed_value)
-                        < abs(old.observed_value)
-                    )
-                    else AlertChangeType.WORSENED,
+                    change_type=(
+                        AlertChangeType.IMPROVED
+                        if (
+                            old.observed_value is not None
+                            and new.observed_value is not None
+                            and abs(new.observed_value)
+                            < abs(old.observed_value)
+                        )
+                        else AlertChangeType.WORSENED
+                    ),
                     alert_key=key,
                     previous_alert=old,
                     current_alert=new,
