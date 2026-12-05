@@ -5,7 +5,7 @@ import os
 from collections.abc import Generator
 
 from dotenv import load_dotenv
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.database.base import Base
@@ -29,6 +29,9 @@ def create_database_engine(
         "sqlite:///./trading_platform.db",
     )
 
+    if not url.strip():
+        raise ValueError("DATABASE_URL must not be empty")
+
     if echo is None:
         echo = os.getenv("DATABASE_ECHO", "false").lower() in {
             "1",
@@ -41,12 +44,28 @@ def create_database_engine(
     if url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
 
-    return create_engine(
+    database_engine = create_engine(
         url,
         echo=echo,
         pool_pre_ping=True,
         connect_args=connect_args,
     )
+
+    if database_engine.dialect.name == "sqlite":
+
+        @event.listens_for(database_engine, "connect")
+        def enable_sqlite_foreign_keys(
+            dbapi_connection,
+            connection_record,
+        ):
+            """Enable SQLite foreign-key enforcement per connection."""
+            cursor = dbapi_connection.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+            finally:
+                cursor.close()
+
+    return database_engine
 
 
 def create_session_factory(
