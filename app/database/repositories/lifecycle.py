@@ -231,3 +231,34 @@ def acknowledge_alert(
     session.flush()
 
     return _to_domain(record)
+
+
+def list_open_alert_lifecycles(
+    session: Session,
+    status: AlertLifecycleStatus | None = None,
+) -> list[PortfolioAlertLifecycle]:
+    """Retrieve unresolved lifecycle episodes, optionally by status."""
+    if status is not None and not isinstance(
+        status, AlertLifecycleStatus
+    ):
+        raise TypeError("status must be an AlertLifecycleStatus or None")
+
+    statement = select(
+        PortfolioAlertLifecycleRecord
+    ).where(
+        PortfolioAlertLifecycleRecord.resolved_at.is_(None)
+    )
+
+    if status is not None:
+        statement = statement.where(
+            PortfolioAlertLifecycleRecord.status == status.value
+        )
+
+    statement = statement.order_by(
+        PortfolioAlertLifecycleRecord.last_seen_at.desc(),
+        PortfolioAlertLifecycleRecord.id.desc(),
+    )
+
+    records = session.execute(statement).scalars().all()
+
+    return [_to_domain(record) for record in records]
