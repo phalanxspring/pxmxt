@@ -263,6 +263,7 @@ def test_save_changes_rejects_timestamp_mismatch(db_session):
     assert restored == ()
 
 
+
 def test_save_changes_rejects_duplicate_persistence(db_session):
     start = datetime.now(timezone.utc)
     later = start + timedelta(minutes=5)
@@ -302,6 +303,10 @@ def test_save_changes_rejects_duplicate_persistence(db_session):
         report,
     )
 
+    # The caller commits the successful transaction.
+    db_session.commit()
+
+    # A duplicate insert must violate the unique constraint.
     with pytest.raises(Exception):
         save_alert_changes(
             db_session,
@@ -310,10 +315,13 @@ def test_save_changes_rejects_duplicate_persistence(db_session):
             report,
         )
 
+    # The caller rolls back the failed transaction.
+    db_session.rollback()
+
     restored = get_alert_changes(
         db_session,
         previous_id,
         current_id,
     )
 
-    assert len(restored) == report.change_count
+    assert len(restored) == len(report.changes)

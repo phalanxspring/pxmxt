@@ -21,10 +21,9 @@ def save_monitoring_snapshot(
     result: PortfolioMonitoringResult,
 ) -> int:
     """
-    Persist a complete monitoring snapshot and its alerts.
+    Add a monitoring snapshot and its alerts to the current transaction.
 
-    The snapshot and all associated alerts are committed atomically.
-    Returns the generated database snapshot ID.
+    The caller owns transaction commit and rollback.
     """
     if not isinstance(result, PortfolioMonitoringResult):
         raise TypeError(
@@ -55,47 +54,30 @@ def save_monitoring_snapshot(
             )
         )
 
-    try:
-        session.add(snapshot)
-        session.flush()
-        snapshot_id = snapshot.id
-        session.commit()
-        return snapshot_id
-    except Exception:
-        session.rollback()
-        raise
+    session.add(snapshot)
+    session.flush()
+
+    return snapshot.id
 
 
-def get_monitoring_snapshot(
-    session: Session,
-    snapshot_id: int,
-) -> PortfolioMonitoringResult | None:
-    """Retrieve a snapshot and reconstruct its monitoring result."""
-    statement = (
-        select(MonitoringSnapshotRecord)
-        .options(joinedload(MonitoringSnapshotRecord.alerts))
-        .where(MonitoringSnapshotRecord.id == snapshot_id)
-    )
-
-    snapshot = session.execute(statement).unique().scalar_one_or_none()
-
-    if snapshot is None:
-        return None
-
+def _to_monitoring_result(
+    snapshot: MonitoringSnapshotRecord,
+) -> PortfolioMonitoringResult:
+    """Convert a database snapshot into its domain model."""
     alerts = tuple(
         PortfolioAlert(
-            alert_id=record.alert_id,
-            category=AlertCategory(record.category),
-            severity=AlertSeverity(record.severity),
-            metric=record.metric,
-            message=record.message,
-            observed_value=record.observed_value,
-            threshold_value=record.threshold_value,
-            underlying_symbol=record.underlying_symbol,
-            position_id=record.position_id,
-            created_at=record.created_at,
+            alert_id=alert.alert_id,
+            category=AlertCategory(alert.category),
+            severity=AlertSeverity(alert.severity),
+            metric=alert.metric,
+            message=alert.message,
+            observed_value=alert.observed_value,
+            threshold_value=alert.threshold_value,
+            underlying_symbol=alert.underlying_symbol,
+            position_id=alert.position_id,
+            created_at=alert.created_at,
         )
-        for record in snapshot.alerts
+        for alert in snapshot.alerts
     )
 
     return PortfolioMonitoringResult(
@@ -108,12 +90,39 @@ def get_monitoring_snapshot(
     )
 
 
+def get_monitoring_snapshot(
+    session: Session,
+    snapshot_id: int,
+) -> PortfolioMonitoringResult | None:
+    """Retrieve one monitoring snapshot by its database ID."""
+    statement = (
+        select(MonitoringSnapshotRecord)
+        .options(joinedload(MonitoringSnapshotRecord.alerts))
+        .where(MonitoringSnapshotRecord.id == snapshot_id)
+    )
+
+    snapshot = (
+        session.execute(statement)
+        .unique()
+        .scalar_one_or_none()
+    )
+
+    if snapshot is None:
+        return None
+
+    return _to_monitoring_result(snapshot)
+
+
 def get_latest_monitoring_snapshots(
     session: Session,
     limit: int = 10,
 ) -> list[PortfolioMonitoringResult]:
-    """Return the most recent monitoring snapshots, newest first."""
-    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+    """Retrieve the latest monitoring snapshots."""
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or limit <= 0
+    ):
         raise ValueError("limit must be a positive integer")
 
     statement = (
@@ -126,30 +135,14 @@ def get_latest_monitoring_snapshots(
         .limit(limit)
     )
 
-    snapshots = session.execute(statement).unique().scalars().all()
+    snapshots = (
+        session.execute(statement)
+        .unique()
+        .scalars()
+        .all()
+    )
 
     return [
-        PortfolioMonitoringResult(
-            evaluated_at=snapshot.evaluated_at,
-            alert_count=snapshot.alert_count,
-            critical_count=snapshot.critical_count,
-            warning_count=snapshot.warning_count,
-            info_count=snapshot.info_count,
-            alerts=tuple(
-                PortfolioAlert(
-                    alert_id=record.alert_id,
-                    category=AlertCategory(record.category),
-                    severity=AlertSeverity(record.severity),
-                    metric=record.metric,
-                    message=record.message,
-                    observed_value=record.observed_value,
-                    threshold_value=record.threshold_value,
-                    underlying_symbol=record.underlying_symbol,
-                    position_id=record.position_id,
-                    created_at=record.created_at,
-                )
-                for record in snapshot.alerts
-            ),
-        )
+        _to_monitoring_result(snapshot)
         for snapshot in snapshots
     ]

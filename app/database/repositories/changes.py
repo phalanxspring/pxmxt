@@ -22,11 +22,13 @@ def save_alert_changes(
     report: PortfolioChangeReport,
 ) -> int:
     """
-    Persist alert changes between two saved monitoring snapshots.
+    Add alert changes between two saved monitoring snapshots
+    to the current transaction.
 
     Both snapshot IDs must refer to existing database records.
-    All changes are inserted atomically.
-    Returns the number of persisted changes.
+    The caller owns transaction commit and rollback.
+
+    Returns the number of changes added to the session.
     """
     if not isinstance(report, PortfolioChangeReport):
         raise TypeError(
@@ -50,49 +52,42 @@ def save_alert_changes(
     if previous_snapshot_id == current_snapshot_id:
         raise ValueError("Snapshot IDs must be different")
 
-    try:
-        previous = session.get(
-            MonitoringSnapshotRecord,
-            previous_snapshot_id,
+    previous = session.get(
+        MonitoringSnapshotRecord,
+        previous_snapshot_id,
+    )
+    current = session.get(
+        MonitoringSnapshotRecord,
+        current_snapshot_id,
+    )
+
+    if previous is None or current is None:
+        raise ValueError("Both monitoring snapshots must exist")
+
+    if previous.evaluated_at != report.previous_evaluated_at:
+        raise ValueError(
+            "Previous snapshot timestamp does not match report"
         )
-        current = session.get(
-            MonitoringSnapshotRecord,
-            current_snapshot_id,
+
+    if current.evaluated_at != report.current_evaluated_at:
+        raise ValueError(
+            "Current snapshot timestamp does not match report"
         )
 
-        if previous is None or current is None:
-            raise ValueError("Both monitoring snapshots must exist")
-
-        if previous.evaluated_at != report.previous_evaluated_at:
-            raise ValueError(
-                "Previous snapshot timestamp does not match report"
+    for change in report.changes:
+        session.add(
+            PortfolioAlertChangeRecord(
+                previous_snapshot_id=previous_snapshot_id,
+                current_snapshot_id=current_snapshot_id,
+                change_type=change.change_type.value,
+                alert_key=list(change.alert_key),
+                message=change.message,
             )
+        )
 
-        if current.evaluated_at != report.current_evaluated_at:
-            raise ValueError(
-                "Current snapshot timestamp does not match report"
-            )
+    session.flush()
 
-        for change in report.changes:
-            session.add(
-                PortfolioAlertChangeRecord(
-                    previous_snapshot_id=previous_snapshot_id,
-                    current_snapshot_id=current_snapshot_id,
-                    change_type=change.change_type.value,
-                    alert_key=list(change.alert_key),
-                    message=change.message,
-                )
-            )
-
-        session.flush()
-        saved_count = len(report.changes)
-        session.commit()
-
-        return saved_count
-
-    except Exception:
-        session.rollback()
-        raise
+    return len(report.changes)
 
 
 def get_alert_changes(
@@ -101,7 +96,6 @@ def get_alert_changes(
     current_snapshot_id: int,
 ) -> tuple[AlertChange, ...]:
     """Retrieve persisted alert changes for a snapshot pair."""
-
     statement = (
         select(PortfolioAlertChangeRecord)
         .where(
