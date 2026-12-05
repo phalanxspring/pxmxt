@@ -1,4 +1,5 @@
 
+from sqlalchemy import event
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -150,3 +151,70 @@ def test_monitoring_cycle_rolls_back_snapshot_when_change_save_fails(
     assert snapshot_id == first_cycle.snapshot_id
     assert saved_result.evaluated_at == evaluated_at
 
+
+def test_sqlite_monitoring_cycle_acquires_write_lock_before_read(
+    db_session,
+    test_engine,
+):
+    statements = []
+
+    def capture_sql(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        statements.append(statement.strip().upper())
+
+    event.listen(
+        test_engine,
+        "before_cursor_execute",
+        capture_sql,
+    )
+
+    try:
+        result = make_monitoring_result(
+            datetime.now(timezone.utc)
+        )
+
+        save_monitoring_cycle(db_session, result)
+
+    finally:
+        event.remove(
+            test_engine,
+            "before_cursor_execute",
+            capture_sql,
+        )
+
+    assert statements[0] == "BEGIN IMMEDIATE"
+
+    first_select = next(
+        index
+        for index, statement in enumerate(statements)
+        if statement.startswith("SELECT")
+    )
+
+    assert statements.index("BEGIN IMMEDIATE") < first_select
+
+
+def test_monitoring_cycle_rejects_session_with_active_transaction(
+    db_session,
+):
+    result = make_monitoring_result(
+        datetime.now(timezone.utc)
+    )
+
+    # Start a transaction before calling the service.
+    db_session.execute(
+        __import__("sqlalchemy").text("SELECT 1")
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="without an active transaction",
+    ):
+        save_monitoring_cycle(db_session, result)
+
+    db_session.rollback()
