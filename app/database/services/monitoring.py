@@ -11,6 +11,7 @@ from app.database.repositories import (
     save_alert_changes,
     save_monitoring_snapshot,
 )
+from app.database.repositories.lifecycle import sync_alert_lifecycle
 from app.monitoring.change_detection import compare_monitoring_snapshots
 from app.monitoring.models import (
     PortfolioChangeReport,
@@ -69,6 +70,13 @@ def _persist_monitoring_cycle(
             report=change_report,
         )
 
+    # Lifecycle persistence belongs to the same transaction as
+    # the monitoring snapshot and alert-change persistence.
+    sync_alert_lifecycle(
+        session,
+        result,
+    )
+
     return MonitoringCycleResult(
         snapshot_id=current_snapshot_id,
         change_report=change_report,
@@ -81,7 +89,8 @@ def save_monitoring_cycle(
     result: PortfolioMonitoringResult,
 ) -> MonitoringCycleResult:
     """
-    Persist a monitoring result and its alert changes atomically.
+    Persist a monitoring result, alert changes, and alert lifecycles
+    atomically.
 
     SQLite uses BEGIN IMMEDIATE to acquire the write reservation
     before reading the previous snapshot.

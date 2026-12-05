@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -212,4 +213,96 @@ class PortfolioAlertChangeRecord(Base):
     message: Mapped[str] = mapped_column(
         Text,
         nullable=False,
+    )
+
+
+class PortfolioAlertLifecycleRecord(Base):
+    """Track the acknowledgment and resolution history of an alert episode."""
+
+    __tablename__ = "portfolio_alert_lifecycle"
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'acknowledged', 'resolved')",
+            name="ck_portfolio_alert_lifecycle_status",
+        ),
+        CheckConstraint(
+            "(acknowledged_at IS NULL) = (acknowledged_by IS NULL)",
+            name="ck_portfolio_alert_lifecycle_acknowledgment",
+        ),
+        CheckConstraint(
+            "(status = 'resolved' AND resolved_at IS NOT NULL) OR "
+            "(status IN ('active', 'acknowledged') AND resolved_at IS NULL)",
+            name="ck_portfolio_alert_lifecycle_resolution",
+        ),
+        Index(
+            "uq_portfolio_alert_lifecycle_open_identity",
+            "category",
+            "metric",
+            "underlying_symbol",
+            "position_id",
+            unique=True,
+            sqlite_where=text("resolved_at IS NULL"),
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
+        Index(
+            "ix_portfolio_alert_lifecycle_status_last_seen",
+            "status",
+            "last_seen_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    category: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    metric: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+    )
+
+    underlying_symbol: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+    )
+
+    position_id: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="active",
+    )
+
+    first_seen_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(),
+        nullable=False,
+    )
+
+    last_seen_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(),
+        nullable=False,
+    )
+
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(),
+        nullable=True,
+    )
+
+    acknowledged_by: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime(),
+        nullable=True,
     )
