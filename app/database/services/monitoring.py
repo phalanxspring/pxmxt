@@ -121,7 +121,7 @@ def save_monitoring_cycle(
             session.commit()
             return cycle
 
-        except BaseException:
+        except Exception:
             session.rollback()
             raise
 

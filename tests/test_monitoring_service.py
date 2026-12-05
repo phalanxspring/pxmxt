@@ -1,5 +1,5 @@
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -207,9 +207,7 @@ def test_monitoring_cycle_rejects_session_with_active_transaction(
     )
 
     # Start a transaction before calling the service.
-    db_session.execute(
-        __import__("sqlalchemy").text("SELECT 1")
-    )
+    db_session.execute(text("SELECT 1"))
 
     with pytest.raises(
         RuntimeError,
