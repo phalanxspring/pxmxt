@@ -5,6 +5,7 @@ import pytest
 
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
 
 from app.database import Base, create_session_factory
@@ -18,6 +19,7 @@ def test_engine() -> Engine:
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
         pool_pre_ping=True,
     )
 
