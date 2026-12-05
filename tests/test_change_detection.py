@@ -171,6 +171,45 @@ class TestPortfolioChangeDetection(unittest.TestCase):
             AlertChangeType.IMPROVED,
         )
 
+    def test_metric_aware_numerical_change_classification(self):
+        cases = (
+            ("Stress loss: Market decline", 100.0, 80.0,
+             AlertChangeType.IMPROVED),
+            ("Stress loss: Market decline", 80.0, 100.0,
+             AlertChangeType.WORSENED),
+            ("SPY defined-risk concentration", 30.0, 20.0,
+             AlertChangeType.IMPROVED),
+            ("SPY defined-risk concentration", 20.0, 30.0,
+             AlertChangeType.WORSENED),
+            ("Position POSITION-1 defined-risk concentration",
+             25.0, 15.0, AlertChangeType.IMPROVED),
+            ("Position POSITION-1 defined-risk concentration",
+             15.0, 25.0, AlertChangeType.WORSENED),
+            ("Total maximum loss", 500.0, 400.0,
+             AlertChangeType.IMPROVED),
+            ("Total maximum loss", 400.0, 500.0,
+             AlertChangeType.WORSENED),
+        )
+
+        for metric, previous_value, current_value, expected in cases:
+            with self.subTest(metric=metric, expected=expected):
+                previous = self.make_alert(
+                    metric=metric,
+                    observed=previous_value,
+                )
+                current = self.make_alert(
+                    metric=metric,
+                    observed=current_value,
+                )
+
+                result = self.compare([previous], [current])
+
+                self.assertEqual(result.change_count, 1)
+                self.assertEqual(
+                    result.changes[0].change_type,
+                    expected,
+                )
+
     def test_stable_alert_produces_no_change(self):
         previous = self.make_alert(
             alert_id="old-id",

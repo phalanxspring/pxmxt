@@ -1,6 +1,8 @@
 
 from __future__ import annotations
 
+from enum import Enum
+
 from app.monitoring.models import (
     AlertChange,
     AlertChangeType,
@@ -15,6 +17,72 @@ _SEVERITY_RANK = {
     AlertSeverity.WARNING: 1,
     AlertSeverity.CRITICAL: 2,
 }
+
+
+class MetricDirection(Enum):
+    """Describe how numerical movement affects risk."""
+
+    LOWER_IS_BETTER = "lower_is_better"
+    HIGHER_IS_BETTER = "higher_is_better"
+    UNKNOWN = "unknown"
+
+
+_METRIC_DIRECTIONS = {
+    "Total maximum loss": MetricDirection.LOWER_IS_BETTER,
+    "Total capital at risk": MetricDirection.LOWER_IS_BETTER,
+    "Buying power requirement": MetricDirection.LOWER_IS_BETTER,
+    "Absolute delta": MetricDirection.LOWER_IS_BETTER,
+    "Absolute gamma": MetricDirection.LOWER_IS_BETTER,
+    "Absolute vega": MetricDirection.LOWER_IS_BETTER,
+    "Absolute rho": MetricDirection.LOWER_IS_BETTER,
+    "Stress loss": MetricDirection.LOWER_IS_BETTER,
+}
+
+
+def _metric_direction(metric: str) -> MetricDirection:
+    """Return the explicitly configured direction for a metric."""
+
+    if metric in _METRIC_DIRECTIONS:
+        return _METRIC_DIRECTIONS[metric]
+
+    # Stress metrics include a dynamically generated scenario name.
+    if metric.startswith("Stress loss: "):
+        return MetricDirection.LOWER_IS_BETTER
+
+    # Concentration metrics include dynamic underlying symbols
+    # and position identifiers.
+    if metric.endswith("defined-risk concentration"):
+        return MetricDirection.LOWER_IS_BETTER
+
+    return MetricDirection.UNKNOWN
+
+def _classify_numerical_change(
+    metric: str,
+    previous: float | None,
+    current: float | None,
+) -> AlertChangeType:
+    """Classify numerical movement using metric semantics."""
+
+    direction = _metric_direction(metric)
+
+    if previous is None or current is None:
+        return AlertChangeType.WORSENED
+
+    if direction == MetricDirection.LOWER_IS_BETTER:
+        return (
+            AlertChangeType.IMPROVED
+            if current < previous
+            else AlertChangeType.WORSENED
+        )
+
+    if direction == MetricDirection.HIGHER_IS_BETTER:
+        return (
+            AlertChangeType.IMPROVED
+            if current > previous
+            else AlertChangeType.WORSENED
+        )
+
+    return AlertChangeType.WORSENED
 
 
 def _alert_key(alert) -> tuple[str, str, str, str]:
@@ -65,8 +133,11 @@ def compare_monitoring_snapshots(
     Detects new, worsened, improved, and resolved alerts.
 
     Severity changes are evaluated independently from changes in
-    observed numerical values. Numerical movement is reported when
-    the alert remains at the same severity.
+    observed numerical values. Numerical movement is classified
+    using explicitly configured metric directions.
+
+    Unknown metrics are conservatively classified as worsened
+    when their observed values change.
 
     Duplicate alert identities within either snapshot are rejected.
 
@@ -168,23 +239,31 @@ def compare_monitoring_snapshots(
             continue
 
         if old.observed_value != new.observed_value:
+            change_type = _classify_numerical_change(
+                new.metric,
+                old.observed_value,
+                new.observed_value,
+            )
+
+            direction = _metric_direction(new.metric)
+
+            if direction == MetricDirection.UNKNOWN:
+                movement_description = (
+                    "changed; direction is not configured"
+                )
+            elif change_type == AlertChangeType.IMPROVED:
+                movement_description = "improved"
+            else:
+                movement_description = "worsened"
+
             changes.append(
                 AlertChange(
-                    change_type=(
-                        AlertChangeType.IMPROVED
-                        if (
-                            old.observed_value is not None
-                            and new.observed_value is not None
-                            and abs(new.observed_value)
-                            < abs(old.observed_value)
-                        )
-                        else AlertChangeType.WORSENED
-                    ),
+                    change_type=change_type,
                     alert_key=key,
                     previous_alert=old,
                     current_alert=new,
                     message=(
-                        f"{new.metric} changed from "
+                        f"{new.metric} {movement_description} from "
                         f"{_format_value(old.observed_value)} to "
                         f"{_format_value(new.observed_value)}."
                     ),
