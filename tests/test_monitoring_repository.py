@@ -5,6 +5,7 @@ import pytest
 
 from app.database.models import MonitoringSnapshotRecord
 from app.database.repositories.monitoring import (
+    get_latest_monitoring_snapshot,
     get_latest_monitoring_snapshots,
     get_monitoring_snapshot,
     save_monitoring_snapshot,
@@ -178,3 +179,34 @@ def test_database_enforces_snapshot_count_constraints(db_session):
         db_session.flush()
 
     db_session.rollback()
+
+
+def test_get_latest_monitoring_snapshot_returns_id_and_result(
+    db_session,
+):
+    start = datetime.now(timezone.utc)
+
+    first = make_monitoring_result(start)
+    second = make_monitoring_result(
+        start + timedelta(minutes=5)
+    )
+
+    first_id = save_monitoring_snapshot(db_session, first)
+    second_id = save_monitoring_snapshot(db_session, second)
+
+    latest = get_latest_monitoring_snapshot(db_session)
+
+    assert latest is not None
+
+    snapshot_id, result = latest
+
+    assert snapshot_id == second_id
+    assert snapshot_id != first_id
+    assert result.evaluated_at == second.evaluated_at
+    assert result.alert_count == second.alert_count
+
+
+def test_get_latest_monitoring_snapshot_returns_none_when_empty(
+    db_session,
+):
+    assert get_latest_monitoring_snapshot(db_session) is None

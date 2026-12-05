@@ -113,6 +113,36 @@ def get_monitoring_snapshot(
     return _to_monitoring_result(snapshot)
 
 
+def get_latest_monitoring_snapshot(
+    session: Session,
+) -> tuple[int, PortfolioMonitoringResult] | None:
+    """
+    Retrieve the newest monitoring snapshot and its database ID.
+
+    Returns None when no snapshots have been persisted.
+    """
+    statement = (
+        select(MonitoringSnapshotRecord)
+        .options(joinedload(MonitoringSnapshotRecord.alerts))
+        .order_by(
+            MonitoringSnapshotRecord.evaluated_at.desc(),
+            MonitoringSnapshotRecord.id.desc(),
+        )
+        .limit(1)
+    )
+
+    snapshot = (
+        session.execute(statement)
+        .unique()
+        .scalar_one_or_none()
+    )
+
+    if snapshot is None:
+        return None
+
+    return snapshot.id, _to_monitoring_result(snapshot)
+
+
 def get_latest_monitoring_snapshots(
     session: Session,
     limit: int = 10,
