@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
+from app.api.auth import get_current_user
 from app.api.dependencies import get_db_session
 from app.database.services.lifecycle import acknowledge_portfolio_alert
 from app.database.services.monitoring import save_monitoring_cycle
@@ -31,6 +32,11 @@ def api_client(db_session):
         yield db_session
 
     app.dependency_overrides[get_db_session] = override_get_db_session
+    app.dependency_overrides[get_current_user] = lambda: {
+        "sub": "api-test-user",
+        "iss": "test-issuer",
+        "aud": "test-audience",
+    }
 
     try:
         with TestClient(app) as client:
@@ -577,3 +583,22 @@ def test_get_alert_history_requires_valid_category(api_client):
     )
 
     assert response.status_code == 422
+
+
+def test_alert_routes_require_authentication(db_session):
+    """Alert endpoints require a bearer token; health remains public."""
+
+    def override_get_db_session():
+        yield db_session
+
+    app.dependency_overrides[get_db_session] = override_get_db_session
+
+    try:
+        with TestClient(app) as client:
+            alert_response = client.get("/api/v1/alerts")
+            health_response = client.get("/health")
+
+        assert alert_response.status_code == 401
+        assert health_response.status_code == 200
+    finally:
+        app.dependency_overrides.clear()
