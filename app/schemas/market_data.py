@@ -58,3 +58,16 @@ class OptionChainResponse(BaseModel):
     underlying_price: float
     as_of: datetime
     contracts: list[OptionQuoteResponse]
+
+
+class HistoricalPriceBarResponse(BaseModel):
+    """API representation of a normalized historical OHLCV bar."""
+
+    model_config = ConfigDict(frozen=True)
+
+    timestamp: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int

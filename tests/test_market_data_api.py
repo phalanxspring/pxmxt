@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.api.auth import get_current_user
 from app.api.dependencies import get_market_data_service
 from app.data.options import OptionChain, OptionContract, OptionQuote
-from app.data.market import UnderlyingQuote
+from app.data.market import HistoricalPriceBar, UnderlyingQuote
 from app.data.services.market_data import (
     MarketDataService,
     MarketDataServiceError,
@@ -268,3 +268,157 @@ def test_get_option_chain_requires_authentication():
 
     assert response.status_code == 401
 
+def make_historical_bars():
+    return [
+        HistoricalPriceBar(
+            timestamp=datetime(2026, 12, 1, 21, 0, tzinfo=timezone.utc),
+            open=600.0,
+            high=605.0,
+            low=598.0,
+            close=603.0,
+            volume=1000000,
+        ),
+        HistoricalPriceBar(
+            timestamp=datetime(2026, 12, 2, 21, 0, tzinfo=timezone.utc),
+            open=603.0,
+            high=608.0,
+            low=601.0,
+            close=606.0,
+            volume=1200000,
+        ),
+    ]
+
+
+def test_get_historical_prices_returns_bars_and_forwards_dates(api_client):
+    client, service = api_client
+    service.get_historical_prices.return_value = make_historical_bars()
+
+    response = client.get(
+        "/api/v1/market-data/history/spy",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-02",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "timestamp": "2026-12-01T21:00:00Z",
+            "open": 600.0,
+            "high": 605.0,
+            "low": 598.0,
+            "close": 603.0,
+            "volume": 1000000,
+        },
+        {
+            "timestamp": "2026-12-02T21:00:00Z",
+            "open": 603.0,
+            "high": 608.0,
+            "low": 601.0,
+            "close": 606.0,
+            "volume": 1200000,
+        },
+    ]
+
+    service.get_historical_prices.assert_called_once_with(
+        "spy",
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 2),
+    )
+
+
+def test_get_historical_prices_returns_empty_list(api_client):
+    client, service = api_client
+    service.get_historical_prices.return_value = []
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-02",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"end_date": "2026-12-02"},
+        {"start_date": "2026-12-01"},
+        {"start_date": "invalid", "end_date": "2026-12-02"},
+        {"start_date": "2026-12-01", "end_date": "invalid"},
+    ],
+)
+def test_get_historical_prices_rejects_invalid_query_parameters(
+    api_client,
+    params,
+):
+    client, service = api_client
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params=params,
+    )
+
+    assert response.status_code == 422
+    service.get_historical_prices.assert_not_called()
+
+
+def test_get_historical_prices_returns_422_for_reversed_date_range(
+    api_client,
+):
+    client, service = api_client
+    service.get_historical_prices.side_effect = ValueError(
+        "start_date cannot be after end_date."
+    )
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": "2026-12-31",
+            "end_date": "2026-12-01",
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "start_date cannot be after end_date."
+    )
+
+
+def test_get_historical_prices_returns_502_for_provider_failure(api_client):
+    client, service = api_client
+    service.get_historical_prices.side_effect = MarketDataServiceError(
+        "Internal provider details"
+    )
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": "2026-12-01",
+            "end_date": "2026-12-02",
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == (
+        "Unable to retrieve historical market data."
+    )
+    assert "Internal provider details" not in response.text
+
+
+def test_get_historical_prices_requires_authentication():
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/market-data/history/SPY",
+            params={
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-02",
+            },
+        )
+
+    assert response.status_code == 401

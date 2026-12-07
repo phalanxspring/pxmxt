@@ -12,6 +12,7 @@ from app.data.services.market_data import (
     MarketDataServiceError,
 )
 from app.schemas.market_data import (
+    HistoricalPriceBarResponse,
     OptionChainResponse,
     UnderlyingQuoteResponse,
 )
@@ -82,3 +83,37 @@ def get_option_chain(
         ) from exc
 
     return OptionChainResponse.model_validate(chain.model_dump())
+
+
+@router.get(
+    "/history/{symbol}",
+    response_model=list[HistoricalPriceBarResponse],
+)
+def get_historical_prices(
+    symbol: str,
+    start_date: date,
+    end_date: date,
+    service: MarketDataService = Depends(get_market_data_service),
+) -> list[HistoricalPriceBarResponse]:
+    """Retrieve historical daily OHLCV bars for an underlying symbol."""
+    try:
+        bars = service.get_historical_prices(
+            symbol,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=str(exc),
+        ) from exc
+    except MarketDataServiceError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to retrieve historical market data.",
+        ) from exc
+
+    return [
+        HistoricalPriceBarResponse.model_validate(bar.model_dump())
+        for bar in bars
+    ]
