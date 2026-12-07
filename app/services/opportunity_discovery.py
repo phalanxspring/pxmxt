@@ -1,0 +1,286 @@
+"""Provider-independent option opportunity discovery."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from math import isfinite
+
+from app.analytics.ranking import (
+    RankedOpportunity,
+    RankingConfig,
+    RankingProfile,
+    rank_opportunities,
+)
+from app.analytics.scanner import (
+    SUPPORTED_STRATEGIES,
+    scan_opportunities,
+)
+from app.analytics.spreads import Strategy
+from app.data.services.market_data import MarketDataService
+
+
+@dataclass(frozen=True)
+class OpportunityDiscoveryConfig:
+    """Configuration for one opportunity discovery request."""
+
+    strategies: tuple[Strategy, ...] = (
+        "bull_put",
+        "bear_call",
+    )
+
+    profile: RankingProfile = (
+        RankingProfile.HIGH_PROBABILITY_INCOME
+    )
+
+    ranking: RankingConfig = RankingConfig()
+
+    quantity: int = 1
+
+    risk_free_rate: float = 0.0
+    dividend_yield: float = 0.0
+    commission_per_contract_per_leg: float = 0.0
+
+    min_dte: int = 7
+    max_dte: int = 60
+
+    max_quote_age_seconds: float = 30.0
+
+    strike_count: int | None = None
+    limit: int = 25
+
+
+@dataclass(frozen=True)
+class OpportunityDiscoveryResult:
+    """Ranked opportunities and discovery metadata."""
+
+    symbol: str
+    underlying_price: float
+
+    chain_as_of: datetime
+    evaluated_at: datetime
+
+    profile: RankingProfile
+
+    contract_count: int
+    candidate_count: int
+    eligible_count: int
+
+    opportunities: tuple[RankedOpportunity, ...]
+
+    @property
+    def returned_count(self) -> int:
+        return len(self.opportunities)
+
+
+class OpportunityDiscoveryService:
+    """Coordinate market data, scanning, and ranking."""
+
+    def __init__(
+        self,
+        market_data: MarketDataService,
+    ) -> None:
+        if market_data is None:
+            raise ValueError(
+                "A market-data service is required."
+            )
+
+        self._market_data = market_data
+
+    @staticmethod
+    def _validate_config(
+        config: OpportunityDiscoveryConfig,
+    ) -> None:
+        if not isinstance(
+            config, OpportunityDiscoveryConfig
+        ):
+            raise ValueError(
+                "Invalid opportunity discovery configuration."
+            )
+
+        if not config.strategies:
+            raise ValueError(
+                "At least one strategy must be selected."
+            )
+
+        if any(
+            strategy not in SUPPORTED_STRATEGIES
+            for strategy in config.strategies
+        ):
+            raise ValueError(
+                "Unsupported spread strategy."
+            )
+
+        if len(set(config.strategies)) != len(
+            config.strategies
+        ):
+            raise ValueError(
+                "Duplicate strategies are not permitted."
+            )
+
+        RankingProfile(config.profile)
+
+        for name, value, minimum in (
+            ("quantity", config.quantity, 1),
+            ("min_dte", config.min_dte, 1),
+            ("max_dte", config.max_dte, 1),
+            ("limit", config.limit, 1),
+        ):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or value < minimum
+            ):
+                raise ValueError(
+                    f"{name} must be an integer "
+                    f"greater than or equal to {minimum}."
+                )
+
+        if config.max_dte < config.min_dte:
+            raise ValueError("Invalid DTE range.")
+
+        if config.strike_count is not None:
+            if (
+                isinstance(config.strike_count, bool)
+                or not isinstance(config.strike_count, int)
+                or config.strike_count <= 0
+            ):
+                raise ValueError(
+                    "strike_count must be a positive integer."
+                )
+
+        if not all(
+            isfinite(value)
+            for value in (
+                config.risk_free_rate,
+                config.dividend_yield,
+                config.commission_per_contract_per_leg,
+                config.max_quote_age_seconds,
+            )
+        ):
+            raise ValueError(
+                "Rates, commission, and quote age "
+                "must be finite."
+            )
+
+        if config.commission_per_contract_per_leg < 0:
+            raise ValueError(
+                "Commission cannot be negative."
+            )
+
+        if config.max_quote_age_seconds < 0:
+            raise ValueError(
+                "Maximum quote age cannot be negative."
+            )
+
+        # Validate ranking configuration before requesting
+        # data from an external provider.
+        rank_opportunities(
+            [],
+            profile=config.profile,
+            config=config.ranking,
+        )
+
+    def discover(
+        self,
+        symbol: str,
+        *,
+        config: OpportunityDiscoveryConfig = (
+            OpportunityDiscoveryConfig()
+        ),
+        now: datetime | None = None,
+    ) -> OpportunityDiscoveryResult:
+        """Retrieve, evaluate, and rank spread candidates."""
+
+        self._validate_config(config)
+
+        reference_time = (
+            now
+            if now is not None
+            else datetime.now(timezone.utc)
+        )
+
+        if (
+            reference_time.tzinfo is None
+            or reference_time.utcoffset() is None
+        ):
+            raise ValueError(
+                "Current time must include a timezone."
+            )
+
+        reference_time = reference_time.astimezone(
+            timezone.utc
+        )
+
+        option_types = {
+            "put"
+            if strategy in ("bull_put", "bear_put")
+            else "call"
+            for strategy in config.strategies
+        }
+
+        option_type = (
+            next(iter(option_types))
+            if len(option_types) == 1
+            else None
+        )
+
+        chain = self._market_data.get_option_chain(
+            symbol,
+            from_date=(
+                reference_time.date()
+                + timedelta(days=config.min_dte)
+            ),
+            to_date=(
+                reference_time.date()
+                + timedelta(days=config.max_dte)
+            ),
+            option_type=option_type,
+            strike_count=config.strike_count,
+        )
+
+        evaluated_at = (
+            reference_time
+            if now is not None
+            else datetime.now(timezone.utc)
+        )
+
+        candidates = scan_opportunities(
+            chain,
+            strategies=config.strategies,
+            quantity=config.quantity,
+            risk_free_rate=config.risk_free_rate,
+            dividend_yield=config.dividend_yield,
+            commission_per_contract_per_leg=(
+                config.commission_per_contract_per_leg
+            ),
+            min_dte=config.min_dte,
+            max_dte=config.max_dte,
+            min_volume=config.ranking.minimum_volume,
+            min_open_interest=(
+                config.ranking.minimum_open_interest
+            ),
+            max_spread_pct=(
+                config.ranking.maximum_leg_spread_pct
+            ),
+            max_quote_age_seconds=(
+                config.max_quote_age_seconds
+            ),
+            now=evaluated_at,
+        )
+
+        ranked = rank_opportunities(
+            candidates,
+            profile=config.profile,
+            config=config.ranking,
+        )
+
+        return OpportunityDiscoveryResult(
+            symbol=chain.underlying_symbol,
+            underlying_price=chain.underlying_price,
+            chain_as_of=chain.as_of,
+            evaluated_at=evaluated_at,
+            profile=RankingProfile(config.profile),
+            contract_count=len(chain.contracts),
+            candidate_count=len(candidates),
+            eligible_count=len(ranked),
+            opportunities=tuple(ranked[:config.limit]),
+        )
