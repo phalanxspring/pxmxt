@@ -1,0 +1,844 @@
+
+"""HTTP integration tests for opportunity discovery."""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.auth import get_current_user
+from app.api.dependencies import (
+    get_opportunity_discovery_factory,
+)
+from app.data.options import (
+    OptionChain,
+    OptionContract,
+    OptionQuote,
+)
+from app.data.providers.base import MarketDataProvider
+from app.data.services.market_data import (
+    MarketDataService,
+    MarketDataServiceError,
+)
+from app.main import app
+from app.schemas.opportunities import (
+    OpportunityDiscoveryResponse,
+)
+from app.schemas.opportunity_requests import (
+    OpportunityDiscoveryRequest,
+)
+from app.services.opportunity_discovery import (
+    OpportunityDiscoveryService,
+)
+
+
+ENDPOINT = "/api/v1/opportunities"
+
+
+def make_chain(
+    symbol="TEST",
+    *,
+    empty=False,
+    stale=False,
+):
+    """Create synthetic option data relative to current time."""
+
+    now = datetime.now(timezone.utc)
+    expiration = now.date() + timedelta(days=30)
+
+    timestamp = (
+        now - timedelta(minutes=10)
+        if stale
+        else now
+    )
+
+    contracts = [
+        ("P90", "put", 90, 1.00, 1.10),
+        ("P95", "put", 95, 1.50, 1.60),
+        ("P100", "put", 100, 2.50, 2.60),
+        ("C100", "call", 100, 2.50, 2.60),
+        ("C105", "call", 105, 1.50, 1.60),
+        ("C110", "call", 110, 1.00, 1.10),
+    ]
+
+    quotes = []
+
+    if not empty:
+        for name, option_type, strike, bid, ask in contracts:
+            quotes.append(
+                OptionQuote(
+                    contract=OptionContract(
+                        underlying_symbol=symbol,
+                        contract_symbol=name,
+                        option_type=option_type,
+                        strike=strike,
+                        expiration=expiration,
+                        multiplier=100,
+                    ),
+                    bid=bid,
+                    ask=ask,
+                    bid_size=20,
+                    ask_size=20,
+                    volume=500,
+                    open_interest=2000,
+                    implied_volatility=0.25,
+                    underlying_price=100.0,
+                    quote_timestamp=timestamp,
+                    source="test",
+                )
+            )
+
+    return OptionChain(
+        underlying_symbol=symbol,
+        underlying_price=100.0,
+        as_of=now,
+        contracts=quotes,
+    )
+
+
+@pytest.fixture
+def api_client():
+    """Authenticated client using the real discovery pipeline."""
+
+    provider = Mock(spec=MarketDataProvider)
+
+    provider.get_option_chain.return_value = make_chain()
+
+    market_data = MarketDataService(provider)
+
+    previous_overrides = (
+        app.dependency_overrides.copy()
+    )
+
+    app.dependency_overrides[
+        get_opportunity_discovery_factory
+    ] = lambda: (
+        lambda: OpportunityDiscoveryService(market_data)
+    )
+
+    app.dependency_overrides[
+        get_current_user
+    ] = lambda: {
+        "sub": "opportunity-test-user",
+        "iss": "test-issuer",
+        "aud": "test-audience",
+    }
+
+    try:
+        with TestClient(app) as client:
+            yield client, provider
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(
+            previous_overrides
+        )
+
+
+def test_discovery_endpoint_returns_ranked_opportunities(
+    api_client,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/test"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    validated = (
+        OpportunityDiscoveryResponse.model_validate(
+            data
+        )
+    )
+
+    assert validated.symbol == "TEST"
+    assert validated.underlying_price == 100.0
+    assert validated.contract_count == 6
+
+    assert validated.profile.value == (
+        "high_probability_income"
+    )
+
+    assert validated.returned_count > 0
+
+    assert validated.returned_count == len(
+        validated.opportunities
+    )
+
+    assert (
+        validated.returned_count
+        <= validated.eligible_count
+        <= validated.candidate_count
+    )
+
+    for ranked in validated.opportunities:
+        opportunity = ranked.opportunity
+
+        assert opportunity.strategy in {
+            "bull_put",
+            "bear_call",
+        }
+
+        assert opportunity.probability_of_profit >= 0.60
+        assert opportunity.analysis.max_loss <= 500.0
+
+    provider.get_option_chain.assert_called_once()
+
+    args, kwargs = (
+        provider.get_option_chain.call_args
+    )
+
+    assert args[0] == "TEST"
+    assert kwargs["strike_count"] == 20
+    assert kwargs["option_type"] is None
+
+    assert (
+        kwargs["to_date"] - kwargs["from_date"]
+    ).days == 53
+
+
+def test_discovery_endpoint_preserves_ranking_order(
+    api_client,
+):
+    client, _ = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "minimum_probability_of_profit": 0,
+            "maximum_loss": 10000,
+        },
+    )
+
+    assert response.status_code == 200
+
+    opportunities = response.json()["opportunities"]
+
+    assert len(opportunities) > 1
+
+    scores = [
+        item["score"]
+        for item in opportunities
+    ]
+
+    assert scores == sorted(
+        scores,
+        reverse=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("strategy", "option_type"),
+    [
+        ("bull_put", "put"),
+        ("bear_put", "put"),
+        ("bull_call", "call"),
+        ("bear_call", "call"),
+    ],
+)
+def test_discovery_endpoint_supports_single_strategy(
+    api_client,
+    strategy,
+    option_type,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "strategies": strategy,
+            "minimum_probability_of_profit": 0,
+            "maximum_loss": 10000,
+        },
+    )
+
+    assert response.status_code == 200
+
+    opportunities = response.json()["opportunities"]
+
+    assert opportunities
+
+    assert all(
+        item["opportunity"]["strategy"] == strategy
+        for item in opportunities
+    )
+
+    assert (
+        provider.get_option_chain.call_args
+        .kwargs["option_type"]
+        == option_type
+    )
+
+
+def test_discovery_endpoint_supports_repeated_strategies(
+    api_client,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params=[
+            ("strategies", "bull_put"),
+            ("strategies", "bear_call"),
+            ("strategies", "bull_call"),
+            ("strategies", "bear_put"),
+            ("minimum_probability_of_profit", "0"),
+            ("maximum_loss", "10000"),
+        ],
+    )
+
+    assert response.status_code == 200
+
+    strategies = {
+        item["opportunity"]["strategy"]
+        for item in response.json()["opportunities"]
+    }
+
+    assert strategies == {
+        "bull_put",
+        "bear_call",
+        "bull_call",
+        "bear_put",
+    }
+
+    assert (
+        provider.get_option_chain.call_args
+        .kwargs["option_type"]
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "high_probability_income",
+        "balanced",
+        "maximum_expected_value",
+    ],
+)
+def test_discovery_endpoint_supports_ranking_profiles(
+    api_client,
+    profile,
+):
+    client, _ = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "profile": profile,
+            "minimum_probability_of_profit": 0,
+            "maximum_loss": 10000,
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["profile"] == profile
+    assert data["opportunities"]
+
+    assert all(
+        item["profile"] == profile
+        for item in data["opportunities"]
+    )
+
+
+def test_discovery_endpoint_preserves_counts_when_limited(
+    api_client,
+):
+    client, _ = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "limit": 1,
+            "minimum_probability_of_profit": 0,
+            "maximum_loss": 10000,
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["returned_count"] == 1
+    assert len(data["opportunities"]) == 1
+    assert data["eligible_count"] > 1
+
+
+def test_discovery_endpoint_forwards_provider_filters(
+    api_client,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "strategies": "bull_put",
+            "min_dte": 10,
+            "max_dte": 45,
+            "strike_count": 15,
+        },
+    )
+
+    assert response.status_code == 200
+
+    args, kwargs = (
+        provider.get_option_chain.call_args
+    )
+
+    assert args[0] == "TEST"
+    assert kwargs["option_type"] == "put"
+    assert kwargs["strike_count"] == 15
+
+    assert (
+        kwargs["to_date"] - kwargs["from_date"]
+    ).days == 35
+
+
+def test_discovery_endpoint_preserves_commissions(
+    api_client,
+):
+    client, _ = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "quantity": 2,
+            "commission_per_contract_per_leg": 0.65,
+            "minimum_probability_of_profit": 0,
+            "maximum_loss": 10000,
+        },
+    )
+
+    assert response.status_code == 200
+
+    opportunities = response.json()["opportunities"]
+
+    assert opportunities
+
+    for ranked in opportunities:
+        opportunity = ranked["opportunity"]
+
+        assert opportunity["analysis"]["quantity"] == 2
+
+        assert opportunity["commission_cost"] == (
+            pytest.approx(2.60)
+        )
+
+        assert opportunity["expected_net_pnl"] == (
+            pytest.approx(
+                opportunity["expected_gross_pnl"]
+                - opportunity["commission_cost"]
+            )
+        )
+
+
+def test_discovery_endpoint_handles_empty_chain(
+    api_client,
+):
+    client, provider = api_client
+
+    provider.get_option_chain.return_value = (
+        make_chain(empty=True)
+    )
+
+    response = client.get(
+        f"{ENDPOINT}/TEST"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["contract_count"] == 0
+    assert data["candidate_count"] == 0
+    assert data["eligible_count"] == 0
+    assert data["returned_count"] == 0
+    assert data["opportunities"] == []
+
+
+def test_discovery_endpoint_rejects_stale_quotes(
+    api_client,
+):
+    client, provider = api_client
+
+    provider.get_option_chain.return_value = (
+        make_chain(stale=True)
+    )
+
+    response = client.get(
+        f"{ENDPOINT}/TEST"
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["contract_count"] == 6
+    assert data["candidate_count"] == 0
+    assert data["opportunities"] == []
+
+
+def test_discovery_endpoint_applies_risk_filter(
+    api_client,
+):
+    client, _ = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params={
+            "maximum_loss": 1,
+            "minimum_probability_of_profit": 0,
+        },
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["candidate_count"] > 0
+    assert data["eligible_count"] == 0
+    assert data["opportunities"] == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"quantity": 0},
+        {"quantity": 101},
+        {"quantity": "invalid"},
+        {"min_dte": 0},
+        {"max_dte": 366},
+        {"min_dte": 60, "max_dte": 30},
+        {"strike_count": 0},
+        {"strike_count": 51},
+        {"limit": 0},
+        {"limit": 101},
+        {"minimum_probability_of_profit": -0.1},
+        {"minimum_probability_of_profit": 1.1},
+        {"maximum_loss": 0},
+        {"maximum_loss": 100001},
+        {"minimum_volume": -1},
+        {"minimum_open_interest": -1},
+        {"maximum_leg_spread_pct": 101},
+        {"max_quote_age_seconds": 301},
+        {"risk_free_rate": 0.26},
+        {"dividend_yield": -0.01},
+        {"commission_per_contract_per_leg": 26},
+        {"profile": "invalid"},
+        {"strategies": "invalid"},
+        {"strategies": ""},
+        {"strategies": ["bull_put", "bull_put"]},
+        {"unexpected_parameter": "value"},
+        {"maximum_loss": "nan"},
+        {"risk_free_rate": "inf"},
+        {"dividend_yield": "-inf"},
+    ],
+)
+def test_discovery_endpoint_rejects_invalid_queries(
+    api_client,
+    params,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params=params,
+    )
+
+    assert response.status_code == 422
+
+    provider.get_option_chain.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "symbol",
+    [
+        "%20%20%20",
+        "A" * 33,
+    ],
+)
+def test_discovery_endpoint_rejects_invalid_symbols(
+    api_client,
+    symbol,
+):
+    client, provider = api_client
+
+    response = client.get(
+        f"{ENDPOINT}/{symbol}"
+    )
+
+    assert response.status_code == 422
+
+    provider.get_option_chain.assert_not_called()
+
+
+def test_discovery_endpoint_sanitizes_provider_errors(
+    api_client,
+):
+    client, provider = api_client
+
+    provider.get_option_chain.side_effect = (
+        RuntimeError("Sensitive internal provider details")
+    )
+
+    response = client.get(
+        f"{ENDPOINT}/TEST"
+    )
+
+    assert response.status_code == 502
+
+    assert response.json() == {
+        "detail": (
+            "Unable to retrieve opportunity market data."
+        )
+    }
+
+    assert (
+        "Sensitive internal provider details"
+        not in response.text
+    )
+
+
+def test_discovery_endpoint_rejects_mismatched_symbol(
+    api_client,
+):
+    client, provider = api_client
+
+    provider.get_option_chain.return_value = (
+        make_chain(symbol="OTHER")
+    )
+
+    response = client.get(
+        f"{ENDPOINT}/TEST"
+    )
+
+    assert response.status_code == 502
+
+
+def test_discovery_endpoint_forwards_complete_configuration(
+    api_client,
+    monkeypatch,
+):
+    client, _ = api_client
+
+    service = Mock(
+        spec=OpportunityDiscoveryService
+    )
+
+    actual_service = OpportunityDiscoveryService(
+        MarketDataService(
+            api_client[1]
+        )
+    )
+
+    service.discover.return_value = (
+        actual_service.discover("TEST")
+    )
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_opportunity_discovery_factory,
+        lambda: (lambda: service),
+    )
+
+    params = {
+        "strategies": ["bull_call", "bear_put"],
+        "profile": "balanced",
+        "quantity": 2,
+        "min_dte": 10,
+        "max_dte": 45,
+        "minimum_probability_of_profit": 0.70,
+        "maximum_loss": 1500,
+        "minimum_volume": 100,
+        "minimum_open_interest": 1000,
+        "maximum_leg_spread_pct": 10,
+        "max_quote_age_seconds": 60,
+        "risk_free_rate": 0.04,
+        "dividend_yield": 0.02,
+        "commission_per_contract_per_leg": 0.65,
+        "strike_count": 30,
+        "limit": 10,
+    }
+
+    response = client.get(
+        f"{ENDPOINT}/TEST",
+        params=params,
+    )
+
+    assert response.status_code == 200
+
+    expected = (
+        OpportunityDiscoveryRequest(
+            **params
+        ).to_config()
+    )
+
+    service.discover.assert_called_once_with(
+        "TEST",
+        config=expected,
+    )
+
+
+def test_discovery_endpoint_requires_authentication(
+    monkeypatch,
+):
+    from app.data.services import factory
+
+    factory_mock = Mock(
+        side_effect=AssertionError(
+            "Unauthorized request reached provider factory."
+        )
+    )
+
+    monkeypatch.setattr(
+        factory,
+        "create_market_data_service",
+        factory_mock,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            f"{ENDPOINT}/TEST"
+        )
+
+    assert response.status_code == 401
+
+    assert response.headers[
+        "www-authenticate"
+    ] == "Bearer"
+
+    factory_mock.assert_not_called()
+
+
+def test_discovery_endpoint_rejects_invalid_token(
+    monkeypatch,
+):
+    from app.api import auth
+    from app.data.services import factory
+    from jwt.exceptions import PyJWKClientError
+
+    monkeypatch.setattr(
+        auth,
+        "_auth_settings",
+        lambda: (
+            "https://issuer.example",
+            "test-audience",
+            "https://issuer.example/jwks",
+        ),
+    )
+
+    jwks = Mock()
+
+    jwks.get_signing_key_from_jwt.side_effect = (
+        PyJWKClientError("Invalid token")
+    )
+
+    monkeypatch.setattr(
+        auth,
+        "_get_jwks_client",
+        lambda url: jwks,
+    )
+
+    factory_mock = Mock()
+
+    monkeypatch.setattr(
+        factory,
+        "create_market_data_service",
+        factory_mock,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            f"{ENDPOINT}/TEST",
+            headers={
+                "Authorization": "Bearer invalid-token"
+            },
+        )
+
+    assert response.status_code == 401
+
+    assert response.json()["detail"] == (
+        "Invalid access token"
+    )
+
+    factory_mock.assert_not_called()
+
+
+def test_discovery_endpoint_handles_unavailable_provider(
+    monkeypatch,
+):
+    from app.data.services import factory
+
+    factory_mock = Mock(
+        side_effect=MarketDataServiceError(
+            "Sensitive configuration details"
+        )
+    )
+
+    monkeypatch.setattr(
+        factory,
+        "create_market_data_service",
+        factory_mock,
+    )
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_current_user,
+        lambda: {"sub": "test-user"},
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            f"{ENDPOINT}/TEST"
+        )
+
+    assert response.status_code == 503
+
+    assert response.json() == {
+        "detail": "Market-data service is unavailable."
+    }
+
+    assert (
+        "Sensitive configuration details"
+        not in response.text
+    )
+
+
+def test_discovery_endpoint_openapi_contract():
+    schema = app.openapi()
+
+    endpoint = schema["paths"][
+        f"{ENDPOINT}/{{symbol}}"
+    ]["get"]
+
+    assert endpoint["security"] == [
+        {"HTTPBearer": []}
+    ]
+
+    assert "requestBody" not in endpoint
+
+    parameters = {
+        item["name"]: item
+        for item in endpoint["parameters"]
+    }
+
+    assert parameters["symbol"]["in"] == "path"
+
+    for field in OpportunityDiscoveryRequest.model_fields:
+        assert parameters[field]["in"] == "query"
+
+    assert {
+        "200",
+        "401",
+        "422",
+        "502",
+        "503",
+    }.issubset(
+        endpoint["responses"]
+    )

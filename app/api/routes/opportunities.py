@@ -1,0 +1,203 @@
+
+"""Authenticated API endpoints for option opportunity discovery."""
+
+from collections.abc import Callable
+from typing import Annotated
+
+from pydantic import ValidationError
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+)
+
+from app.api.auth import get_current_user
+from app.api.dependencies import (
+    get_opportunity_discovery_factory,
+)
+from app.data.services.market_data import (
+    MarketDataServiceError,
+)
+from app.schemas.opportunities import (
+    OpportunityDiscoveryResponse,
+)
+from app.schemas.opportunity_requests import (
+    OpportunityDiscoveryRequest,
+)
+from app.services.opportunity_concurrency import (
+    DEFAULT_OPPORTUNITY_CONTROLLER,
+    OpportunityCapacityError,
+)
+from app.services.opportunity_discovery import (
+    OpportunityDiscoveryService,
+)
+from app.services.opportunity_limits import (
+    OpportunityResourceLimitError,
+)
+
+
+router = APIRouter(
+    prefix="/api/v1/opportunities",
+    tags=["opportunities"],
+    dependencies=[Depends(get_current_user)],
+)
+
+
+@router.get(
+    "/{symbol}",
+    response_model=OpportunityDiscoveryResponse,
+    summary="Discover ranked option spread opportunities",
+    responses={
+        401: {
+            "description": "Authentication required.",
+        },
+        422: {
+            "description": (
+                "Invalid discovery parameters or "
+                "computational budget exceeded."
+            ),
+        },
+        500: {
+            "description": (
+                "Internal response validation failed."
+            ),
+        },
+        502: {
+            "description": (
+                "Market-data retrieval failed."
+            ),
+        },
+        503: {
+            "description": (
+                "Required service unavailable or "
+                "discovery capacity exhausted."
+            ),
+            "headers": {
+                "Retry-After": {
+                    "description": (
+                        "Seconds to wait before retrying "
+                        "when discovery capacity is exhausted."
+                    ),
+                    "schema": {
+                        "type": "integer",
+                    },
+                },
+            },
+        },
+    },
+)
+def discover_opportunities(
+    symbol: Annotated[
+        str,
+        Path(
+            min_length=1,
+            max_length=32,
+            description="Underlying security symbol.",
+        ),
+    ],
+    request: Annotated[
+        OpportunityDiscoveryRequest,
+        Query(),
+    ],
+    service_factory: Annotated[
+        Callable[[], OpportunityDiscoveryService],
+        Depends(get_opportunity_discovery_factory),
+    ],
+) -> OpportunityDiscoveryResponse:
+    """
+    Retrieve market data and evaluate vertical option spreads.
+
+    Opportunities are filtered and ranked using the selected
+    quantitative configuration.
+
+    Probability of profit is model-estimated and is not an
+    empirically calibrated win rate.
+
+    Maximum loss and breakeven calculations exclude commissions.
+
+    Discovery is subject to server-controlled computational
+    and concurrency limits.
+
+    This endpoint does not submit, modify, or cancel orders.
+    """
+
+    if not symbol.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid opportunity discovery parameters.",
+        )
+
+    config = request.to_config()
+
+    try:
+        with DEFAULT_OPPORTUNITY_CONTROLLER.acquire():
+            try:
+                service = service_factory()
+
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail=(
+                        "Unable to initialize opportunity "
+                        "discovery service."
+                    ),
+                ) from exc
+
+            result = service.discover(
+                symbol,
+                config=config,
+            )
+
+            try:
+                return (
+                    OpportunityDiscoveryResponse.model_validate(
+                        result
+                    )
+                )
+
+            except ValidationError as exc:
+                raise HTTPException(
+                    status_code=500,
+                    detail=(
+                        "Unable to construct opportunity "
+                        "discovery response."
+                    ),
+                ) from exc
+
+    except OpportunityCapacityError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Opportunity discovery capacity is exhausted."
+            ),
+            headers={
+                "Retry-After": str(
+                    exc.retry_after_seconds
+                ),
+            },
+        ) from exc
+
+    except OpportunityResourceLimitError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Opportunity discovery exceeds the "
+                "computational budget. Narrow the "
+                "expiration range or strike count."
+            ),
+        ) from exc
+
+    except MarketDataServiceError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to retrieve opportunity market data.",
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Invalid opportunity discovery parameters.",
+        ) from exc

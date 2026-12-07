@@ -1,5 +1,7 @@
 
+from collections import defaultdict
 from dataclasses import dataclass
+from itertools import combinations
 from datetime import datetime, timezone
 from math import isfinite
 
@@ -8,6 +10,9 @@ from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
 from app.analytics.expected_value import calculate_expected_value
 from app.data.filters import filter_chain
 from app.data.options import OptionChain, OptionQuote
+from app.services.opportunity_limits import (
+    OpportunityResourceLimitError,
+)
 from app.analytics.probability import (
     probability_of_profit as calculate_probability_of_profit,
 )
@@ -60,6 +65,7 @@ def scan_opportunities(
     max_spread_pct: float = 15.0,
     max_quote_age_seconds: float = 30.0,
     now: datetime | None = None,
+    max_pair_evaluations: int | None = None,
 ) -> list[SpreadOpportunity]:
     """
     Find and rank vertical spread opportunities.
@@ -82,6 +88,10 @@ def scan_opportunities(
     Total Greeks include both quantity and contract multiplier.
 
     Commission is specified per contract per leg.
+
+    max_pair_evaluations optionally limits the total number
+    of compatible strategy-specific contract pairs before
+    quantitative evaluation begins.
     """
 
     if now is None:
@@ -116,6 +126,16 @@ def scan_opportunities(
     if any(strategy not in SUPPORTED_STRATEGIES for strategy in strategies):
         raise ValueError("Unsupported spread strategy.")
 
+    if max_pair_evaluations is not None:
+        if (
+            isinstance(max_pair_evaluations, bool)
+            or not isinstance(max_pair_evaluations, int)
+            or max_pair_evaluations <= 0
+        ):
+            raise ValueError(
+                "max_pair_evaluations must be a positive integer."
+            )
+
     filtered_quotes = filter_chain(
         chain,
         reference_date=now.date(),
@@ -128,30 +148,62 @@ def scan_opportunities(
         now=now,
     )
 
-    opportunities = []
+    groups = defaultdict(list)
+
+    for quote in filtered_quotes:
+        contract = quote.contract
+
+        key = (
+            contract.option_type,
+            contract.expiration,
+            contract.multiplier,
+        )
+
+        groups[key].append(quote)
+
+    strategy_groups = []
+
+    pair_evaluations = 0
 
     for strategy in strategies:
         option_type = (
             "put" if strategy in ("bull_put", "bear_put") else "call"
         )
 
-        matching_quotes = [
-            quote
-            for quote in filtered_quotes
-            if quote.contract.option_type == option_type
+        matching_groups = [
+            quotes
+            for key, quotes in groups.items()
+            if key[0] == option_type
         ]
 
-        for first_index, first in enumerate(matching_quotes):
-            for second in matching_quotes[first_index + 1:]:
+        strategy_groups.append(
+            (strategy, option_type, matching_groups)
+        )
+
+        for quotes in matching_groups:
+            count = len(quotes)
+
+            pair_evaluations += (
+                count * (count - 1) // 2
+            )
+
+    if (
+        max_pair_evaluations is not None
+        and pair_evaluations > max_pair_evaluations
+    ):
+        raise OpportunityResourceLimitError(
+            f"Scanner workload of {pair_evaluations} pairs "
+            f"exceeds the limit of {max_pair_evaluations}."
+        )
+
+    opportunities = []
+
+    for strategy, option_type, matching_groups in strategy_groups:
+        for matching_quotes in matching_groups:
+            for first, second in combinations(matching_quotes, 2):
 
                 first_contract = first.contract
                 second_contract = second.contract
-
-                if first_contract.expiration != second_contract.expiration:
-                    continue
-
-                if first_contract.multiplier != second_contract.multiplier:
-                    continue
 
                 if strategy in ("bull_put", "bull_call"):
                     if first_contract.strike < second_contract.strike:

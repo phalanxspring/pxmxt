@@ -16,6 +16,11 @@ from app.analytics.scanner import (
 )
 from app.analytics.spreads import Strategy
 from app.data.services.market_data import MarketDataService
+from app.services.opportunity_limits import (
+    DEFAULT_OPPORTUNITY_LIMITS,
+    OpportunityResourceLimitError,
+    OpportunityResourceLimits,
+)
 
 
 @dataclass(frozen=True)
@@ -77,13 +82,25 @@ class OpportunityDiscoveryService:
     def __init__(
         self,
         market_data: MarketDataService,
+        *,
+        limits: OpportunityResourceLimits = (
+            DEFAULT_OPPORTUNITY_LIMITS
+        ),
     ) -> None:
         if market_data is None:
             raise ValueError(
                 "A market-data service is required."
             )
 
+        if not isinstance(
+            limits, OpportunityResourceLimits
+        ):
+            raise ValueError(
+                "Invalid opportunity resource limits."
+            )
+
         self._market_data = market_data
+        self._limits = limits
 
     @staticmethod
     def _validate_config(
@@ -237,6 +254,15 @@ class OpportunityDiscoveryService:
             strike_count=config.strike_count,
         )
 
+        contract_count = len(chain.contracts)
+
+        if contract_count > self._limits.max_contracts:
+            raise OpportunityResourceLimitError(
+                f"Option chain contains {contract_count} contracts, "
+                f"exceeding the limit of "
+                f"{self._limits.max_contracts}."
+            )
+
         evaluated_at = (
             reference_time
             if now is not None
@@ -265,6 +291,9 @@ class OpportunityDiscoveryService:
                 config.max_quote_age_seconds
             ),
             now=evaluated_at,
+            max_pair_evaluations=(
+                self._limits.max_pair_evaluations
+            ),
         )
 
         ranked = rank_opportunities(
@@ -279,7 +308,7 @@ class OpportunityDiscoveryService:
             chain_as_of=chain.as_of,
             evaluated_at=evaluated_at,
             profile=RankingProfile(config.profile),
-            contract_count=len(chain.contracts),
+            contract_count=contract_count,
             candidate_count=len(candidates),
             eligible_count=len(ranked),
             opportunities=tuple(ranked[:config.limit]),

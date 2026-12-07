@@ -20,7 +20,7 @@ class UnderlyingQuoteResponse(BaseModel):
 class OptionContractResponse(BaseModel):
     """API representation of an option contract."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, from_attributes=True)
 
     underlying_symbol: str
     contract_symbol: str
@@ -33,7 +33,7 @@ class OptionContractResponse(BaseModel):
 class OptionQuoteResponse(BaseModel):
     """API representation of an option contract quote."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, from_attributes=True)
 
     contract: OptionContractResponse
     bid: float

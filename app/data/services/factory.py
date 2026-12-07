@@ -1,3 +1,4 @@
+
 """Factory functions for constructing market-data services."""
 
 import os
@@ -12,8 +13,21 @@ from app.data.services.market_data import (
 
 def create_market_data_service(
     provider: str | None = None,
+    *,
+    max_contracts: int | None = None,
 ) -> MarketDataService:
     """Create a service using the configured market-data provider."""
+
+    if max_contracts is not None:
+        if (
+            isinstance(max_contracts, bool)
+            or not isinstance(max_contracts, int)
+            or max_contracts <= 0
+        ):
+            raise MarketDataServiceError(
+                "max_contracts must be a positive integer."
+            )
+
     load_dotenv()
 
     provider_name = (
@@ -22,7 +36,9 @@ def create_market_data_service(
         else os.getenv("MARKET_DATA_PROVIDER", "schwab")
     )
 
-    if not isinstance(provider_name, str) or not provider_name.strip():
+    if not isinstance(
+        provider_name, str
+    ) or not provider_name.strip():
         raise MarketDataServiceError(
             "MARKET_DATA_PROVIDER must specify a provider."
         )
@@ -31,7 +47,8 @@ def create_market_data_service(
 
     if provider_name != "schwab":
         raise MarketDataServiceError(
-            f"Unsupported market-data provider: {provider_name!r}."
+            f"Unsupported market-data provider: "
+            f"{provider_name!r}."
         )
 
     try:
@@ -39,16 +56,23 @@ def create_market_data_service(
             SchwabAuthError,
             get_schwab_client,
         )
+
     except Exception as exc:
         raise MarketDataServiceError(
             "Unable to load Schwab authentication support."
         ) from exc
 
     try:
-        from app.data.providers.schwab import SchwabMarketDataProvider
+        from app.data.providers.schwab import (
+            SchwabMarketDataProvider,
+        )
 
         client = get_schwab_client()
-        market_data_provider = SchwabMarketDataProvider(client)
+
+        market_data_provider = SchwabMarketDataProvider(
+            client,
+            max_contracts=max_contracts,
+        )
 
     except SchwabAuthError as exc:
         raise MarketDataServiceError(

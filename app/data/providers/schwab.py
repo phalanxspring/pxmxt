@@ -15,15 +15,34 @@ class SchwabMarketDataProvider:
 
     The authenticated schwab-py client is injected by the caller.
     This class never creates an OAuth session or places orders.
+
+    An optional max_contracts limit bounds option-chain
+    normalization without silently truncating provider data.
     """
 
     SOURCE = "schwab"
 
-    def __init__(self, client: Any):
+    def __init__(
+        self,
+        client: Any,
+        *,
+        max_contracts: int | None = None,
+    ):
         if client is None:
             raise ValueError("A Schwab client is required.")
 
+        if max_contracts is not None:
+            if (
+                isinstance(max_contracts, bool)
+                or not isinstance(max_contracts, int)
+                or max_contracts <= 0
+            ):
+                raise ValueError(
+                    "max_contracts must be a positive integer."
+                )
+
         self._client = client
+        self._max_contracts = max_contracts
 
     @staticmethod
     def _json_response(response: Any) -> Any:
@@ -314,6 +333,17 @@ class SchwabMarketDataProvider:
                     if not isinstance(entries, list):
                         raise SchwabDataError(
                             f"Invalid contracts for strike {strike_key}."
+                        )
+
+                    if (
+                        self._max_contracts is not None
+                        and len(contracts) + len(entries)
+                        > self._max_contracts
+                    ):
+                        raise SchwabDataError(
+                            "Option chain exceeds the provider "
+                            f"normalization limit of "
+                            f"{self._max_contracts} contracts."
                         )
 
                     for entry in entries:

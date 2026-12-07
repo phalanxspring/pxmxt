@@ -1,0 +1,179 @@
+
+"""Validated API requests for option opportunity discovery."""
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    model_validator,
+)
+
+from app.analytics.ranking import (
+    RankingConfig,
+    RankingProfile,
+)
+from app.analytics.spreads import Strategy
+from app.services.opportunity_discovery import (
+    OpportunityDiscoveryConfig,
+)
+
+
+class OpportunityDiscoveryRequest(BaseModel):
+    """Bounded parameters for an opportunity discovery request."""
+
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        allow_inf_nan=False,
+        validate_default=True,
+    )
+
+    strategies: tuple[Strategy, ...] = Field(
+        default=("bull_put", "bear_call"),
+        min_length=1,
+        max_length=4,
+    )
+
+    profile: RankingProfile = (
+        RankingProfile.HIGH_PROBABILITY_INCOME
+    )
+
+    quantity: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+    )
+
+    min_dte: int = Field(
+        default=7,
+        ge=1,
+        le=365,
+    )
+
+    max_dte: int = Field(
+        default=60,
+        ge=1,
+        le=365,
+    )
+
+    minimum_probability_of_profit: float = Field(
+        default=0.60,
+        ge=0.0,
+        le=1.0,
+    )
+
+    maximum_loss: float = Field(
+        default=500.0,
+        gt=0.0,
+        le=100000.0,
+        description=(
+            "Maximum gross expiration loss for the "
+            "entire position, excluding commissions."
+        ),
+    )
+
+    minimum_volume: int = Field(
+        default=50,
+        ge=0,
+        le=1000000,
+    )
+
+    minimum_open_interest: int = Field(
+        default=500,
+        ge=0,
+        le=1000000,
+    )
+
+    maximum_leg_spread_pct: float = Field(
+        default=15.0,
+        ge=0.0,
+        le=100.0,
+    )
+
+    max_quote_age_seconds: float = Field(
+        default=30.0,
+        ge=0.0,
+        le=300.0,
+    )
+
+    risk_free_rate: float = Field(
+        default=0.0,
+        ge=-0.10,
+        le=0.25,
+    )
+
+    dividend_yield: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=0.25,
+    )
+
+    commission_per_contract_per_leg: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=25.0,
+    )
+
+    strike_count: int = Field(
+        default=20,
+        ge=1,
+        le=50,
+    )
+
+    limit: int = Field(
+        default=25,
+        ge=1,
+        le=100,
+    )
+
+    @model_validator(mode="after")
+    def validate_request(self):
+        """Validate relationships between request fields."""
+
+        if self.max_dte < self.min_dte:
+            raise ValueError(
+                "max_dte cannot be less than min_dte."
+            )
+
+        if len(set(self.strategies)) != len(self.strategies):
+            raise ValueError(
+                "Duplicate strategies are not permitted."
+            )
+
+        return self
+
+    def to_config(self) -> OpportunityDiscoveryConfig:
+        """Convert validated API input into domain configuration."""
+
+        ranking = RankingConfig(
+            minimum_probability_of_profit=(
+                self.minimum_probability_of_profit
+            ),
+            maximum_loss=self.maximum_loss,
+            minimum_volume=self.minimum_volume,
+            minimum_open_interest=(
+                self.minimum_open_interest
+            ),
+            maximum_leg_spread_pct=(
+                self.maximum_leg_spread_pct
+            ),
+        )
+
+        return OpportunityDiscoveryConfig(
+            strategies=self.strategies,
+            profile=self.profile,
+            ranking=ranking,
+            quantity=self.quantity,
+            risk_free_rate=self.risk_free_rate,
+            dividend_yield=self.dividend_yield,
+            commission_per_contract_per_leg=(
+                self.commission_per_contract_per_leg
+            ),
+            min_dte=self.min_dte,
+            max_dte=self.max_dte,
+            max_quote_age_seconds=(
+                self.max_quote_age_seconds
+            ),
+            strike_count=self.strike_count,
+            limit=self.limit,
+        )
