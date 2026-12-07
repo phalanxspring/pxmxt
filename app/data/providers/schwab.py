@@ -223,14 +223,19 @@ class SchwabMarketDataProvider:
                 f"Schwab quote data is missing for {symbol}."
             )
 
+        # Schwab equity quotes use quoteTime, while older
+        # response formats may provide quoteTimeInLong.
+        quote_timestamp = quote.get("quoteTime")
+
+        if quote_timestamp is None:
+            quote_timestamp = quote.get("quoteTimeInLong")
+
         return UnderlyingQuote(
             symbol=symbol,
             bid=self._required_number(quote, "bidPrice"),
             ask=self._required_number(quote, "askPrice"),
             last=self._optional_number(quote, "lastPrice"),
-            quote_timestamp=self._timestamp(
-                quote.get("quoteTimeInLong")
-            ),
+            quote_timestamp=self._timestamp(quote_timestamp),
             source=self.SOURCE,
         )
 
