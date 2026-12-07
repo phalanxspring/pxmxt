@@ -422,3 +422,135 @@ def test_get_historical_prices_requires_authentication():
         )
 
     assert response.status_code == 401
+
+@pytest.mark.parametrize(
+    ("start_date", "end_date", "timestamp"),
+    [
+        (
+            "2026-12-01",
+            "2026-12-01",
+            datetime(2026, 12, 1, 21, 0, tzinfo=timezone.utc),
+        ),
+        (
+            "2024-02-29",
+            "2024-02-29",
+            datetime(2024, 2, 29, 21, 0, tzinfo=timezone.utc),
+        ),
+    ],
+)
+def test_get_historical_prices_accepts_single_day_boundaries(
+    api_client,
+    start_date,
+    end_date,
+    timestamp,
+):
+    client, service = api_client
+
+    bar = HistoricalPriceBar(
+        timestamp=timestamp,
+        open=100.0,
+        high=105.0,
+        low=99.0,
+        close=103.0,
+        volume=500000,
+    )
+    service.get_historical_prices.return_value = [bar]
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": start_date,
+            "end_date": end_date,
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+    assert response.json()[0]["timestamp"] == timestamp.isoformat().replace(
+        "+00:00", "Z"
+    )
+
+    service.get_historical_prices.assert_called_once_with(
+        "SPY",
+        start_date=date.fromisoformat(start_date),
+        end_date=date.fromisoformat(end_date),
+    )
+
+
+def test_get_historical_prices_forwards_both_range_boundaries(api_client):
+    client, service = api_client
+
+    bars = [
+        HistoricalPriceBar(
+            timestamp=datetime(2024, 2, 28, 21, 0, tzinfo=timezone.utc),
+            open=100.0,
+            high=105.0,
+            low=99.0,
+            close=103.0,
+            volume=500000,
+        ),
+        HistoricalPriceBar(
+            timestamp=datetime(2024, 2, 29, 21, 0, tzinfo=timezone.utc),
+            open=103.0,
+            high=108.0,
+            low=102.0,
+            close=106.0,
+            volume=600000,
+        ),
+        HistoricalPriceBar(
+            timestamp=datetime(2024, 3, 1, 21, 0, tzinfo=timezone.utc),
+            open=106.0,
+            high=110.0,
+            low=104.0,
+            close=109.0,
+            volume=700000,
+        ),
+    ]
+    service.get_historical_prices.return_value = bars
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": "2024-02-28",
+            "end_date": "2024-03-01",
+        },
+    )
+
+    assert response.status_code == 200
+    returned_bars = response.json()
+    assert len(returned_bars) == 3
+    assert returned_bars[0]["timestamp"] == "2024-02-28T21:00:00Z"
+    assert returned_bars[-1]["timestamp"] == "2024-03-01T21:00:00Z"
+
+    service.get_historical_prices.assert_called_once_with(
+        "SPY",
+        start_date=date(2024, 2, 28),
+        end_date=date(2024, 3, 1),
+    )
+
+
+@pytest.mark.parametrize(
+    ("start_date", "end_date"),
+    [
+        ("2024-02-30", "2024-03-01"),
+        ("2023-02-29", "2023-03-01"),
+        ("2024-01-01", "2024-13-01"),
+    ],
+)
+def test_get_historical_prices_rejects_impossible_calendar_dates(
+    api_client,
+    start_date,
+    end_date,
+):
+    client, service = api_client
+
+    response = client.get(
+        "/api/v1/market-data/history/SPY",
+        params={
+            "start_date": start_date,
+            "end_date": end_date,
+        },
+    )
+
+    assert response.status_code == 422
+    service.get_historical_prices.assert_not_called()
