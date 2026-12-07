@@ -69,6 +69,11 @@ def filter_chain(
         if option_type and quote.contract.option_type != option_type:
             continue
 
+        # Unknown liquidity is not evidence that a contract meets
+        # the requested minimum thresholds.
+        if quote.volume is None or quote.open_interest is None:
+            continue
+
         if quote.volume < min_volume:
             continue
 

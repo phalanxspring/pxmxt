@@ -40,8 +40,8 @@ class OptionQuote(BaseModel):
     bid_size: int = Field(default=0, ge=0)
     ask_size: int = Field(default=0, ge=0)
 
-    volume: int = Field(default=0, ge=0)
-    open_interest: int = Field(default=0, ge=0)
+    volume: int | None = Field(default=None, ge=0)
+    open_interest: int | None = Field(default=None, ge=0)
 
     implied_volatility: float | None = Field(default=None, gt=0)
     underlying_price: float | None = Field(default=None, gt=0)

@@ -46,6 +46,9 @@ def _liquidity_score(opportunity, config):
     leg_scores = []
 
     for quote in quotes:
+        if quote.volume is None or quote.open_interest is None:
+            return 0.0
+
         spread_pct = bid_ask_spread_pct(quote)
 
         if spread_pct is None:
@@ -107,6 +110,10 @@ def _eligible(opportunity, config):
         opportunity.long_quote,
         opportunity.short_quote,
     ):
+        # Missing liquidity measurements must never qualify a trade.
+        if quote.volume is None or quote.open_interest is None:
+            return False
+
         if quote.volume < config.minimum_volume:
             return False
 

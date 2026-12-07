@@ -43,6 +43,37 @@ class TestOptionData(unittest.TestCase):
         self.assertAlmostEqual(self.quote.ask, 4.70)
         self.assertEqual(self.quote.volume, 1200)
 
+    def test_missing_liquidity_defaults_to_unknown(self):
+        quote = OptionQuote(
+            contract=self.contract,
+            bid=1.00,
+            ask=1.10,
+            quote_timestamp=datetime.now(timezone.utc),
+        )
+
+        self.assertIsNone(quote.volume)
+        self.assertIsNone(quote.open_interest)
+
+    def test_reject_negative_volume(self):
+        with self.assertRaises(ValidationError):
+            OptionQuote(
+                contract=self.contract,
+                bid=1.00,
+                ask=1.10,
+                volume=-1,
+                quote_timestamp=datetime.now(timezone.utc),
+            )
+
+    def test_reject_negative_open_interest(self):
+        with self.assertRaises(ValidationError):
+            OptionQuote(
+                contract=self.contract,
+                bid=1.00,
+                ask=1.10,
+                open_interest=-1,
+                quote_timestamp=datetime.now(timezone.utc),
+            )
+
     def test_reject_negative_bid(self):
         with self.assertRaises(ValidationError):
             OptionQuote(

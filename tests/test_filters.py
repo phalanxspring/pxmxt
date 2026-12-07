@@ -114,6 +114,34 @@ class TestOptionFilters(unittest.TestCase):
         self.assertIn("SPY-CALL-600", symbols)
         self.assertIn("SPY-PUT-590", symbols)
 
+    def test_unknown_liquidity_rejected(self):
+        for field in ("volume", "open_interest"):
+            quote = self.make_quote(
+                "SPY-UNKNOWN-LIQUIDITY",
+                "call",
+                600,
+                volume=1200,
+                open_interest=1000,
+            )
+            quote = quote.model_copy(update={field: None})
+
+            chain = OptionChain(
+                underlying_symbol="SPY",
+                underlying_price=605,
+                as_of=self.now,
+                contracts=[quote],
+            )
+
+            result = filter_chain(
+                chain,
+                reference_date=self.today,
+                min_volume=0,
+                min_open_interest=0,
+                now=self.now,
+            )
+
+            self.assertEqual(result, [], field)
+
     def test_low_volume_rejected(self):
         result = filter_chain(
             self.chain,

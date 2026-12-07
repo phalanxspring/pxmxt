@@ -6,6 +6,7 @@ import pytest
 from app.analytics.ranking import (
     RankingConfig,
     RankingProfile,
+    _liquidity_score,
     rank_opportunities,
 )
 from app.analytics.scanner import scan_opportunities
@@ -183,6 +184,31 @@ def test_minimum_volume_filter(opportunities):
     assert ranked == []
 
 
+@pytest.mark.parametrize("field", ["volume", "open_interest"])
+def test_unknown_liquidity_rejects_opportunity(opportunities, field):
+    opportunity = opportunities[0]
+
+    incomplete_quote = opportunity.long_quote.model_copy(
+        update={field: None},
+    )
+    incomplete_opportunity = replace(
+        opportunity,
+        long_quote=incomplete_quote,
+    )
+
+    ranked = rank_opportunities(
+        [incomplete_opportunity],
+        config=RankingConfig(
+            minimum_probability_of_profit=0.0,
+            maximum_loss=10000,
+            minimum_volume=0,
+            minimum_open_interest=0,
+        ),
+    )
+
+    assert ranked == []
+
+
 def test_invalid_profile_is_rejected(opportunities):
     with pytest.raises(ValueError, match="Unsupported ranking profile"):
         rank_opportunities(
@@ -197,3 +223,33 @@ def test_invalid_configuration_is_rejected(opportunities):
             opportunities,
             config=RankingConfig(maximum_loss=0),
         )
+
+
+@pytest.mark.parametrize(
+    ("leg", "field"),
+    [
+        ("long_quote", "volume"),
+        ("long_quote", "open_interest"),
+        ("short_quote", "volume"),
+        ("short_quote", "open_interest"),
+    ],
+)
+def test_liquidity_score_returns_zero_for_unknown_measurements(
+    opportunities,
+    leg,
+    field,
+):
+    opportunity = opportunities[0]
+    quote = getattr(opportunity, leg)
+    updated_quote = quote.model_copy(update={field: None})
+    updated_opportunity = replace(
+        opportunity,
+        **{leg: updated_quote},
+    )
+
+    score = _liquidity_score(
+        updated_opportunity,
+        RankingConfig(),
+    )
+
+    assert score == 0.0

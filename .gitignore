@@ -7,3 +7,7 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
+
+# Schwab OAuth credentials and tokens
+schwab-token.json
+schwab-token-*.json
