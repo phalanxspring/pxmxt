@@ -93,7 +93,10 @@ def get_current_user(
             detail="Unable to reach the authentication key service",
         ) from None
 
-    except PyJWKClientError:
+    except (
+        PyJWKClientError,
+        jwt.InvalidTokenError,
+    ):
         raise HTTPException(
             status_code=401,
             detail="Invalid access token",
