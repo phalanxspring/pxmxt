@@ -1,15 +1,17 @@
 from fastapi import FastAPI
 
 from app.api.routes.alerts import router as alerts_router
+from app.api.routes.market_data import router as market_data_router
 
 
 app = FastAPI(
     title="Trading Platform API",
-    description="Portfolio monitoring and alert lifecycle API",
+    description="Portfolio monitoring and market data API",
     version="1.0.0",
 )
 
 app.include_router(alerts_router)
+app.include_router(market_data_router)
 
 
 @app.get("/health", tags=["health"])
