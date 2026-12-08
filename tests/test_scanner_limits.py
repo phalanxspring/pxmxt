@@ -703,3 +703,41 @@ def test_scanner_enforces_default_scale_pair_budget(
         )
 
     analytics.assert_not_called()
+
+
+# SCANNER DIAGNOSTICS REGRESSION TESTS
+
+
+def test_diagnostics_preserve_results_and_account_for_pairs():
+    chain = make_chain(make_put_quotes(3))
+    ordinary = scan(chain)
+    result = scan(chain, return_diagnostics=True)
+    counts = result.diagnostics
+    assert isinstance(ordinary, list)
+    assert result.opportunities == tuple(ordinary)
+    assert counts.filtered_contract_count == 3
+    assert counts.potential_pair_count == counts.evaluated_pair_count == 3
+    assert counts.successful_opportunity_count == len(ordinary)
+    assert counts.successful_opportunity_count + counts.rejected_pair_count == 3
+
+
+def test_diagnostics_missing_volatility():
+    quotes = list(make_put_quotes(3))
+    quotes[0] = quotes[0].model_copy(update={"implied_volatility": None})
+    result = scan(make_chain(quotes), return_diagnostics=True)
+    counts = result.diagnostics
+    assert counts.missing_implied_volatility_count == 2
+    assert counts.evaluated_pair_count == 3
+    assert counts.successful_opportunity_count + counts.rejected_pair_count == 3
+
+
+def test_diagnostics_empty_chain():
+    result = scan(make_chain([]), return_diagnostics=True)
+    assert result.opportunities == ()
+    assert result.diagnostics.evaluated_pair_count == 0
+    assert result.diagnostics.rejected_pair_count == 0
+
+
+def test_diagnostics_invalid_flag():
+    with pytest.raises(ValueError):
+        scan(make_chain(make_put_quotes(3)), return_diagnostics=1)

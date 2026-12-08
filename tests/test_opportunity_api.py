@@ -857,3 +857,44 @@ def test_discovery_endpoint_openapi_contract():
     }.issubset(
         endpoint["responses"]
     )
+
+
+
+def test_endpoint_exposes_scan_diagnostics(api_client):
+    client, provider = api_client
+    response = client.get(f"{ENDPOINT}/TEST")
+    assert response.status_code == 200
+    data = response.json()
+    counts = data["scan_diagnostics"]
+    assert counts["filtered_contract_count"] == 6
+    assert counts["potential_pair_count"] == counts["evaluated_pair_count"] == 6
+    assert counts["successful_opportunity_count"] == data["candidate_count"]
+    assert counts["evaluated_pair_count"] == counts["successful_opportunity_count"] + counts["rejected_pair_count"]
+    provider.get_option_chain.return_value = make_chain(empty=True)
+    response = client.get(f"{ENDPOINT}/TEST")
+    assert response.status_code == 200
+    assert all(value == 0 for value in response.json()["scan_diagnostics"].values())
+
+
+@pytest.mark.parametrize("minimum_pop", [0, 1])
+def test_endpoint_ranking_diagnostics_accounting(api_client, minimum_pop):
+    client, _ = api_client
+    response = client.get(f"{ENDPOINT}/TEST", params={
+        "minimum_probability_of_profit": minimum_pop,
+        "maximum_loss": 10000,
+        "limit": 1,
+    })
+    assert response.status_code == 200
+    data = response.json()
+    counts = data["ranking_diagnostics"]
+    assert counts["candidate_count"] == data["candidate_count"]
+    assert counts["eligible_count"] == data["eligible_count"]
+    assert counts["candidate_count"] == counts["eligible_count"] + counts["rejected_candidate_count"]
+    assert sum(item["count"] for item in counts["rejection_counts"]) == counts["rejected_candidate_count"]
+    assert data["returned_count"] <= 1
+    if minimum_pop == 1:
+        assert counts["candidate_count"] > 0
+        assert counts["eligible_count"] == 0
+        assert counts["rejection_counts"] == [{"reason": "insufficient_probability", "count": counts["candidate_count"]}]
+    else:
+        assert counts["eligible_count"] > data["returned_count"]

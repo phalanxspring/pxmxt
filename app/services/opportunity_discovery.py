@@ -7,11 +7,15 @@ from math import isfinite
 from app.analytics.ranking import (
     RankedOpportunity,
     RankingConfig,
+    RankingDiagnostics,
+    RankingResult,
     RankingProfile,
     rank_opportunities,
 )
 from app.analytics.scanner import (
     SUPPORTED_STRATEGIES,
+    ScanDiagnostics,
+    ScanResult,
     scan_opportunities,
 )
 from app.analytics.spreads import Strategy
@@ -82,6 +86,8 @@ class OpportunityDiscoveryResult:
     opportunities: tuple[RankedOpportunity, ...]
 
     quality: OpportunityQualitySummary
+    scan_diagnostics: ScanDiagnostics | None = None
+    ranking_diagnostics: RankingDiagnostics | None = None
 
     @property
     def returned_count(self) -> int:
@@ -321,7 +327,7 @@ class OpportunityDiscoveryService:
             prepared
         )
 
-        candidates = scan_opportunities(
+        scan_result = scan_opportunities(
             analytical_chain,
             strategies=config.strategies,
             quantity=config.quantity,
@@ -346,13 +352,22 @@ class OpportunityDiscoveryService:
             max_pair_evaluations=(
                 self._limits.max_pair_evaluations
             ),
+            return_diagnostics=True,
         )
 
-        ranked = rank_opportunities(
+        if not isinstance(scan_result, ScanResult):
+            raise RuntimeError("Scanner did not return diagnostics.")
+
+        candidates = list(scan_result.opportunities)
+        ranking_result = rank_opportunities(
             candidates,
             profile=config.profile,
             config=config.ranking,
+            return_diagnostics=True,
         )
+        if not isinstance(ranking_result, RankingResult):
+            raise RuntimeError("Ranker did not return diagnostics.")
+        ranked = ranking_result.opportunities
 
         return OpportunityDiscoveryResult(
             symbol=chain.underlying_symbol,
@@ -365,4 +380,6 @@ class OpportunityDiscoveryService:
             eligible_count=len(ranked),
             opportunities=tuple(ranked[:config.limit]),
             quality=quality,
+            scan_diagnostics=scan_result.diagnostics,
+            ranking_diagnostics=ranking_result.diagnostics,
         )

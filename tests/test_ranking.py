@@ -253,3 +253,127 @@ def test_liquidity_score_returns_zero_for_unknown_measurements(
     )
 
     assert score == 0.0
+
+
+def test_zero_maximum_leg_spread_accepts_locked_quotes(
+    opportunities,
+):
+    locked_opportunities = []
+
+    for opportunity in opportunities:
+        locked_opportunities.append(
+            replace(
+                opportunity,
+                long_quote=opportunity.long_quote.model_copy(
+                    update={
+                        "ask": opportunity.long_quote.bid,
+                    }
+                ),
+                short_quote=opportunity.short_quote.model_copy(
+                    update={
+                        "ask": opportunity.short_quote.bid,
+                    }
+                ),
+            )
+        )
+
+    ranked = rank_opportunities(
+        locked_opportunities,
+        config=RankingConfig(
+            minimum_probability_of_profit=0.0,
+            maximum_loss=10000,
+            minimum_volume=0,
+            minimum_open_interest=0,
+            maximum_leg_spread_pct=0.0,
+        ),
+    )
+
+    assert ranked
+
+    assert all(
+        item.liquidity_score == 100.0
+        for item in ranked
+    )
+
+
+def test_zero_maximum_leg_spread_rejects_wide_quotes(
+    opportunities,
+):
+    ranked = rank_opportunities(
+        opportunities,
+        config=RankingConfig(
+            minimum_probability_of_profit=0.0,
+            maximum_loss=10000,
+            minimum_volume=0,
+            minimum_open_interest=0,
+            maximum_leg_spread_pct=0.0,
+        ),
+    )
+
+    assert ranked == []
+
+
+# RANKING DIAGNOSTICS REGRESSION TESTS
+
+
+@pytest.mark.parametrize("profile", list(RankingProfile))
+def test_ranking_diagnostics_parity(opportunities, profile):
+    ordinary = rank_opportunities(opportunities, profile=profile)
+    result = rank_opportunities(
+        opportunities, profile=profile, return_diagnostics=True,
+    )
+    assert isinstance(ordinary, list)
+    assert result.opportunities == tuple(ordinary)
+    counts = result.diagnostics
+    assert counts.candidate_count == len(opportunities)
+    assert counts.eligible_count == len(ordinary)
+    assert counts.candidate_count == counts.eligible_count + counts.rejected_candidate_count
+    assert sum(item.count for item in counts.rejection_counts) == counts.rejected_candidate_count
+
+
+@pytest.mark.parametrize("reason", [
+    "insufficient_probability", "excessive_maximum_loss",
+    "missing_volume", "missing_open_interest", "insufficient_volume",
+    "insufficient_open_interest", "unavailable_bid_ask_spread",
+    "excessive_bid_ask_spread",
+])
+def test_ranking_diagnostics_rejection_reason(opportunities, reason):
+    candidate = opportunities[0]
+    config = RankingConfig(minimum_probability_of_profit=0, maximum_loss=10000)
+    if reason == "insufficient_probability":
+        candidate = replace(candidate, probability_of_profit=0)
+        config = replace(config, minimum_probability_of_profit=0.5)
+    elif reason == "excessive_maximum_loss":
+        config = replace(config, maximum_loss=0.01)
+    else:
+        updates = {
+            "missing_volume": {"volume": None},
+            "missing_open_interest": {"open_interest": None},
+            "insufficient_volume": {"volume": 0},
+            "insufficient_open_interest": {"open_interest": 0},
+            "unavailable_bid_ask_spread": {"bid": 0, "ask": 0},
+            "excessive_bid_ask_spread": {"bid": 1, "ask": 10},
+        }[reason]
+        candidate = replace(candidate, long_quote=candidate.long_quote.model_copy(update=updates))
+    result = rank_opportunities([candidate], config=config, return_diagnostics=True)
+    assert result.opportunities == ()
+    assert result.diagnostics.rejected_candidate_count == 1
+    assert [(item.reason.value, item.count) for item in result.diagnostics.rejection_counts] == [(reason, 1)]
+
+
+def test_ranking_diagnostics_first_rejection(opportunities):
+    candidate = replace(opportunities[0], probability_of_profit=0)
+    candidate = replace(candidate, long_quote=candidate.long_quote.model_copy(update={"volume": None}))
+    result = rank_opportunities([candidate], return_diagnostics=True)
+    assert [(item.reason.value, item.count) for item in result.diagnostics.rejection_counts] == [("insufficient_probability", 1)]
+
+
+def test_ranking_diagnostics_empty():
+    result = rank_opportunities([], return_diagnostics=True)
+    assert result.opportunities == result.diagnostics.rejection_counts == ()
+    assert result.diagnostics.candidate_count == result.diagnostics.eligible_count == result.diagnostics.rejected_candidate_count == 0
+
+
+def test_ranking_diagnostics_invalid_flag():
+    with pytest.raises(ValueError, match="return_diagnostics"):
+        rank_opportunities([], return_diagnostics=1)

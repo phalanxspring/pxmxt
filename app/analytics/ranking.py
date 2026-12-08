@@ -1,4 +1,5 @@
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
@@ -33,6 +34,37 @@ class RankedOpportunity:
     liquidity_score: float
 
 
+class RankingRejectionReason(str, Enum):
+    INSUFFICIENT_PROBABILITY = "insufficient_probability"
+    EXCESSIVE_MAXIMUM_LOSS = "excessive_maximum_loss"
+    MISSING_VOLUME = "missing_volume"
+    MISSING_OPEN_INTEREST = "missing_open_interest"
+    INSUFFICIENT_VOLUME = "insufficient_volume"
+    INSUFFICIENT_OPEN_INTEREST = "insufficient_open_interest"
+    UNAVAILABLE_BID_ASK_SPREAD = "unavailable_bid_ask_spread"
+    EXCESSIVE_BID_ASK_SPREAD = "excessive_bid_ask_spread"
+
+
+@dataclass(frozen=True)
+class RankingRejectionCount:
+    reason: RankingRejectionReason
+    count: int
+
+
+@dataclass(frozen=True)
+class RankingDiagnostics:
+    candidate_count: int
+    eligible_count: int
+    rejected_candidate_count: int
+    rejection_counts: tuple[RankingRejectionCount, ...]
+
+
+@dataclass(frozen=True)
+class RankingResult:
+    opportunities: tuple[RankedOpportunity, ...]
+    diagnostics: RankingDiagnostics
+
+
 def _clamp(value: float) -> float:
     return max(0.0, min(100.0, value))
 
@@ -54,11 +86,17 @@ def _liquidity_score(opportunity, config):
         if spread_pct is None:
             return 0.0
 
-        spread_score = _clamp(
-            100.0 * (
-                1.0 - spread_pct / config.maximum_leg_spread_pct
+        if config.maximum_leg_spread_pct == 0:
+            spread_score = (
+                100.0 if spread_pct == 0 else 0.0
             )
-        )
+        else:
+            spread_score = _clamp(
+                100.0 * (
+                    1.0
+                    - spread_pct / config.maximum_leg_spread_pct
+                )
+            )
 
         volume_score = _clamp(
             quote.volume / max(config.minimum_volume * 4, 1) * 100
@@ -97,38 +135,31 @@ def _normalize_expected_value(value: float, risk: float) -> float:
     return _clamp(50.0 + (value / risk) * 100.0)
 
 
-def _eligible(opportunity, config):
-    if opportunity.probability_of_profit < (
-        config.minimum_probability_of_profit
-    ):
-        return False
-
+def _rejection_reason(opportunity, config):
+    reason = RankingRejectionReason
+    if opportunity.probability_of_profit < config.minimum_probability_of_profit:
+        return reason.INSUFFICIENT_PROBABILITY
     if opportunity.analysis.max_loss > config.maximum_loss:
-        return False
-
-    for quote in (
-        opportunity.long_quote,
-        opportunity.short_quote,
-    ):
-        # Missing liquidity measurements must never qualify a trade.
-        if quote.volume is None or quote.open_interest is None:
-            return False
-
+        return reason.EXCESSIVE_MAXIMUM_LOSS
+    for quote in (opportunity.long_quote, opportunity.short_quote):
+        if quote.volume is None:
+            return reason.MISSING_VOLUME
+        if quote.open_interest is None:
+            return reason.MISSING_OPEN_INTEREST
         if quote.volume < config.minimum_volume:
-            return False
-
+            return reason.INSUFFICIENT_VOLUME
         if quote.open_interest < config.minimum_open_interest:
-            return False
-
+            return reason.INSUFFICIENT_OPEN_INTEREST
         spread_pct = bid_ask_spread_pct(quote)
+        if spread_pct is None:
+            return reason.UNAVAILABLE_BID_ASK_SPREAD
+        if spread_pct > config.maximum_leg_spread_pct:
+            return reason.EXCESSIVE_BID_ASK_SPREAD
+    return None
 
-        if (
-            spread_pct is None
-            or spread_pct > config.maximum_leg_spread_pct
-        ):
-            return False
 
-    return True
+def _eligible(opportunity, config):
+    return _rejection_reason(opportunity, config) is None
 
 
 def rank_opportunities(
@@ -138,7 +169,8 @@ def rank_opportunities(
         RankingProfile.HIGH_PROBABILITY_INCOME
     ),
     config: RankingConfig = RankingConfig(),
-) -> list[RankedOpportunity]:
+    return_diagnostics: bool = False,
+) -> list[RankedOpportunity] | RankingResult:
     """
     Filter and rank spread opportunities.
 
@@ -187,13 +219,23 @@ def rank_opportunities(
     if config.minimum_volume < 0 or config.minimum_open_interest < 0:
         raise ValueError("Liquidity thresholds cannot be negative.")
 
-    if config.maximum_leg_spread_pct <= 0:
-        raise ValueError("Maximum spread percentage must be positive.")
+    if config.maximum_leg_spread_pct < 0:
+        raise ValueError(
+            "Maximum spread percentage cannot be negative."
+        )
+
+    if not isinstance(return_diagnostics, bool):
+        raise ValueError("return_diagnostics must be a boolean.")
 
     ranked = []
+    rejections = Counter()
+    candidate_count = 0
 
     for opportunity in opportunities:
-        if not _eligible(opportunity, config):
+        candidate_count += 1
+        reason = _rejection_reason(opportunity, config)
+        if reason is not None:
+            rejections[reason] += 1
             continue
 
         probability_score = _clamp(
@@ -258,4 +300,18 @@ def rank_opportunities(
         )
     )
 
+    if return_diagnostics:
+        return RankingResult(
+            opportunities=tuple(ranked),
+            diagnostics=RankingDiagnostics(
+                candidate_count=candidate_count,
+                eligible_count=len(ranked),
+                rejected_candidate_count=sum(rejections.values()),
+                rejection_counts=tuple(
+                    RankingRejectionCount(reason, rejections[reason])
+                    for reason in RankingRejectionReason
+                    if rejections[reason]
+                ),
+            ),
+        )
     return ranked

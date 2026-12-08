@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.analytics.ranking import RankingProfile
+from app.analytics.ranking import RankingProfile, RankingRejectionReason
 from app.analytics.spreads import Strategy
 from app.data.option_ingestion import OptionChainIngestionReport
 from app.data.underlying_price import UnderlyingPriceObservation
@@ -263,6 +263,66 @@ class OpportunityQualitySummaryResponse(BaseModel):
         return self
 
 
+class ScanDiagnosticsResponse(BaseModel):
+    """Accounting for a completed strategy-specific pair scan."""
+
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    filtered_contract_count: int = Field(ge=0, strict=True)
+    potential_pair_count: int = Field(ge=0, strict=True)
+    evaluated_pair_count: int = Field(ge=0, strict=True)
+    missing_implied_volatility_count: int = Field(ge=0, strict=True)
+    invalid_expiration_count: int = Field(ge=0, strict=True)
+    calculation_rejection_count: int = Field(ge=0, strict=True)
+    successful_opportunity_count: int = Field(ge=0, strict=True)
+    rejected_pair_count: int = Field(ge=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_pair_counts(self):
+        if self.rejected_pair_count != (
+            self.missing_implied_volatility_count
+            + self.invalid_expiration_count
+            + self.calculation_rejection_count
+        ):
+            raise ValueError("Inconsistent pair rejection counts.")
+        if self.potential_pair_count != self.evaluated_pair_count:
+            raise ValueError("Incomplete pair evaluation.")
+        if self.evaluated_pair_count != (
+            self.successful_opportunity_count + self.rejected_pair_count
+        ):
+            raise ValueError("Inconsistent evaluated pair counts.")
+        return self
+
+
+class RankingRejectionCountResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    reason: RankingRejectionReason
+    count: int = Field(gt=0, strict=True)
+
+
+class RankingDiagnosticsResponse(BaseModel):
+    """Exclusive first-rejection accounting for ranking candidates."""
+
+    model_config = ConfigDict(frozen=True, from_attributes=True)
+
+    candidate_count: int = Field(ge=0, strict=True)
+    eligible_count: int = Field(ge=0, strict=True)
+    rejected_candidate_count: int = Field(ge=0, strict=True)
+    rejection_counts: tuple[RankingRejectionCountResponse, ...]
+
+    @model_validator(mode="after")
+    def validate_counts(self):
+        if self.candidate_count != self.eligible_count + self.rejected_candidate_count:
+            raise ValueError("Inconsistent ranking candidate counts.")
+        if sum(item.count for item in self.rejection_counts) != self.rejected_candidate_count:
+            raise ValueError("Inconsistent ranking rejection counts.")
+        reasons = [item.reason for item in self.rejection_counts]
+        if len(reasons) != len(set(reasons)):
+            raise ValueError("Duplicate ranking rejection reasons.")
+        return self
+
+
 class OpportunityDiscoveryResponse(BaseModel):
     """Ranked opportunities and discovery metadata."""
 
@@ -286,11 +346,32 @@ class OpportunityDiscoveryResponse(BaseModel):
     returned_count: int = Field(ge=0)
 
     quality: OpportunityQualitySummaryResponse
+    scan_diagnostics: ScanDiagnosticsResponse | None = None
+    ranking_diagnostics: RankingDiagnosticsResponse | None = None
 
     opportunities: tuple[RankedOpportunityResponse, ...]
 
     @model_validator(mode="after")
     def validate_discovery_quality(self):
+        if not (
+            self.returned_count == len(self.opportunities)
+            and self.returned_count <= self.eligible_count <= self.candidate_count
+        ):
+            raise ValueError("Inconsistent discovery opportunity counts.")
+
+        if self.ranking_diagnostics is not None:
+            ranking = self.ranking_diagnostics
+            if (ranking.candidate_count != self.candidate_count
+                    or ranking.eligible_count != self.eligible_count):
+                raise ValueError("Ranking and discovery counts differ.")
+
+        if self.scan_diagnostics is not None:
+            counts = self.scan_diagnostics
+            if counts.filtered_contract_count > self.quality.eligible_contract_count:
+                raise ValueError("Scanner filtered count exceeds quality-approved contracts.")
+            if counts.successful_opportunity_count != self.candidate_count:
+                raise ValueError("Scanner and discovery candidate counts differ.")
+
         if (
             self.contract_count
             != self.quality.original_contract_count

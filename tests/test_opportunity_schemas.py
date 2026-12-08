@@ -368,7 +368,24 @@ def test_discovery_response_handles_empty_results(
         contract_count=0,
         candidate_count=0,
         eligible_count=0,
+        ranking_diagnostics=replace(
+            discovery_result.ranking_diagnostics,
+            candidate_count=0,
+            eligible_count=0,
+            rejected_candidate_count=0,
+            rejection_counts=(),
+        ),
         opportunities=(),
+        scan_diagnostics=replace(
+            discovery_result.scan_diagnostics,
+            filtered_contract_count=0,
+            potential_pair_count=0,
+            evaluated_pair_count=0,
+            missing_implied_volatility_count=0,
+            invalid_expiration_count=0,
+            calculation_rejection_count=0,
+            successful_opportunity_count=0,
+        ),
         quality=replace(
             discovery_result.quality,
             original_contract_count=0,
@@ -716,6 +733,7 @@ def test_quality_response_allows_overlapping_reasons(
 ):
     data = quality_response_data(discovery_result)
 
+    data["scan_diagnostics"] = None
     quality = data["quality"]
 
     quality["eligible_contract_count"] -= 1
@@ -735,3 +753,77 @@ def test_quality_response_allows_overlapping_reasons(
     assert len(
         response.quality.contract_rejection_counts
     ) == 2
+
+
+# SCAN DIAGNOSTICS INTEGRATION TESTS
+
+
+def test_scan_diagnostics_serialization(discovery_result):
+    response = OpportunityDiscoveryResponse.model_validate(discovery_result)
+    counts = response.scan_diagnostics
+    assert counts is not None
+    assert counts.filtered_contract_count == 6
+    assert counts.potential_pair_count == counts.evaluated_pair_count == 12
+    assert counts.successful_opportunity_count == response.candidate_count
+    assert counts.evaluated_pair_count == counts.successful_opportunity_count + counts.rejected_pair_count
+    assert response.model_dump(mode="json")["scan_diagnostics"]["rejected_pair_count"] == counts.rejected_pair_count
+
+
+@pytest.mark.parametrize("field", [
+    "filtered_contract_count", "potential_pair_count", "evaluated_pair_count",
+    "missing_implied_volatility_count", "invalid_expiration_count",
+    "calculation_rejection_count", "successful_opportunity_count", "rejected_pair_count",
+])
+def test_scan_diagnostics_reject_inconsistent_counts(discovery_result, field):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump()
+    data["scan_diagnostics"][field] += 1
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_scan_diagnostics_reject_inconsistent_candidate_count(discovery_result):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump()
+    data["candidate_count"] += 1
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+# RANKING API DIAGNOSTICS REGRESSION TESTS
+
+def test_ranking_diagnostics_serialization(discovery_result):
+    response = OpportunityDiscoveryResponse.model_validate(discovery_result)
+    counts = response.ranking_diagnostics
+    assert counts is not None
+    assert counts.candidate_count == response.candidate_count
+    assert counts.eligible_count == response.eligible_count
+    assert counts.candidate_count == counts.eligible_count + counts.rejected_candidate_count
+    assert sum(item.count for item in counts.rejection_counts) == counts.rejected_candidate_count
+    assert response.model_dump(mode="json")["ranking_diagnostics"] is not None
+
+
+@pytest.mark.parametrize("field", ["candidate_count", "eligible_count", "rejected_candidate_count"])
+def test_ranking_diagnostics_reject_inconsistent_counts(discovery_result, field):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump(mode="json")
+    data["ranking_diagnostics"][field] += 1
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_ranking_diagnostics_reject_duplicate_reasons():
+    from app.schemas.opportunities import RankingDiagnosticsResponse
+    with pytest.raises(ValidationError, match="Duplicate ranking rejection"):
+        RankingDiagnosticsResponse.model_validate({
+            "candidate_count": 2, "eligible_count": 0,
+            "rejected_candidate_count": 2,
+            "rejection_counts": [
+                {"reason": "insufficient_probability", "count": 1},
+                {"reason": "insufficient_probability", "count": 1},
+            ],
+        })
+
+
+@pytest.mark.parametrize("reason,count", [("unknown", 1), ("missing_volume", 0), ("missing_volume", True)])
+def test_ranking_diagnostics_reject_invalid_reason_count(reason, count):
+    from app.schemas.opportunities import RankingRejectionCountResponse
+    with pytest.raises(ValidationError):
+        RankingRejectionCountResponse(reason=reason, count=count)

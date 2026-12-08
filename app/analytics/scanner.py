@@ -50,6 +50,31 @@ class SpreadOpportunity:
         return self.long_quote.contract.expiration
 
 
+@dataclass(frozen=True)
+class ScanDiagnostics:
+    filtered_contract_count: int
+    potential_pair_count: int
+    evaluated_pair_count: int
+    missing_implied_volatility_count: int
+    invalid_expiration_count: int
+    calculation_rejection_count: int
+    successful_opportunity_count: int
+
+    @property
+    def rejected_pair_count(self) -> int:
+        return (
+            self.missing_implied_volatility_count
+            + self.invalid_expiration_count
+            + self.calculation_rejection_count
+        )
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    opportunities: tuple[SpreadOpportunity, ...]
+    diagnostics: ScanDiagnostics
+
+
 def scan_opportunities(
     chain: OptionChain,
     *,
@@ -66,7 +91,8 @@ def scan_opportunities(
     max_quote_age_seconds: float = 30.0,
     now: datetime | None = None,
     max_pair_evaluations: int | None = None,
-) -> list[SpreadOpportunity]:
+    return_diagnostics: bool = False,
+) -> list[SpreadOpportunity] | ScanResult:
     """
     Find and rank vertical spread opportunities.
 
@@ -136,6 +162,9 @@ def scan_opportunities(
                 "max_pair_evaluations must be a positive integer."
             )
 
+    if not isinstance(return_diagnostics, bool):
+        raise ValueError("return_diagnostics must be a boolean.")
+
     filtered_quotes = filter_chain(
         chain,
         reference_date=now.date(),
@@ -197,10 +226,12 @@ def scan_opportunities(
         )
 
     opportunities = []
+    evaluated = missing_iv = invalid_expiration = calculation_rejections = 0
 
     for strategy, option_type, matching_groups in strategy_groups:
         for matching_quotes in matching_groups:
             for first, second in combinations(matching_quotes, 2):
+                evaluated += 1
 
                 first_contract = first.contract
                 second_contract = second.contract
@@ -223,6 +254,7 @@ def scan_opportunities(
                 short_iv = short_quote.implied_volatility
 
                 if long_iv is None or short_iv is None:
+                    missing_iv += 1
                     continue
 
                 dte = (
@@ -230,6 +262,7 @@ def scan_opportunities(
                 ).days
 
                 if dte <= 0:
+                    invalid_expiration += 1
                     continue
 
                 time_to_expiry = dte / 365.0
@@ -315,6 +348,7 @@ def scan_opportunities(
                     )
 
                 except ValueError:
+                    calculation_rejections += 1
                     continue
 
                 multiplier = long_contract.multiplier
@@ -358,4 +392,17 @@ def scan_opportunities(
         )
     )
 
+    if return_diagnostics:
+        return ScanResult(
+            opportunities=tuple(opportunities),
+            diagnostics=ScanDiagnostics(
+                filtered_contract_count=len(filtered_quotes),
+                potential_pair_count=pair_evaluations,
+                evaluated_pair_count=evaluated,
+                missing_implied_volatility_count=missing_iv,
+                invalid_expiration_count=invalid_expiration,
+                calculation_rejection_count=calculation_rejections,
+                successful_opportunity_count=len(opportunities),
+            ),
+        )
     return opportunities
