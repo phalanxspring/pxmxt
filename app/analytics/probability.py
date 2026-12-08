@@ -1,7 +1,7 @@
 
 from math import exp, isfinite, log, sqrt
 
-from scipy.stats import norm
+from scipy.special import ndtr
 
 
 def probability_of_profit(
@@ -68,6 +68,6 @@ def probability_of_profit(
     ) / (volatility * sqrt(time_to_expiry))
 
     if direction == "above":
-        return float(norm.cdf(d2))
+        return float(ndtr(d2))
 
-    return float(norm.cdf(-d2))
+    return float(ndtr(-d2))

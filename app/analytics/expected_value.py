@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import exp, isfinite, log, sqrt
 
-from scipy.stats import norm
+from scipy.special import ndtr
 
 from app.analytics.spreads import SpreadAnalysis
 
@@ -40,8 +40,8 @@ def expected_call_intrinsic(
     return (
         spot
         * exp((risk_free_rate - dividend_yield) * time_to_expiry)
-        * norm.cdf(d1)
-        - strike * norm.cdf(d2)
+        * ndtr(d1)
+        - strike * ndtr(d2)
     )
 
 
@@ -68,10 +68,10 @@ def expected_put_intrinsic(
     d2 = d1 - volatility * sqrt(time_to_expiry)
 
     return (
-        strike * norm.cdf(-d2)
+        strike * ndtr(-d2)
         - spot
         * exp((risk_free_rate - dividend_yield) * time_to_expiry)
-        * norm.cdf(-d1)
+        * ndtr(-d1)
     )
 
 

@@ -3,6 +3,7 @@ from math import exp, isfinite, log, sqrt
 from typing import Literal
 
 from scipy.optimize import brentq
+from scipy.special import ndtr
 from scipy.stats import norm
 
 
@@ -114,40 +115,40 @@ def black_scholes(
 
     if option_type == "call":
         price = (
-            spot * discount_q * norm.cdf(d1)
-            - strike * discount_r * norm.cdf(d2)
+            spot * discount_q * ndtr(d1)
+            - strike * discount_r * ndtr(d2)
         )
 
-        delta = discount_q * norm.cdf(d1)
+        delta = discount_q * ndtr(d1)
 
         theta = (
             -spot * discount_q * density * volatility
             / (2 * sqrt_t)
-            - risk_free_rate * strike * discount_r * norm.cdf(d2)
-            + dividend_yield * spot * discount_q * norm.cdf(d1)
+            - risk_free_rate * strike * discount_r * ndtr(d2)
+            + dividend_yield * spot * discount_q * ndtr(d1)
         )
 
         rho = (
-            strike * time_to_expiry * discount_r * norm.cdf(d2)
+            strike * time_to_expiry * discount_r * ndtr(d2)
         )
 
     else:
         price = (
-            strike * discount_r * norm.cdf(-d2)
-            - spot * discount_q * norm.cdf(-d1)
+            strike * discount_r * ndtr(-d2)
+            - spot * discount_q * ndtr(-d1)
         )
 
-        delta = discount_q * (norm.cdf(d1) - 1)
+        delta = discount_q * (ndtr(d1) - 1)
 
         theta = (
             -spot * discount_q * density * volatility
             / (2 * sqrt_t)
-            + risk_free_rate * strike * discount_r * norm.cdf(-d2)
-            - dividend_yield * spot * discount_q * norm.cdf(-d1)
+            + risk_free_rate * strike * discount_r * ndtr(-d2)
+            - dividend_yield * spot * discount_q * ndtr(-d1)
         )
 
         rho = (
-            -strike * time_to_expiry * discount_r * norm.cdf(-d2)
+            -strike * time_to_expiry * discount_r * ndtr(-d2)
         )
 
     return OptionGreeks(
