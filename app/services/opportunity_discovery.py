@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
+from app.market_time import exchange_date
 from app.analytics.ranking import (
     RankedOpportunity,
     RankingConfig,
@@ -22,7 +23,10 @@ from app.analytics.spreads import Strategy
 from app.data.market_data_quality import (
     MarketDataQualityConfig,
 )
-from app.data.services.market_data import MarketDataService
+from app.data.services.market_data import (
+    MarketDataService,
+    MarketDataServiceError,
+)
 from app.services.opportunity_diagnostics import (
     OpportunityQualitySummary,
     summarize_opportunity_quality,
@@ -261,11 +265,11 @@ class OpportunityDiscoveryService:
         chain = self._market_data.get_option_chain(
             symbol,
             from_date=(
-                reference_time.date()
+                exchange_date(reference_time)
                 + timedelta(days=config.min_dte)
             ),
             to_date=(
-                reference_time.date()
+                exchange_date(reference_time)
                 + timedelta(days=config.max_dte)
             ),
             option_type=option_type,
@@ -314,6 +318,11 @@ class OpportunityDiscoveryService:
                 .max_option_quote_age_seconds,
             ),
         )
+
+        if exchange_date(reference_time) != exchange_date(evaluated_at):
+            raise MarketDataServiceError(
+                "Exchange date changed during discovery; retry the request."
+            )
 
         prepared = prepare_opportunity_input(
             chain,

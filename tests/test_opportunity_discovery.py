@@ -597,3 +597,42 @@ def test_naive_time_rejected_before_fetch(
 def test_discovery_requires_market_data_service():
     with pytest.raises(ValueError):
         OpportunityDiscoveryService(None)
+
+
+@pytest.mark.parametrize("days", [7, 60])
+def test_discovery_exchange_date_range(discovery, option_chain, permissive_config, days):
+    service, provider = discovery
+    now = datetime(2026, 12, 8, 1, tzinfo=timezone.utc)
+    expiration = date(2026, 12, 7) + timedelta(days=days)
+    quotes = [q.model_copy(update={
+        "quote_timestamp": now,
+        "contract": q.contract.model_copy(update={"expiration": expiration}),
+    }) for q in option_chain.contracts]
+    provider.get_option_chain.return_value = option_chain.model_copy(update={
+        "as_of": now, "contracts": quotes,
+        "underlying_observations": valid_underlying_observations("TEST", 100.0, now),
+    })
+    config = replace(permissive_config, min_dte=days, max_dte=days)
+    result = service.discover("TEST", config=config, now=now)
+    provider.get_option_chain.assert_called_once_with(
+        "TEST", from_date=expiration, to_date=expiration,
+        option_type=None, strike_count=None,
+    )
+    assert result.candidate_count > 0
+    assert result.opportunities
+
+
+def test_discovery_rejects_exchange_midnight_crossing(discovery, permissive_config, monkeypatch):
+    from app.services import opportunity_discovery as module
+    service, provider = discovery
+    before = datetime(2026, 12, 8, 4, 59, 58, tzinfo=timezone.utc)
+    after = before + timedelta(seconds=4)
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(instants)
+    instants = iter((before, after))
+    monkeypatch.setattr(module, "datetime", Clock)
+    with pytest.raises(MarketDataServiceError, match="Exchange date changed"):
+        service.discover("TEST", config=permissive_config)
+    assert provider.get_option_chain.call_count == 1

@@ -5,6 +5,7 @@ from itertools import combinations
 from datetime import datetime, timezone
 from math import isfinite
 
+from app.market_time import exchange_date
 from app.analytics.pricing import black_scholes, combine_greeks
 from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
 from app.analytics.expected_value import calculate_expected_value
@@ -167,7 +168,7 @@ def scan_opportunities(
 
     filtered_quotes = filter_chain(
         chain,
-        reference_date=now.date(),
+        reference_date=exchange_date(now),
         min_dte=min_dte,
         max_dte=max_dte,
         min_volume=min_volume,
@@ -258,7 +259,7 @@ def scan_opportunities(
                     continue
 
                 dte = (
-                    long_contract.expiration - now.date()
+                    long_contract.expiration - exchange_date(now)
                 ).days
 
                 if dte <= 0:

@@ -1,6 +1,7 @@
 
 from datetime import date, datetime, timezone
 
+from app.market_time import exchange_date
 from app.data.options import OptionChain, OptionQuote
 
 
@@ -9,7 +10,7 @@ def days_to_expiration(
     reference_date: date | None = None,
 ) -> int:
     if reference_date is None:
-        reference_date = date.today()
+        reference_date = exchange_date()
 
     return (quote.contract.expiration - reference_date).days
 
@@ -56,7 +57,7 @@ def filter_chain(
         raise ValueError("Current time must include a timezone.")
 
     if reference_date is None:
-        reference_date = now.date()
+        reference_date = exchange_date(now)
 
     filtered = []
 
@@ -85,7 +86,7 @@ def filter_chain(
         if spread_pct is None or spread_pct > max_spread_pct:
             continue
 
-        age_seconds = (now - quote.quote_timestamp).total_seconds()
+        age_seconds = (now.astimezone(timezone.utc) - quote.quote_timestamp.astimezone(timezone.utc)).total_seconds()
 
         # Reject future-dated quotes as well as stale quotes.
         if age_seconds < 0 or age_seconds > max_quote_age_seconds:

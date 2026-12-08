@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 from math import isfinite
 
+from app.market_time import exchange_date
 from app.analytics.portfolio import (
     Portfolio,
     PortfolioGreeks,
@@ -283,7 +284,7 @@ def build_portfolio_risk_report(
         )
 
     if valuation_date is None:
-        valuation_date = date.today()
+        valuation_date = exchange_date()
 
     if (
         not isinstance(valuation_date, date)

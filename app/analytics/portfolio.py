@@ -4,6 +4,7 @@ from datetime import date
 from math import isfinite
 from typing import Literal
 
+from app.market_time import exchange_date
 from app.analytics.pricing import (
     black_scholes,
     combine_greeks,
@@ -265,7 +266,7 @@ def calculate_portfolio_greeks(
     """
 
     if valuation_date is None:
-        valuation_date = date.today()
+        valuation_date = exchange_date()
 
     if not isinstance(valuation_date, date):
         raise ValueError("Valuation date must be a date.")

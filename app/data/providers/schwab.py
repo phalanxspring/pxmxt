@@ -1,9 +1,9 @@
 from datetime import date, datetime, time, timezone
-from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 import math
 from typing import Any
 
+from app.market_time import EXCHANGE_TIMEZONE, exchange_date
 from app.data.market import HistoricalPriceBar, UnderlyingQuote
 from app.data.options import OptionChain, OptionContract, OptionQuote
 from app.data.option_ingestion import (
@@ -802,7 +802,7 @@ class SchwabMarketDataProvider:
         if start_date > end_date:
             raise ValueError("start_date cannot be after end_date.")
 
-        market_timezone = ZoneInfo("America/New_York")
+        market_timezone = EXCHANGE_TIMEZONE
 
         start_datetime = datetime.combine(
             start_date,
@@ -884,9 +884,7 @@ class SchwabMarketDataProvider:
         seen_trading_dates: set[date] = set()
 
         for bar in bars:
-            trading_date = bar.timestamp.astimezone(
-                market_timezone
-            ).date()
+            trading_date = exchange_date(bar.timestamp)
 
             if not start_date <= trading_date <= end_date:
                 raise SchwabDataError(

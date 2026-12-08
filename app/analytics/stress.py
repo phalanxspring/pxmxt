@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date
 from math import isfinite
 
+from app.market_time import exchange_date
 from app.analytics.portfolio import Portfolio, OptionLeg
 from app.analytics.pricing import black_scholes
 
@@ -510,7 +511,7 @@ def stress_test_portfolio(
     """
 
     if valuation_date is None:
-        valuation_date = date.today()
+        valuation_date = exchange_date()
 
     if not isinstance(valuation_date, date):
         raise ValueError("Valuation date must be a date.")
@@ -639,7 +640,7 @@ def stress_test_portfolio_multi(
     """
 
     if valuation_date is None:
-        valuation_date = date.today()
+        valuation_date = exchange_date()
 
     if not isinstance(valuation_date, date):
         raise ValueError("Valuation date must be a date.")
