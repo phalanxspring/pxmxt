@@ -18,6 +18,9 @@ from app.api.auth import get_current_user
 from app.api.dependencies import (
     get_opportunity_discovery_factory,
 )
+from app.data.resource_limits import (
+    MarketDataResourceLimitError,
+)
 from app.data.services.market_data import (
     MarketDataServiceError,
 )
@@ -36,6 +39,9 @@ from app.services.opportunity_discovery import (
 )
 from app.services.opportunity_limits import (
     OpportunityResourceLimitError,
+)
+from app.services.opportunity_quality import (
+    OpportunityMarketDataQualityError,
 )
 
 
@@ -72,8 +78,9 @@ router = APIRouter(
         },
         503: {
             "description": (
-                "Required service unavailable or "
-                "discovery capacity exhausted."
+                "Required service unavailable, "
+                "market-data quality requirements failed, "
+                "or discovery capacity exhausted."
             ),
             "headers": {
                 "Retry-After": {
@@ -180,7 +187,10 @@ def discover_opportunities(
             },
         ) from exc
 
-    except OpportunityResourceLimitError as exc:
+    except (
+        OpportunityResourceLimitError,
+        MarketDataResourceLimitError,
+    ) as exc:
         raise HTTPException(
             status_code=422,
             detail=(
@@ -188,6 +198,32 @@ def discover_opportunities(
                 "computational budget. Narrow the "
                 "expiration range or strike count."
             ),
+        ) from exc
+
+    except OpportunityMarketDataQualityError as exc:
+        result = exc.result
+
+        observation_reasons = sorted({
+            reason.value
+            for observation in result.observation_results
+            for reason in observation.reasons
+        })
+
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "market_data_quality_rejected",
+                "message": (
+                    "Market data does not meet "
+                    "discovery quality requirements."
+                ),
+                "symbol": result.symbol,
+                "reasons": [
+                    reason.value
+                    for reason in result.reasons
+                ],
+                "observation_reasons": observation_reasons,
+            },
         ) from exc
 
     except MarketDataServiceError as exc:

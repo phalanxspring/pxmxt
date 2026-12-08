@@ -7,6 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.auth import get_current_user
 from app.api.dependencies import get_market_data_service
+from app.data.resource_limits import (
+    DEFAULT_MAX_OPTION_STRIKES,
+    MarketDataResourceLimitError,
+)
 from app.data.services.market_data import (
     MarketDataService,
     MarketDataServiceError,
@@ -59,7 +63,11 @@ def get_option_chain(
     from_date: date | None = None,
     to_date: date | None = None,
     option_type: Literal["call", "put"] | None = None,
-    strike_count: int | None = Query(default=None, gt=0),
+    strike_count: int | None = Query(
+        default=None,
+        gt=0,
+        le=DEFAULT_MAX_OPTION_STRIKES,
+    ),
     service: MarketDataService = Depends(get_market_data_service),
 ) -> OptionChainResponse:
     """Retrieve an option chain for an underlying symbol."""
@@ -75,6 +83,15 @@ def get_option_chain(
         raise HTTPException(
             status_code=422,
             detail=str(exc),
+        ) from exc
+    except MarketDataResourceLimitError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Option-chain request exceeds the resource "
+                "budget. Narrow the expiration range "
+                "or strike count."
+            ),
         ) from exc
     except MarketDataServiceError as exc:
         raise HTTPException(

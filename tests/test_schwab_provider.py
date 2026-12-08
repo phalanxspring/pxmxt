@@ -35,8 +35,30 @@ class FakeSchwabClient:
         self.calls.append(("chain", symbol, kwargs))
         return self.chain_response
 
-    def get_price_history_every_day(self, symbol, **kwargs):
-        self.calls.append(("history", symbol, kwargs))
+    def get_price_history_every_day(
+        self,
+        symbol,
+        *,
+        start_datetime=None,
+        end_datetime=None,
+        need_extended_hours_data=None,
+        need_previous_close=None,
+    ):
+        self.calls.append(
+            (
+                "history",
+                symbol,
+                {
+                    "start_datetime": start_datetime,
+                    "end_datetime": end_datetime,
+                    "need_extended_hours_data": (
+                        need_extended_hours_data
+                    ),
+                    "need_previous_close": need_previous_close,
+                },
+            )
+        )
+
         return self.history_response
 
 
@@ -54,6 +76,7 @@ def test_underlying_quote_normalization(client, provider):
     client.quote_response = FakeResponse(
         {
             "SPY": {
+                "symbol": "SPY",
                 "quote": {
                     "bidPrice": 600.00,
                     "askPrice": 600.10,
@@ -77,6 +100,7 @@ def test_underlying_quote_rejects_missing_timestamp(client, provider):
     client.quote_response = FakeResponse(
         {
             "SPY": {
+                "symbol": "SPY",
                 "quote": {
                     "bidPrice": 600.00,
                     "askPrice": 600.10,
@@ -101,6 +125,8 @@ def test_option_chain_normalization(client, provider):
 
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "underlyingPrice": 600.0,
             "callExpDateMap": {
                 "2027-01-15:40": {
@@ -173,6 +199,8 @@ def test_option_chain_normalization(client, provider):
 def test_option_chain_preserves_unknown_liquidity(client, provider):
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "underlyingPrice": 600.0,
             "callExpDateMap": {
                 "2027-01-15:40": {
@@ -181,6 +209,7 @@ def test_option_chain_preserves_unknown_liquidity(client, provider):
                             "symbol": "SPY   270115C00600000",
                             "strikePrice": 600.0,
                             "expirationDate": "2027-01-15T21:00:00+00:00",
+                            "multiplier": 100.0,
                             "bid": 5.0,
                             "ask": 5.2,
                             "quoteTimeInLong": 1796572800000,
@@ -202,6 +231,8 @@ def test_option_chain_preserves_unknown_liquidity(client, provider):
 def test_option_chain_filters_requested_option_type(client, provider):
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "underlyingPrice": 600.0,
             "callExpDateMap": {},
             "putExpDateMap": {},
@@ -223,6 +254,8 @@ def test_option_chain_filters_requested_option_type(client, provider):
 def test_option_chain_rejects_missing_underlying_price(client, provider):
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "callExpDateMap": {},
             "putExpDateMap": {},
         }
@@ -235,6 +268,8 @@ def test_option_chain_rejects_missing_underlying_price(client, provider):
 def test_option_chain_rejects_missing_contract_timestamp(client, provider):
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "underlyingPrice": 600.0,
             "callExpDateMap": {
                 "2027-01-15:40": {
@@ -243,6 +278,7 @@ def test_option_chain_rejects_missing_contract_timestamp(client, provider):
                             "symbol": "SPY   270115C00600000",
                             "strikePrice": 600.0,
                             "expirationDate": "2027-01-15T21:00:00+00:00",
+                            "multiplier": 100.0,
                             "bid": 5.0,
                             "ask": 5.2,
                         }
@@ -269,6 +305,8 @@ def test_option_chain_rejects_invalid_date_range(provider):
 def test_historical_prices_normalization(client, provider):
     client.history_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "empty": False,
             "candles": [
                 {
                     "datetime": 1796572800000,
@@ -302,8 +340,22 @@ def test_historical_prices_normalization(client, provider):
     assert bars[1].volume == 100000
     _, _, kwargs = client.calls[-1]
 
-    assert kwargs["start_date"] == date(2026, 12, 1)
-    assert kwargs["end_date"] == date(2026, 12, 6)
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+
+    market_timezone = ZoneInfo("America/New_York")
+
+    assert kwargs["start_datetime"] == datetime.combine(
+        date(2026, 12, 1),
+        time.min,
+        tzinfo=market_timezone,
+    )
+
+    assert kwargs["end_datetime"] == datetime.combine(
+        date(2026, 12, 6),
+        time.max,
+        tzinfo=market_timezone,
+    )
     assert kwargs["need_extended_hours_data"] is False
 
 def test_historical_prices_rejects_invalid_date_range(provider):
@@ -416,6 +468,8 @@ def test_option_chain_rejects_invalid_strike_count(provider, strike_count):
 def test_option_chain_rejects_non_string_expiration_map_key(client, provider):
     client.chain_response = FakeResponse(
         {
+            "symbol": "SPY",
+            "status": "SUCCESS",
             "underlyingPrice": 600.0,
             "callExpDateMap": {20270115: {}},
             "putExpDateMap": {},

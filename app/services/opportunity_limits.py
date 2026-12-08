@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 
+from app.data.resource_limits import (
+    DEFAULT_MAX_OPTION_CONTRACTS,
+)
+
 
 class OpportunityResourceLimitError(RuntimeError):
     """Raised when discovery exceeds its computational budget."""
@@ -11,7 +15,7 @@ class OpportunityResourceLimitError(RuntimeError):
 class OpportunityResourceLimits:
     """Server-controlled resource limits for discovery."""
 
-    max_contracts: int = 1000
+    max_contracts: int = DEFAULT_MAX_OPTION_CONTRACTS
     max_pair_evaluations: int = 10000
     max_concurrent_scans: int = 1
     retry_after_seconds: int = 5

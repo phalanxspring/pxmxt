@@ -4,6 +4,22 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.data.chain_metadata import (
+    OptionChainMetadata,
+)
+
+from app.data.contract_metadata import (
+    OptionContractMetadata,
+)
+
+from app.data.option_ingestion import (
+    OptionChainIngestionReport,
+)
+
+from app.data.underlying_price import (
+    UnderlyingPriceObservation,
+)
+
 
 class OptionContract(BaseModel):
     """Standardized identity and terms of an option contract."""
@@ -16,6 +32,10 @@ class OptionContract(BaseModel):
     strike: float = Field(gt=0)
     expiration: date
     multiplier: int = Field(default=100, gt=0)
+
+    metadata: OptionContractMetadata = Field(
+        default_factory=OptionContractMetadata,
+    )
 
     @field_validator("underlying_symbol", "contract_symbol")
     @classmethod
@@ -73,6 +93,16 @@ class OptionChain(BaseModel):
     as_of: datetime
     contracts: list[OptionQuote]
 
+    metadata: OptionChainMetadata = Field(
+        default_factory=OptionChainMetadata,
+    )
+
+    underlying_observations: tuple[
+        UnderlyingPriceObservation, ...
+    ] = ()
+
+    ingestion_report: OptionChainIngestionReport | None = None
+
     @field_validator("underlying_symbol")
     @classmethod
     def normalize_symbol(cls, value: str) -> str:
@@ -85,6 +115,16 @@ class OptionChain(BaseModel):
     def validate_chain(self):
         if self.as_of.tzinfo is None or self.as_of.utcoffset() is None:
             raise ValueError("Chain timestamp must include a timezone.")
+
+        for observation in self.underlying_observations:
+            if (
+                observation.symbol
+                != self.underlying_symbol
+            ):
+                raise ValueError(
+                    "Every underlying price observation "
+                    "must belong to the chain underlying."
+                )
 
         seen = set()
 
@@ -100,5 +140,25 @@ class OptionChain(BaseModel):
                 raise ValueError(f"Duplicate contract: {symbol}")
 
             seen.add(symbol)
+
+        if self.ingestion_report is not None:
+            report = self.ingestion_report
+
+            if report.normalized_contract_count != len(self.contracts):
+                raise ValueError(
+                    "Ingestion normalized contract count "
+                    "does not match the option chain."
+                )
+
+            rejected_symbols = {
+                quote.contract_symbol
+                for quote in report.rejected_quotes
+            }
+
+            if seen.intersection(rejected_symbols):
+                raise ValueError(
+                    "A contract cannot be both normalized "
+                    "and quarantined."
+                )
 
         return self

@@ -13,6 +13,9 @@ from app.analytics.ranking import (
     RankingProfile,
 )
 from app.analytics.spreads import Strategy
+from app.data.resource_limits import (
+    DEFAULT_MAX_OPTION_STRIKES,
+)
 from app.services.opportunity_discovery import (
     OpportunityDiscoveryConfig,
 )
@@ -93,7 +96,7 @@ class OpportunityDiscoveryRequest(BaseModel):
     max_quote_age_seconds: float = Field(
         default=30.0,
         ge=0.0,
-        le=300.0,
+        le=30.0,
     )
 
     risk_free_rate: float = Field(
@@ -117,7 +120,7 @@ class OpportunityDiscoveryRequest(BaseModel):
     strike_count: int = Field(
         default=20,
         ge=1,
-        le=50,
+        le=DEFAULT_MAX_OPTION_STRIKES,
     )
 
     limit: int = Field(

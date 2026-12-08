@@ -8,6 +8,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.support.market_quality import (
+    standard_contract_metadata,
+    valid_chain_metadata,
+    valid_underlying_observations,
+)
+
 from fastapi.testclient import TestClient
 
 from app.api.auth import get_current_user
@@ -20,6 +26,12 @@ from app.data.services.market_data import (
     MarketDataServiceError,
 )
 from app.main import app
+from app.services.opportunity_diagnostics import (
+    summarize_opportunity_quality,
+)
+from app.services.opportunity_input import (
+    prepare_opportunity_input,
+)
 from app.services.opportunity_concurrency import (
     OpportunityConcurrencyController,
 )
@@ -37,7 +49,29 @@ ENDPOINT = "/api/v1/opportunities/TEST"
 
 
 def make_result():
+    from app.data.options import OptionChain
+
     now = datetime.now(timezone.utc)
+
+    chain = OptionChain(
+        underlying_symbol="TEST",
+        underlying_price=100.0,
+        as_of=now,
+        contracts=[],
+        metadata=valid_chain_metadata(),
+        underlying_observations=(
+            valid_underlying_observations(
+                "TEST",
+                100.0,
+                now,
+            )
+        ),
+    )
+
+    prepared = prepare_opportunity_input(
+        chain,
+        evaluated_at=now,
+    )
 
     return OpportunityDiscoveryResult(
         symbol="TEST",
@@ -51,6 +85,9 @@ def make_result():
         candidate_count=0,
         eligible_count=0,
         opportunities=(),
+        quality=summarize_opportunity_quality(
+            prepared
+        ),
     )
 
 
@@ -528,6 +565,7 @@ def test_real_discovery_resource_limits_over_http(
                     now.date() + timedelta(days=30)
                 ),
                 multiplier=100,
+                metadata=standard_contract_metadata("TEST"),
             ),
             bid=1.0 + index * 0.25,
             ask=1.1 + index * 0.25,
@@ -548,6 +586,14 @@ def test_real_discovery_resource_limits_over_http(
         underlying_price=100.0,
         as_of=now,
         contracts=contracts,
+        metadata=valid_chain_metadata(),
+        underlying_observations=(
+            valid_underlying_observations(
+                "TEST",
+                100.0,
+                now,
+            )
+        ),
     )
 
     provider = Mock(spec=MarketDataProvider)
@@ -570,7 +616,7 @@ def test_real_discovery_resource_limits_over_http(
         ENDPOINT,
         params={
             "strategies": "bull_put",
-            "max_quote_age_seconds": 300,
+            "max_quote_age_seconds": 30,
         },
     )
 
@@ -602,3 +648,69 @@ def test_real_discovery_resource_limits_over_http(
 
     assert recovered.status_code == 200
     assert recovered.json()["returned_count"] == 0
+
+
+def test_provider_resource_limit_error_is_sanitized(
+    protected_api,
+):
+    from app.data.resource_limits import (
+        MarketDataResourceLimitError,
+    )
+
+    client, _, _, service = protected_api
+
+    service.discover.side_effect = (
+        MarketDataResourceLimitError(
+            "Sensitive internal provider workload details"
+        )
+    )
+
+    response = client.get(ENDPOINT)
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": (
+            "Opportunity discovery exceeds the "
+            "computational budget. Narrow the "
+            "expiration range or strike count."
+        )
+    }
+
+    assert (
+        "Sensitive internal provider workload details"
+        not in response.text
+    )
+
+    assert "Retry-After" not in response.headers
+
+
+def test_provider_resource_limit_failure_releases_slot(
+    protected_api,
+):
+    from app.data.resource_limits import (
+        MarketDataResourceLimitError,
+    )
+
+    client, controller, factory, service = protected_api
+
+    service.discover.side_effect = [
+        MarketDataResourceLimitError(
+            "Provider contract budget exceeded"
+        ),
+        make_result(),
+    ]
+
+    first = client.get(ENDPOINT)
+
+    assert first.status_code == 422
+    assert "Retry-After" not in first.headers
+
+    with controller.acquire():
+        pass
+
+    second = client.get(ENDPOINT)
+
+    assert second.status_code == 200
+    assert factory.call_count == 2
+    assert service.discover.call_count == 2

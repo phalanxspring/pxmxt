@@ -2,19 +2,19 @@
 """Tests for Schwab option-chain normalization limits."""
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from unittest.mock import Mock
 
 import pytest
 
 from app.data.providers import schwab
+from app.data.resource_limits import (
+    MarketDataResourceLimitError,
+)
 from app.data.providers.schwab import (
-    SchwabDataError,
     SchwabMarketDataProvider,
 )
-from app.data.services.market_data import (
-    MarketDataService,
-    MarketDataServiceError,
-)
+from app.data.services.market_data import MarketDataService
 
 
 NOW = datetime(
@@ -33,8 +33,29 @@ def make_entry(
     *,
     expiration=EXPIRATION,
 ):
+    right = "C" if symbol.startswith("C") else "P"
+
+    # Distinct synthetic roots allow multiple contracts
+    # at the same strike and expiration.
+    root = f"T{symbol}"
+
+    if len(root) > 6:
+        raise ValueError("Synthetic option root is too long.")
+
+    strike_millis = Decimal(str(strike)) * 1000
+
+    if strike_millis != strike_millis.to_integral_value():
+        raise ValueError("Invalid synthetic strike precision.")
+
+    contract_symbol = (
+        f"{root:<6}"
+        f"{expiration:%y%m%d}"
+        f"{right}"
+        f"{int(strike_millis):08d}"
+    )
+
     return {
-        "symbol": symbol,
+        "symbol": contract_symbol,
         "strikePrice": strike,
         "expirationDate": expiration.isoformat(),
         "multiplier": 100,
@@ -70,6 +91,8 @@ def make_payload(
     ]
 
     return {
+        "symbol": "TEST",
+        "status": "SUCCESS",
         "underlyingPrice": 100.0,
         "putExpDateMap": {
             expiration_key: {
@@ -153,7 +176,7 @@ def test_provider_rejects_chain_above_limit():
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
@@ -199,7 +222,7 @@ def test_provider_counts_calls_and_puts_together():
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
@@ -230,7 +253,7 @@ def test_provider_excludes_unrequested_option_types():
             put_count=2,
             call_count=10,
         ),
-        max_contracts=2,
+        max_contracts=12,
     )
 
     chain = provider.get_option_chain(
@@ -272,7 +295,7 @@ def test_provider_excludes_unrequested_expirations():
 
     provider, _ = make_provider(
         payload,
-        max_contracts=2,
+        max_contracts=12,
     )
 
     chain = provider.get_option_chain(
@@ -318,7 +341,7 @@ def test_provider_counts_across_expirations():
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
@@ -346,7 +369,7 @@ def test_provider_counts_across_strike_batches():
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
@@ -373,7 +396,7 @@ def test_oversized_batch_is_not_normalized(
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
@@ -405,12 +428,12 @@ def test_provider_stops_before_normalizing_excess_batch(
     )
 
     with pytest.raises(
-        SchwabDataError,
+        MarketDataResourceLimitError,
         match="normalization limit of 3 contracts",
     ):
         provider.get_option_chain("TEST")
 
-    assert constructor.call_count == 2
+    constructor.assert_not_called()
 
 
 def test_provider_accepts_empty_chain():
@@ -424,7 +447,7 @@ def test_provider_accepts_empty_chain():
     assert chain.contracts == []
 
 
-def test_market_data_service_wraps_provider_limit_error():
+def test_market_data_service_propagates_provider_limit_error():
     provider, _ = make_provider(
         make_payload(put_count=4),
         max_contracts=3,
@@ -433,12 +456,7 @@ def test_market_data_service_wraps_provider_limit_error():
     service = MarketDataService(provider)
 
     with pytest.raises(
-        MarketDataServiceError,
-        match="Unable to retrieve option chain",
-    ) as error:
+        MarketDataResourceLimitError,
+        match="normalization limit of 3 contracts",
+    ):
         service.get_option_chain("TEST")
-
-    assert isinstance(
-        error.value.__cause__,
-        SchwabDataError,
-    )

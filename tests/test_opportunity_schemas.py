@@ -8,6 +8,12 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
+
+from tests.support.market_quality import (
+    standard_contract_metadata,
+    valid_chain_metadata,
+    valid_underlying_observations,
+)
 from pydantic import ValidationError
 
 from app.analytics.ranking import (
@@ -67,6 +73,7 @@ def discovery_result():
                     strike=strike,
                     expiration=EXPIRATION,
                     multiplier=100,
+                    metadata=standard_contract_metadata("TEST"),
                 ),
                 bid=bid,
                 ask=ask,
@@ -86,6 +93,14 @@ def discovery_result():
         underlying_price=100.0,
         as_of=NOW,
         contracts=quotes,
+        metadata=valid_chain_metadata(),
+        underlying_observations=(
+            valid_underlying_observations(
+                "TEST",
+                100.0,
+                NOW,
+            )
+        ),
     )
 
     provider = Mock(spec=MarketDataProvider)
@@ -354,6 +369,13 @@ def test_discovery_response_handles_empty_results(
         candidate_count=0,
         eligible_count=0,
         opportunities=(),
+        quality=replace(
+            discovery_result.quality,
+            original_contract_count=0,
+            eligible_contract_count=0,
+            rejected_contract_count=0,
+            contract_rejection_counts=(),
+        ),
     )
 
     response = OpportunityDiscoveryResponse.model_validate(
@@ -504,3 +526,212 @@ def test_opportunity_json_schema_generation(schema):
 
     assert generated["type"] == "object"
     assert generated["properties"]
+
+# ============================================================
+# Quality response consistency
+# ============================================================
+
+
+def quality_response_data(discovery_result):
+    return OpportunityDiscoveryResponse.model_validate(
+        discovery_result
+    ).model_dump(mode="json")
+
+
+def test_quality_response_preserves_domain_summary(
+    discovery_result,
+):
+    response = OpportunityDiscoveryResponse.model_validate(
+        discovery_result
+    )
+
+    expected = discovery_result.quality
+
+    for field in (
+        "original_contract_count",
+        "eligible_contract_count",
+        "rejected_contract_count",
+        "underlying_observation",
+        "underlying_age_seconds",
+        "chain_age_seconds",
+        "max_chain_age_seconds",
+        "max_underlying_age_seconds",
+        "effective_max_quote_age_seconds",
+    ):
+        assert getattr(response.quality, field) == getattr(
+            expected, field
+        )
+
+
+def test_quality_response_is_mandatory(discovery_result):
+    data = quality_response_data(discovery_result)
+
+    del data["quality"]
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("original_contract_count", -1),
+        ("eligible_contract_count", -1),
+        ("rejected_contract_count", -1),
+        ("eligible_contract_count", 999),
+        ("rejected_contract_count", 999),
+        ("chain_age_seconds", -1),
+        ("chain_age_seconds", 31),
+        ("underlying_age_seconds", -1),
+        ("underlying_age_seconds", 31),
+        ("max_chain_age_seconds", -1),
+        ("max_underlying_age_seconds", -1),
+        ("effective_max_quote_age_seconds", -1),
+    ],
+)
+def test_quality_response_rejects_invalid_fields(
+    discovery_result,
+    field,
+    value,
+):
+    data = quality_response_data(discovery_result)
+
+    data["quality"][field] = value
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "chain_age_seconds",
+        "underlying_age_seconds",
+        "max_chain_age_seconds",
+        "max_underlying_age_seconds",
+        "effective_max_quote_age_seconds",
+    ],
+)
+@pytest.mark.parametrize(
+    "value",
+    [float("nan"), float("inf"), float("-inf")],
+)
+def test_quality_response_rejects_nonfinite_values(
+    discovery_result,
+    field,
+    value,
+):
+    data = quality_response_data(discovery_result)
+
+    data["quality"][field] = value
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("contract_count", 999),
+        ("underlying_price", 999.0),
+        ("symbol", "OTHER"),
+    ],
+)
+def test_quality_response_rejects_discovery_mismatch(
+    discovery_result,
+    field,
+    value,
+):
+    data = quality_response_data(discovery_result)
+
+    data[field] = value
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [True, None],
+)
+def test_quality_response_rejects_unverified_delay_status(
+    discovery_result,
+    value,
+):
+    data = quality_response_data(discovery_result)
+
+    data["quality"]["underlying_observation"][
+        "is_delayed"
+    ] = value
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_quality_response_rejects_unsupported_price_basis(
+    discovery_result,
+):
+    data = quality_response_data(discovery_result)
+
+    data["quality"]["underlying_observation"][
+        "basis"
+    ] = "bid_ask_midpoint"
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "reasons",
+    [
+        [],
+        [{"reason": "stale", "count": 0}],
+        [{"reason": "stale", "count": -1}],
+        [{"reason": "stale", "count": 2}],
+        [{"reason": "", "count": 1}],
+        [
+            {"reason": "stale", "count": 1},
+            {"reason": "stale", "count": 1},
+        ],
+    ],
+)
+def test_quality_response_rejects_invalid_reason_counts(
+    discovery_result,
+    reasons,
+):
+    data = quality_response_data(discovery_result)
+
+    quality = data["quality"]
+
+    quality["eligible_contract_count"] -= 1
+    quality["rejected_contract_count"] = 1
+    quality["contract_rejection_counts"] = reasons
+
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_quality_response_allows_overlapping_reasons(
+    discovery_result,
+):
+    data = quality_response_data(discovery_result)
+
+    quality = data["quality"]
+
+    quality["eligible_contract_count"] -= 1
+    quality["rejected_contract_count"] = 1
+
+    quality["contract_rejection_counts"] = [
+        {"reason": "option_quote_stale", "count": 1},
+        {"reason": "unsupported_multiplier", "count": 1},
+    ]
+
+    response = OpportunityDiscoveryResponse.model_validate(
+        data
+    )
+
+    assert response.quality.rejected_contract_count == 1
+
+    assert len(
+        response.quality.contract_rejection_counts
+    ) == 2

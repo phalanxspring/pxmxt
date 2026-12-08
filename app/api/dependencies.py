@@ -7,6 +7,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.connection import SessionLocal
+from app.data.resource_limits import (
+    DEFAULT_MAX_OPTION_CONTRACTS,
+)
 from app.data.services.market_data import MarketDataService
 from app.services.opportunity_discovery import (
     OpportunityDiscoveryService,
@@ -38,7 +41,9 @@ def get_market_data_service() -> MarketDataService:
     )
 
     try:
-        return create_market_data_service()
+        return create_market_data_service(
+            max_contracts=DEFAULT_MAX_OPTION_CONTRACTS,
+        )
 
     except MarketDataServiceError as exc:
         raise HTTPException(

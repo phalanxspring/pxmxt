@@ -5,6 +5,9 @@ from typing import TYPE_CHECKING
 from app.data.market import HistoricalPriceBar, UnderlyingQuote
 from app.data.options import OptionChain
 from app.data.providers.base import OptionType
+from app.data.resource_limits import (
+    MarketDataResourceLimitError,
+)
 
 if TYPE_CHECKING:
     from app.data.providers.base import MarketDataProvider
@@ -103,6 +106,8 @@ class MarketDataService:
                 option_type=option_type,
                 strike_count=strike_count,
             )
+        except MarketDataResourceLimitError:
+            raise
         except Exception as exc:
             raise MarketDataServiceError(
                 f"Unable to retrieve option chain for {symbol}."

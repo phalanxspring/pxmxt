@@ -554,3 +554,193 @@ def test_get_historical_prices_rejects_impossible_calendar_dates(
 
     assert response.status_code == 422
     service.get_historical_prices.assert_not_called()
+
+
+def test_option_chain_http_preserves_ingestion_report(
+    api_client,
+):
+    from app.data.option_ingestion import (
+        OptionChainIngestionReport,
+        RejectedOptionQuote,
+    )
+
+    client, service = api_client
+
+    chain = make_option_chain()
+
+    report = OptionChainIngestionReport(
+        provider_reported_contract_count=4,
+        raw_contract_count=4,
+        excluded_contract_count=2,
+        normalized_contract_count=1,
+        rejected_quotes=(
+            RejectedOptionQuote(
+                contract_symbol="QUARANTINED0",
+                reasons=("crossed_market",),
+                observed_bid=5.30,
+                observed_ask=5.20,
+            ),
+        ),
+    )
+
+    chain = OptionChain.model_validate(
+        {
+            **chain.model_dump(),
+            "ingestion_report": report,
+        }
+    )
+
+    service.get_option_chain.return_value = chain
+
+    response = client.get(
+        "/api/v1/market-data/option-chains/SPY"
+    )
+
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+
+    assert payload["ingestion_report"] == (
+        report.model_dump(mode="json")
+    )
+
+    assert len(payload["contracts"]) == 1
+
+    symbols = {
+        quote["contract"]["contract_symbol"]
+        for quote in payload["contracts"]
+    }
+
+    assert "QUARANTINED0" not in symbols
+
+    assert payload["ingestion_report"]["raw_contract_count"] == (
+        payload["ingestion_report"]["excluded_contract_count"]
+        + len(payload["contracts"])
+        + len(payload["ingestion_report"]["rejected_quotes"])
+    )
+
+
+def test_option_chain_http_preserves_missing_ingestion_report(
+    api_client,
+):
+    client, service = api_client
+
+    service.get_option_chain.return_value = make_option_chain()
+
+    response = client.get(
+        "/api/v1/market-data/option-chains/SPY"
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["ingestion_report"] is None
+
+
+@pytest.mark.parametrize("strike_count", [1, 50])
+def test_option_chain_accepts_resource_boundary(
+    api_client,
+    strike_count,
+):
+    client, service = api_client
+    service.get_option_chain.return_value = make_option_chain()
+
+    response = client.get(
+        "/api/v1/market-data/option-chains/SPY",
+        params={"strike_count": strike_count},
+    )
+
+    assert response.status_code == 200
+
+    service.get_option_chain.assert_called_once_with(
+        "SPY",
+        from_date=None,
+        to_date=None,
+        option_type=None,
+        strike_count=strike_count,
+    )
+
+
+@pytest.mark.parametrize("strike_count", [51, 1000000])
+def test_option_chain_rejects_excessive_strike_count(
+    api_client,
+    strike_count,
+):
+    client, service = api_client
+    service.get_option_chain.return_value = make_option_chain()
+
+    response = client.get(
+        "/api/v1/market-data/option-chains/SPY",
+        params={"strike_count": strike_count},
+    )
+
+    assert response.status_code == 422
+    service.get_option_chain.assert_not_called()
+
+
+def test_option_chain_provider_resource_error_is_sanitized(
+    api_client,
+):
+    from app.data.resource_limits import (
+        MarketDataResourceLimitError,
+    )
+
+    client, service = api_client
+
+    service.get_option_chain.side_effect = (
+        MarketDataResourceLimitError(
+            "Sensitive internal provider workload details"
+        )
+    )
+
+    response = client.get(
+        "/api/v1/market-data/option-chains/SPY"
+    )
+
+    assert response.status_code == 422
+
+    assert response.json() == {
+        "detail": (
+            "Option-chain request exceeds the resource "
+            "budget. Narrow the expiration range "
+            "or strike count."
+        )
+    }
+
+    assert (
+        "Sensitive internal provider workload details"
+        not in response.text
+    )
+
+    assert "Retry-After" not in response.headers
+
+
+def test_option_chain_openapi_documents_strike_ceiling():
+    from app.data.resource_limits import (
+        DEFAULT_MAX_OPTION_STRIKES,
+    )
+
+    endpoint = app.openapi()["paths"][
+        "/api/v1/market-data/option-chains/{symbol}"
+    ]["get"]
+
+    parameter = next(
+        item
+        for item in endpoint["parameters"]
+        if item["name"] == "strike_count"
+    )
+
+    schema = parameter["schema"]
+
+    alternatives = schema.get("anyOf", [schema])
+
+    integer_schema = next(
+        item
+        for item in alternatives
+        if item.get("type") == "integer"
+    )
+
+    assert (
+        integer_schema["maximum"]
+        == DEFAULT_MAX_OPTION_STRIKES
+    )
+
+    assert parameter["required"] is False

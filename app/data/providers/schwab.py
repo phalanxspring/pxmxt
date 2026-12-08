@@ -1,9 +1,37 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
+from zoneinfo import ZoneInfo
+from decimal import Decimal, InvalidOperation
 import math
 from typing import Any
 
 from app.data.market import HistoricalPriceBar, UnderlyingQuote
 from app.data.options import OptionChain, OptionContract, OptionQuote
+from app.data.option_ingestion import (
+    OptionChainIngestionReport,
+    RejectedOptionQuote,
+)
+from app.data.quote_validation import assess_option_prices
+from app.data.resource_limits import (
+    MarketDataResourceLimitError,
+)
+from app.data.option_identity import (
+    OptionIdentityError,
+    parse_option_symbol,
+)
+from app.data.providers.schwab_auth_state import (
+    require_usable_client,
+)
+from app.data.providers.schwab_concurrency import (
+    schwab_request_lock,
+)
+from app.data.providers.schwab_underlying import (
+    normalize_underlying_observations,
+)
+
+from app.data.providers.schwab_metadata import (
+    normalize_chain_metadata,
+    normalize_contract_metadata,
+)
 
 
 class SchwabDataError(RuntimeError):
@@ -202,9 +230,11 @@ class SchwabMarketDataProvider:
     def get_underlying_quote(self, symbol: str) -> UnderlyingQuote:
         symbol = self._validate_symbol(symbol)
 
-        payload = self._json_response(
-            self._client.get_quote(symbol)
-        )
+        with schwab_request_lock():
+            require_usable_client(self._client)
+            response = self._client.get_quote(symbol)
+
+        payload = self._json_response(response)
 
         if not isinstance(payload, dict):
             raise SchwabDataError("Invalid Schwab quote response.")
@@ -214,6 +244,17 @@ class SchwabMarketDataProvider:
         if not isinstance(instrument, dict):
             raise SchwabDataError(
                 f"Schwab returned no quote for {symbol}."
+            )
+
+        response_symbol = instrument.get("symbol")
+
+        if (
+            not isinstance(response_symbol, str)
+            or response_symbol.strip().upper() != symbol
+        ):
+            raise SchwabDataError(
+                "Equity response symbol does not match "
+                "the requested symbol."
             )
 
         quote = instrument.get("quote")
@@ -238,6 +279,300 @@ class SchwabMarketDataProvider:
             quote_timestamp=self._timestamp(quote_timestamp),
             source=self.SOURCE,
         )
+
+    def _preflight_option_chain(
+        self,
+        payload: dict,
+    ) -> tuple[int | None, int]:
+        """Validate and count the complete raw option chain."""
+
+        reported_count = payload.get("numberOfContracts")
+
+        if reported_count is not None:
+            if (
+                type(reported_count) is not int
+                or reported_count < 0
+            ):
+                raise SchwabDataError(
+                    "Invalid provider-reported contract count."
+                )
+
+        raw_count = 0
+        seen_contract_symbols: set[str] = set()
+
+        for map_name in (
+            "callExpDateMap",
+            "putExpDateMap",
+        ):
+            expiration_map = payload.get(map_name, {})
+
+            if not isinstance(expiration_map, dict):
+                raise SchwabDataError(
+                    f"Invalid option expiration map: {map_name}"
+                )
+
+            for expiration_key, strikes in expiration_map.items():
+                if not isinstance(expiration_key, str):
+                    raise SchwabDataError(
+                        "Invalid expiration map key."
+                    )
+
+                try:
+                    date.fromisoformat(
+                        expiration_key.split(":", 1)[0]
+                    )
+                except ValueError as exc:
+                    raise SchwabDataError(
+                        "Invalid expiration map key."
+                    ) from exc
+
+                if not isinstance(strikes, dict):
+                    raise SchwabDataError(
+                        f"Invalid strike map for {expiration_key}."
+                    )
+
+                for strike_key, entries in strikes.items():
+                    if not isinstance(strike_key, str):
+                        raise SchwabDataError(
+                            "Invalid option strike map key."
+                        )
+
+                    self._required_number(
+                        {"strike": strike_key},
+                        "strike",
+                        minimum=0.0000001,
+                    )
+
+                    if not isinstance(entries, list):
+                        raise SchwabDataError(
+                            f"Invalid contracts for strike {strike_key}."
+                        )
+
+                    raw_count += len(entries)
+
+                    if (
+                        self._max_contracts is not None
+                        and raw_count > self._max_contracts
+                    ):
+                        raise MarketDataResourceLimitError(
+                            "Option chain exceeds the provider "
+                            f"normalization limit of "
+                            f"{self._max_contracts} contracts."
+                        )
+
+                    for entry in entries:
+                        if not isinstance(entry, dict):
+                            raise SchwabDataError(
+                                "Invalid option contract entry."
+                            )
+
+                        contract_symbol = entry.get("symbol")
+
+                        if (
+                            not isinstance(contract_symbol, str)
+                            or not contract_symbol.strip()
+                        ):
+                            raise SchwabDataError(
+                                "Invalid option contract symbol."
+                            )
+
+                        identity_key = (
+                            contract_symbol.strip().upper()
+                        )
+
+                        if identity_key in seen_contract_symbols:
+                            raise SchwabDataError(
+                                "Duplicate option contract identity "
+                                "in raw provider response."
+                            )
+
+                        seen_contract_symbols.add(identity_key)
+
+        if (
+            reported_count is not None
+            and reported_count != raw_count
+        ):
+            raise SchwabDataError(
+                "Provider-reported contract count does "
+                "not match the raw contract count."
+            )
+
+        return reported_count, raw_count
+
+    def _validate_contract_identity(
+        self,
+        entry: dict,
+        *,
+        right: str,
+        expiration: date,
+        strike_key: str,
+        map_strike: float,
+    ) -> tuple[str, float, date, int]:
+        """Validate contract identity independently of quote prices."""
+
+        contract_symbol = entry.get("symbol")
+
+        if (
+            not isinstance(contract_symbol, str)
+            or not contract_symbol.strip()
+        ):
+            raise SchwabDataError(
+                "Option contract has a missing "
+                "or invalid symbol."
+            )
+
+        strike = self._required_number(
+            entry,
+            "strikePrice",
+            minimum=0.0000001,
+        )
+
+        if strike != map_strike:
+            raise SchwabDataError(
+                "Option strike does not match its map key."
+            )
+
+        raw_option_type = entry.get("putCall")
+
+        if raw_option_type is not None:
+            if (
+                not isinstance(raw_option_type, str)
+                or raw_option_type.strip().lower() != right
+            ):
+                raise SchwabDataError(
+                    "Option type does not match its map."
+                )
+
+        entry_expiration = self._expiration(
+            entry.get("expirationDate")
+        )
+
+        if entry_expiration != expiration:
+            raise SchwabDataError(
+                "Option expiration does not match its map key."
+            )
+
+        # Independently verify the identity encoded
+        # in the provider's OCC/OSI contract symbol.
+        try:
+            identity = parse_option_symbol(
+                contract_symbol
+            )
+        except OptionIdentityError as exc:
+            raise SchwabDataError(
+                "Invalid OCC/OSI option symbol."
+            ) from exc
+
+        if identity.expiration != expiration:
+            raise SchwabDataError(
+                "Encoded option expiration does not "
+                "match its map key."
+            )
+
+        if identity.option_type != right:
+            raise SchwabDataError(
+                "Encoded option type does not "
+                "match its map."
+            )
+
+        try:
+            raw_strike = Decimal(
+                str(entry.get("strikePrice"))
+            )
+            raw_map_strike = Decimal(strike_key)
+        except (InvalidOperation, ValueError) as exc:
+            raise SchwabDataError(
+                "Invalid exact option strike."
+            ) from exc
+
+        if (
+            not raw_strike.is_finite()
+            or not raw_map_strike.is_finite()
+            or identity.strike != raw_strike
+            or identity.strike != raw_map_strike
+        ):
+            raise SchwabDataError(
+                "Encoded option strike does not "
+                "match its provider fields."
+            )
+
+        raw_root = entry.get("optionRoot")
+
+        if raw_root is not None:
+            if (
+                not isinstance(raw_root, str)
+                or not raw_root.strip()
+                or raw_root.strip().upper()
+                != identity.root
+            ):
+                raise SchwabDataError(
+                    "Encoded option root does not "
+                    "match its provider metadata."
+                )
+
+        multiplier = self._integer(
+            entry,
+            "multiplier",
+            required=True,
+            minimum=1,
+        )
+
+        return contract_symbol, strike, entry_expiration, multiplier
+
+    def _validate_raw_contract_identities(
+        self,
+        payload: dict,
+    ) -> list[tuple[dict, str, str, float, date, int]]:
+        """Validate every contract after structural preflight."""
+
+        validated = []
+
+        expiration_maps = (
+            ("callExpDateMap", "call"),
+            ("putExpDateMap", "put"),
+        )
+
+        for map_name, right in expiration_maps:
+            expiration_map = payload.get(map_name, {})
+
+            for expiration_key, strikes in expiration_map.items():
+                expiration = date.fromisoformat(
+                    expiration_key.split(":", 1)[0]
+                )
+
+                for strike_key, entries in strikes.items():
+                    map_strike = self._required_number(
+                        {"strike": strike_key},
+                        "strike",
+                        minimum=0.0000001,
+                    )
+
+                    for entry in entries:
+                        (
+                            contract_symbol,
+                            strike,
+                            entry_expiration,
+                            multiplier,
+                        ) = self._validate_contract_identity(
+                            entry,
+                            right=right,
+                            expiration=expiration,
+                            strike_key=strike_key,
+                            map_strike=map_strike,
+                        )
+
+                        validated.append(
+                            (
+                                entry,
+                                right,
+                                contract_symbol,
+                                strike,
+                                entry_expiration,
+                                multiplier,
+                            )
+                        )
+
+        return validated
 
     def get_option_chain(
         self,
@@ -269,20 +604,60 @@ class SchwabMarketDataProvider:
             "put": "PUT",
         }[option_type]
 
-        response = self._client.get_option_chain(
-            symbol,
-            contract_type=contract_type,
-            strike_count=strike_count,
-            include_underlying_quote=True,
-            strategy="SINGLE",
-            from_date=from_date,
-            to_date=to_date,
-        )
+        with schwab_request_lock():
+            require_usable_client(self._client)
+            response = self._client.get_option_chain(
+                symbol,
+                contract_type=contract_type,
+                strike_count=strike_count,
+                include_underlying_quote=True,
+                strategy="SINGLE",
+                from_date=from_date,
+                to_date=to_date,
+            )
 
         payload = self._json_response(response)
 
         if not isinstance(payload, dict):
             raise SchwabDataError("Invalid Schwab option-chain response.")
+
+        response_symbol = payload.get("symbol")
+
+        if (
+            not isinstance(response_symbol, str)
+            or response_symbol.strip().upper() != symbol
+        ):
+            raise SchwabDataError(
+                "Option-chain response symbol does not match "
+                "the requested symbol."
+            )
+
+        status = payload.get("status")
+
+        if not isinstance(status, str) or status != "SUCCESS":
+            raise SchwabDataError(
+                "Option-chain response has an unsuccessful "
+                "or invalid status."
+            )
+
+        underlying = payload.get("underlying")
+
+        if underlying is not None:
+            if not isinstance(underlying, dict):
+                raise SchwabDataError(
+                    "Invalid nested underlying symbol data."
+                )
+
+            underlying_symbol = underlying.get("symbol")
+
+            if (
+                not isinstance(underlying_symbol, str)
+                or underlying_symbol.strip().upper() != symbol
+            ):
+                raise SchwabDataError(
+                    "Nested underlying symbol does not match "
+                    "the requested symbol."
+                )
 
         underlying_price = self._required_number(
             payload,
@@ -290,154 +665,129 @@ class SchwabMarketDataProvider:
             minimum=0.0000001,
         )
 
-        contracts = []
+        (
+            provider_reported_contract_count,
+            raw_contract_count,
+        ) = self._preflight_option_chain(payload)
 
-        expiration_maps = (
-            ("callExpDateMap", "call"),
-            ("putExpDateMap", "put"),
+        validated_contracts = self._validate_raw_contract_identities(
+            payload
         )
 
-        for map_name, right in expiration_maps:
+        contracts: list[OptionQuote] = []
+        rejected_quotes: list[RejectedOptionQuote] = []
+        excluded_contract_count = 0
+
+        for (
+            entry,
+            right,
+            contract_symbol,
+            strike,
+            entry_expiration,
+            multiplier,
+        ) in validated_contracts:
             if option_type and right != option_type:
+                excluded_contract_count += 1
                 continue
 
-            expiration_map = payload.get(map_name, {})
+            if from_date and entry_expiration < from_date:
+                excluded_contract_count += 1
+                continue
 
-            if not isinstance(expiration_map, dict):
+            if to_date and entry_expiration > to_date:
+                excluded_contract_count += 1
+                continue
+
+            assessment = assess_option_prices(
+                entry.get("bid"),
+                entry.get("ask"),
+            )
+
+            if not assessment.eligible:
+                rejected_quotes.append(
+                    assessment.to_rejection(contract_symbol)
+                )
+                continue
+
+            if assessment.bid is None or assessment.ask is None:
                 raise SchwabDataError(
-                    f"Invalid option expiration map: {map_name}"
+                    "Eligible option price assessment "
+                    "is missing normalized prices."
                 )
 
-            for expiration_key, strikes in expiration_map.items():
-                if not isinstance(expiration_key, str):
-                    raise SchwabDataError(
-                        f"Invalid expiration map key: {expiration_key!r}"
-                    )
+            raw_volatility = self._optional_number(
+                entry,
+                "volatility",
+            )
 
-                expiration_text = expiration_key.split(":", 1)[0]
+            # Schwab expresses option volatility in percent.
+            implied_volatility = (
+                raw_volatility / 100
+                if raw_volatility is not None
+                and raw_volatility > 0
+                else None
+            )
 
-                try:
-                    expiration = date.fromisoformat(expiration_text)
-                except ValueError as exc:
-                    raise SchwabDataError(
-                        f"Invalid expiration map key: {expiration_key!r}"
-                    ) from exc
+            contracts.append(
+                OptionQuote(
+                    contract=OptionContract(
+                        underlying_symbol=symbol,
+                        contract_symbol=contract_symbol,
+                        option_type=right,
+                        strike=strike,
+                        expiration=entry_expiration,
+                        multiplier=multiplier,
+                        metadata=normalize_contract_metadata(
+                            entry
+                        ),
+                    ),
+                    bid=assessment.bid,
+                    ask=assessment.ask,
+                    last=self._optional_number(entry, "last"),
+                    bid_size=self._integer(
+                        entry, "bidSize", default=0
+                    ),
+                    ask_size=self._integer(
+                        entry, "askSize", default=0
+                    ),
+                    volume=self._integer(
+                        entry, "totalVolume"
+                    ),
+                    open_interest=self._integer(
+                        entry, "openInterest"
+                    ),
+                    implied_volatility=implied_volatility,
+                    underlying_price=underlying_price,
+                    quote_timestamp=self._timestamp(
+                        entry.get("quoteTimeInLong")
+                    ),
+                    source=self.SOURCE,
+                )
+            )
 
-                if from_date and expiration < from_date:
-                    continue
-
-                if to_date and expiration > to_date:
-                    continue
-
-                if not isinstance(strikes, dict):
-                    raise SchwabDataError(
-                        f"Invalid strike map for {expiration_key}."
-                    )
-
-                for strike_key, entries in strikes.items():
-                    if not isinstance(entries, list):
-                        raise SchwabDataError(
-                            f"Invalid contracts for strike {strike_key}."
-                        )
-
-                    if (
-                        self._max_contracts is not None
-                        and len(contracts) + len(entries)
-                        > self._max_contracts
-                    ):
-                        raise SchwabDataError(
-                            "Option chain exceeds the provider "
-                            f"normalization limit of "
-                            f"{self._max_contracts} contracts."
-                        )
-
-                    for entry in entries:
-                        if not isinstance(entry, dict):
-                            raise SchwabDataError(
-                                "Invalid option contract entry."
-                            )
-
-                        contract_symbol = entry.get("symbol")
-
-                        if not contract_symbol:
-                            raise SchwabDataError(
-                                "Option contract is missing its symbol."
-                            )
-
-                        strike = self._required_number(
-                            entry,
-                            "strikePrice",
-                            minimum=0.0000001,
-                        )
-
-                        entry_expiration = self._expiration(
-                            entry.get("expirationDate")
-                        )
-
-                        if entry_expiration != expiration:
-                            raise SchwabDataError(
-                                "Option expiration does not match its map key."
-                            )
-
-                        multiplier = self._integer(
-                            entry,
-                            "multiplier",
-                            default=100,
-                            minimum=1,
-                        )
-
-                        raw_volatility = self._optional_number(
-                            entry,
-                            "volatility",
-                        )
-
-                        # Schwab expresses option volatility in percent.
-                        implied_volatility = (
-                            raw_volatility / 100
-                            if raw_volatility is not None
-                            and raw_volatility > 0
-                            else None
-                        )
-
-                        contracts.append(
-                            OptionQuote(
-                                contract=OptionContract(
-                                    underlying_symbol=symbol,
-                                    contract_symbol=contract_symbol,
-                                    option_type=right,
-                                    strike=strike,
-                                    expiration=entry_expiration,
-                                    multiplier=multiplier,
-                                ),
-                                bid=self._required_number(entry, "bid"),
-                                ask=self._required_number(entry, "ask"),
-                                last=self._optional_number(entry, "last"),
-                                bid_size=self._integer(
-                                    entry, "bidSize", default=0
-                                ),
-                                ask_size=self._integer(
-                                    entry, "askSize", default=0
-                                ),
-                                volume=self._integer(
-                                    entry, "totalVolume"
-                                ),
-                                open_interest=self._integer(
-                                    entry, "openInterest"
-                                ),
-                                implied_volatility=implied_volatility,
-                                underlying_price=underlying_price,
-                                quote_timestamp=self._timestamp(
-                                    entry.get("quoteTimeInLong")
-                                ),
-                                source=self.SOURCE,
-                            )
-                        )
+        ingestion_report = OptionChainIngestionReport(
+            provider_reported_contract_count=(
+                provider_reported_contract_count
+            ),
+            raw_contract_count=raw_contract_count,
+            excluded_contract_count=excluded_contract_count,
+            normalized_contract_count=len(contracts),
+            rejected_quotes=tuple(rejected_quotes),
+        )
 
         return OptionChain(
             underlying_symbol=symbol,
             underlying_price=underlying_price,
             as_of=datetime.now(timezone.utc),
             contracts=contracts,
+            ingestion_report=ingestion_report,
+            metadata=normalize_chain_metadata(payload),
+            underlying_observations=(
+                normalize_underlying_observations(
+                    payload,
+                    expected_symbol=symbol,
+                )
+            ),
         )
 
     def get_historical_prices(
@@ -452,23 +802,64 @@ class SchwabMarketDataProvider:
         if start_date > end_date:
             raise ValueError("start_date cannot be after end_date.")
 
-        response = self._client.get_price_history_every_day(
-            symbol,
-            start_date=start_date,
-            end_date=end_date,
-            need_extended_hours_data=False,
+        market_timezone = ZoneInfo("America/New_York")
+
+        start_datetime = datetime.combine(
+            start_date,
+            time.min,
+            tzinfo=market_timezone,
         )
+
+        end_datetime = datetime.combine(
+            end_date,
+            time.max,
+            tzinfo=market_timezone,
+        )
+
+        with schwab_request_lock():
+            require_usable_client(self._client)
+            response = self._client.get_price_history_every_day(
+                symbol,
+                start_datetime=start_datetime,
+                end_datetime=end_datetime,
+                need_extended_hours_data=False,
+            )
 
         payload = self._json_response(response)
 
         if not isinstance(payload, dict):
             raise SchwabDataError("Invalid Schwab price-history response.")
 
+        response_symbol = payload.get("symbol")
+
+        if (
+            not isinstance(response_symbol, str)
+            or response_symbol.strip().upper() != symbol
+        ):
+            raise SchwabDataError(
+                "Historical response symbol does not match "
+                "the requested symbol."
+            )
+
+        empty = payload.get("empty")
+
+        if not isinstance(empty, bool):
+            raise SchwabDataError(
+                "Historical response is missing a valid "
+                "boolean empty status."
+            )
+
         candles = payload.get("candles")
 
         if not isinstance(candles, list):
             raise SchwabDataError(
                 "Schwab price-history response has no candle list."
+            )
+
+        if empty != (len(candles) == 0):
+            raise SchwabDataError(
+                "Historical empty status is inconsistent "
+                "with the candle collection."
             )
 
         bars = []
@@ -489,5 +880,26 @@ class SchwabMarketDataProvider:
                     ),
                 )
             )
+
+        seen_trading_dates: set[date] = set()
+
+        for bar in bars:
+            trading_date = bar.timestamp.astimezone(
+                market_timezone
+            ).date()
+
+            if not start_date <= trading_date <= end_date:
+                raise SchwabDataError(
+                    "Historical candle falls outside "
+                    "the requested trading-date range."
+                )
+
+            if trading_date in seen_trading_dates:
+                raise SchwabDataError(
+                    "Historical response contains "
+                    "duplicate trading dates."
+                )
+
+            seen_trading_dates.add(trading_date)
 
         return sorted(bars, key=lambda bar: bar.timestamp)

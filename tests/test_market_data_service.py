@@ -5,6 +5,9 @@ import pytest
 
 from app.data.market import HistoricalPriceBar, UnderlyingQuote
 from app.data.options import OptionChain
+from app.data.resource_limits import (
+    MarketDataResourceLimitError,
+)
 from app.data.services.market_data import (
     MarketDataService,
     MarketDataServiceError,
@@ -286,6 +289,27 @@ def test_get_option_chain_preserves_provider_exception(
         service.get_option_chain("SPY")
 
     assert exc_info.value.__cause__ is original
+
+
+def test_get_option_chain_propagates_resource_limit_error(
+    service,
+    provider,
+):
+    original = MarketDataResourceLimitError(
+        "Option chain exceeds contract budget."
+    )
+    provider.chain_error = original
+
+    with pytest.raises(
+        MarketDataResourceLimitError,
+        match="Option chain exceeds contract budget",
+    ) as exc_info:
+        service.get_option_chain("SPY")
+
+    assert exc_info.value is original
+    assert provider.calls == [
+        ("chain", "SPY", None, None, None, None)
+    ]
 
 
 def test_get_historical_prices_returns_chronological_bars(

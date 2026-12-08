@@ -6,6 +6,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.support.market_quality import (
+    standard_contract_metadata,
+    valid_chain_metadata,
+    valid_underlying_observations,
+)
+
 from app.analytics.ranking import RankingConfig
 from app.data.options import (
     OptionChain,
@@ -62,6 +68,7 @@ def make_chain(
                         + timedelta(days=30)
                     ),
                     multiplier=100,
+                    metadata=standard_contract_metadata("TEST"),
                 ),
                 bid=1.0 + index * 0.25,
                 ask=1.1 + index * 0.25,
@@ -83,6 +90,14 @@ def make_chain(
         underlying_price=100.0,
         as_of=NOW,
         contracts=contracts,
+        metadata=valid_chain_metadata(),
+        underlying_observations=(
+            valid_underlying_observations(
+                "TEST",
+                100.0,
+                NOW,
+            )
+        ),
     )
 
 

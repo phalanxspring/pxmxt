@@ -1,7 +1,22 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.data.underlying_price import (
+    UnderlyingPriceObservation,
+)
+
+from app.data.chain_metadata import (
+    OptionChainMetadata,
+)
+
+from app.data.contract_metadata import (
+    OptionContractMetadata,
+)
+from app.data.option_ingestion import (
+    OptionChainIngestionReport,
+)
 
 
 class UnderlyingQuoteResponse(BaseModel):
@@ -28,6 +43,10 @@ class OptionContractResponse(BaseModel):
     strike: float
     expiration: date
     multiplier: int
+
+    metadata: OptionContractMetadata = Field(
+        default_factory=OptionContractMetadata,
+    )
 
 
 class OptionQuoteResponse(BaseModel):
@@ -58,6 +77,16 @@ class OptionChainResponse(BaseModel):
     underlying_price: float
     as_of: datetime
     contracts: list[OptionQuoteResponse]
+
+    metadata: OptionChainMetadata = Field(
+        default_factory=OptionChainMetadata,
+    )
+
+    underlying_observations: tuple[
+        UnderlyingPriceObservation, ...
+    ] = ()
+
+    ingestion_report: OptionChainIngestionReport | None = None
 
 
 class HistoricalPriceBarResponse(BaseModel):

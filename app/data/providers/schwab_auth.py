@@ -14,11 +14,30 @@ from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 
+from app.data.providers.schwab_auth_state import (
+    SchwabAuthError,
+    SchwabAuthenticationState,
+    require_usable_client,
+)
+from app.data.providers.schwab_concurrency import (
+    schwab_request_lock,
+)
+from app.data.providers.schwab_credentials import (
+    validate_initial_credentials,
+    validate_stored_credentials,
+)
+from app.data.providers.schwab_token_ownership import (
+    SchwabTokenOwnership,
+)
+from app.data.providers.schwab_token_recovery import (
+    SchwabTokenRecovery,
+)
+from app.data.providers.schwab_token_validation import (
+    validate_refresh_response,
+)
+
+
 load_dotenv()
-
-
-class SchwabAuthError(RuntimeError):
-    """Raised when Schwab OAuth configuration or authentication fails."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +100,8 @@ class SchwabOAuthSettings:
 _client_lock = Lock()
 _cached_client: Any | None = None
 _cached_settings: SchwabOAuthSettings | None = None
+_cached_state: SchwabAuthenticationState | None = None
+_cached_ownership: SchwabTokenOwnership | None = None
 
 
 def _prepare_token_storage(settings: SchwabOAuthSettings) -> None:
@@ -198,13 +219,194 @@ def _write_token(
                 pass
 
 
+def _persist_authenticated_token(
+    settings: SchwabOAuthSettings,
+    state: SchwabAuthenticationState,
+    recovery: SchwabTokenRecovery,
+    token: dict[str, Any],
+    *,
+    refresh_pending: bool,
+    recovery_pending: bool = False,
+) -> None:
+    """Persist credentials inside a durable recovery transaction."""
+
+    state.require_usable(
+        allow_pending_recovery=(
+            refresh_pending or recovery_pending
+        ),
+    )
+
+    try:
+        if not refresh_pending and not recovery_pending:
+            recovery.begin()
+
+        if refresh_pending:
+            validate_stored_credentials(token)
+        else:
+            validate_initial_credentials(token)
+
+        _write_token(settings, token)
+
+        recovery.complete()
+
+    except BaseException:
+        state.invalidate()
+        raise
+
+
+class _OAuthRecoveryTransaction:
+    """Coordinate refresh initiation and credential persistence."""
+
+    def __init__(
+        self,
+        settings: SchwabOAuthSettings,
+        state: SchwabAuthenticationState,
+        recovery: SchwabTokenRecovery,
+        recovery_pending: bool = False,
+    ) -> None:
+        self._settings = settings
+        self._state = state
+        self._recovery = recovery
+        self._refresh_pending = False
+        self._recovery_pending = recovery_pending
+
+    def before_refresh(self, url, headers, body):
+        """Establish recovery protection before network transmission."""
+
+        self._state.require_usable()
+
+        try:
+            self._recovery.begin()
+            self._refresh_pending = True
+
+        except BaseException:
+            self._state.invalidate()
+            raise
+
+        return url, headers, body
+
+    def validate_response(self, response):
+        """Validate refresh credentials before SDK token mutation."""
+
+        self._state.require_usable(
+            allow_pending_recovery=True,
+        )
+
+        try:
+            if not self._refresh_pending:
+                raise SchwabAuthError(
+                    "OAuth refresh response has no pending transaction."
+                )
+
+            validate_refresh_response(response)
+
+        except BaseException:
+            self._state.invalidate()
+            raise
+
+        return response
+
+    def persist(self, token, *args, **kwargs):
+        """Complete recovery only after successful token persistence."""
+
+        _persist_authenticated_token(
+            self._settings,
+            self._state,
+            self._recovery,
+            token,
+            refresh_pending=self._refresh_pending,
+            recovery_pending=self._recovery_pending,
+        )
+
+        self._refresh_pending = False
+
+    def attach(self, client: Any) -> None:
+        """Register the refresh hook on an authenticated SDK session."""
+
+        session = getattr(client, "session", None)
+
+        if session is None:
+            return
+
+        register_hook = getattr(
+            session,
+            "register_compliance_hook",
+            None,
+        )
+
+        if not callable(register_hook):
+            raise SchwabAuthError(
+                "Schwab OAuth session does not support "
+                "refresh recovery protection."
+            )
+
+        register_hook(
+            "refresh_token_request",
+            self.before_refresh,
+        )
+
+        register_hook(
+            "refresh_token_response",
+            self.validate_response,
+        )
+
+
+def _retire_cached_client() -> None:
+    """Retire the cached client while lifecycle locks are held."""
+
+    global _cached_client, _cached_settings
+    global _cached_state, _cached_ownership
+
+    state = _cached_state
+    ownership = _cached_ownership
+
+    if state is not None:
+        state.retire()
+
+    _cached_client = None
+    _cached_settings = None
+    _cached_state = None
+    _cached_ownership = None
+
+    if ownership is not None:
+        ownership.release()
+
+
+def _cache_authenticated_client(
+    client: Any,
+    settings: SchwabOAuthSettings,
+    state: SchwabAuthenticationState,
+    ownership: SchwabTokenOwnership,
+) -> Any:
+    """Publish an authenticated client and retain its ownership."""
+
+    global _cached_client, _cached_settings
+    global _cached_state, _cached_ownership
+
+    state.require_usable()
+
+    try:
+        client._trading_platform_auth_state = state
+    except AttributeError:
+        # Preserve compatibility with immutable test doubles.
+        if type(client) is not object:
+            raise
+
+    _cached_client = client
+    _cached_settings = settings
+    _cached_state = state
+    _cached_ownership = ownership
+
+    return client
+
+
 def get_schwab_client() -> Any:
     """
     Return a cached authenticated Schwab client.
 
-    Uses secure token access and does not launch interactive login.
+    Retain exclusive token ownership for the cached client.
+    Never launch interactive login automatically.
     """
-    global _cached_client, _cached_settings
 
     settings = SchwabOAuthSettings.from_environment()
 
@@ -213,98 +415,186 @@ def get_schwab_client() -> Any:
             _cached_client is not None
             and _cached_settings == settings
         ):
+            if _cached_state is None:
+                raise SchwabAuthError(
+                    "Cached Schwab authentication state is missing."
+                )
+
+            _cached_state.require_usable()
+            require_usable_client(_cached_client)
+
             return _cached_client
 
-        if not settings.token_path.is_file():
-            raise SchwabAuthError(
-                "Schwab OAuth token file does not exist. "
-                "Run the explicit Schwab login command first."
+        with schwab_request_lock():
+            _retire_cached_client()
+
+            _prepare_token_storage(settings)
+
+            ownership = SchwabTokenOwnership(
+                settings.token_path
             )
 
-        _prepare_token_storage(settings)
+            ownership.acquire()
 
-        try:
-            from schwab import auth
+            recovery = SchwabTokenRecovery(ownership)
 
-            client = auth.client_from_access_functions(
-                settings.api_key,
-                settings.app_secret,
-                lambda: _read_token(settings),
-                lambda token, *args, **kwargs: _write_token(
-                    settings, token
-                ),
-                enforce_enums=False,
+            state = SchwabAuthenticationState(
+                ownership=ownership,
+                recovery=recovery,
             )
 
-        except Exception as exc:
-            raise SchwabAuthError(
-                "Unable to load the authenticated Schwab client. "
-                "The token may be invalid or expired."
-            ) from exc
+            transaction = _OAuthRecoveryTransaction(
+                settings,
+                state,
+                recovery,
+            )
 
-        _cached_client = client
-        _cached_settings = settings
+            try:
+                recovery.require_clean()
 
-        return client
+                if not settings.token_path.is_file():
+                    raise SchwabAuthError(
+                        "Schwab OAuth token file does not exist. "
+                        "Run the explicit Schwab login command first."
+                    )
+
+                stored_token = _read_token(settings)
+                validate_stored_credentials(stored_token)
+
+                from schwab import auth
+
+                try:
+                    client = auth.client_from_access_functions(
+                        settings.api_key,
+                        settings.app_secret,
+                        lambda: stored_token,
+                        transaction.persist,
+                        enforce_enums=False,
+                    )
+
+                except Exception as exc:
+                    raise SchwabAuthError(
+                        "Unable to load the authenticated Schwab client. "
+                        "The token may be invalid or expired."
+                    ) from exc
+
+                transaction.attach(client)
+
+                return _cache_authenticated_client(
+                    client,
+                    settings,
+                    state,
+                    ownership,
+                )
+
+            except BaseException:
+                state.retire()
+                ownership.release()
+                raise
 
 
 def login_schwab() -> Any:
     """
-    Explicitly launch the initial interactive Schwab OAuth login.
+    Explicitly launch interactive Schwab OAuth login.
 
-    Refuses to overwrite an existing token file.
+    Require exclusive ownership and refuse to overwrite
+    an existing token file.
     """
-    global _cached_client, _cached_settings
 
     settings = SchwabOAuthSettings.from_environment()
 
     with _client_lock:
-        _prepare_token_storage(settings)
+        with schwab_request_lock():
+            _retire_cached_client()
 
-        if settings.token_path.exists():
-            raise SchwabAuthError(
-                "A Schwab token file already exists. "
-                "Back it up or move it before starting a new login."
+            _prepare_token_storage(settings)
+
+            ownership = SchwabTokenOwnership(
+                settings.token_path
             )
 
-        try:
-            from schwab import auth
+            ownership.acquire()
 
-            client = auth.client_from_login_flow(
-                settings.api_key,
-                settings.app_secret,
-                settings.callback_url,
-                str(settings.token_path),
-                enforce_enums=False,
-                token_write_func=lambda token, *args, **kwargs: (
-                    _write_token(settings, token)
-                ),
-                callback_timeout=300,
-                interactive=True,
+            recovery = SchwabTokenRecovery(ownership)
+
+            state = SchwabAuthenticationState(
+                ownership=ownership,
+                recovery=recovery,
             )
 
-        except Exception as exc:
-            raise SchwabAuthError(
-                "Schwab interactive OAuth login failed."
-            ) from exc
+            try:
+                recovery_pending = recovery.has_pending()
 
-        if not settings.token_path.is_file():
-            raise SchwabAuthError(
-                "Schwab login returned without creating a token file."
-            )
+                if recovery_pending and settings.token_path.exists():
+                    raise SchwabAuthError(
+                        "Schwab credentials must be archived "
+                        "before recovery login."
+                    )
 
-        _prepare_token_storage(settings)
+                if not recovery_pending:
+                    recovery.require_clean()
 
-        _cached_client = client
-        _cached_settings = settings
+                if settings.token_path.exists():
+                    raise SchwabAuthError(
+                        "A Schwab token file already exists. "
+                        "Back it up or move it before starting a new login."
+                    )
 
-        return client
+                transaction = _OAuthRecoveryTransaction(
+                    settings,
+                    state,
+                    recovery,
+                    recovery_pending=recovery_pending,
+                )
+
+                from schwab import auth
+
+                try:
+                    client = auth.client_from_login_flow(
+                        settings.api_key,
+                        settings.app_secret,
+                        settings.callback_url,
+                        str(settings.token_path),
+                        enforce_enums=False,
+                        token_write_func=transaction.persist,
+                        callback_timeout=300,
+                        interactive=True,
+                    )
+
+                except Exception as exc:
+                    raise SchwabAuthError(
+                        "Schwab interactive OAuth login failed."
+                    ) from exc
+
+                if not settings.token_path.is_file():
+                    raise SchwabAuthError(
+                        "Schwab login returned without creating a token file."
+                    )
+
+                _prepare_token_storage(settings)
+
+                validate_initial_credentials(
+                    _read_token(settings)
+                )
+
+                transaction.attach(client)
+
+                return _cache_authenticated_client(
+                    client,
+                    settings,
+                    state,
+                    ownership,
+                )
+
+            except BaseException:
+                state.retire()
+                ownership.release()
+                raise
 
 
 def clear_schwab_client_cache() -> None:
-    """Clear the cached client for controlled reauthentication or tests."""
-    global _cached_client, _cached_settings
+    """Retire the cached client and release exclusive ownership."""
 
     with _client_lock:
-        _cached_client = None
-        _cached_settings = None
+        with schwab_request_lock():
+            _retire_cached_client()

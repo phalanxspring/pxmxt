@@ -5,6 +5,17 @@ import stat
 
 import pytest
 
+from app.data.providers.schwab_token_ownership import (
+    SchwabTokenOwnership,
+)
+from app.data.providers.schwab_token_recovery import (
+    SchwabTokenRecovery,
+)
+
+from tests.support.schwab_credentials import (
+    make_schwab_credentials,
+)
+
 from app.data.providers import schwab_auth
 from app.data.providers.schwab_auth import (
     SchwabAuthError,
@@ -164,7 +175,10 @@ def test_get_client_uses_secure_factory_and_caches(
     monkeypatch,
 ):
     settings = SchwabOAuthSettings.from_environment()
-    schwab_auth._write_token(settings, {"access_token": "fake"})
+    schwab_auth._write_token(
+        settings,
+        make_schwab_credentials(access_token="fake"),
+    )
     expected_client = object()
     calls = []
 
@@ -198,7 +212,10 @@ def test_get_client_uses_secure_factory_and_caches(
     assert len(calls) == 1
     assert calls[0]["api_key"] == "test-api-key"
     assert calls[0]["app_secret"] == "test-app-secret"
-    assert calls[0]["token"] == {"access_token": "fake"}
+    assert calls[0]["token"] == schwab_auth._read_token(
+        settings
+    )
+    assert calls[0]["token"]["token"]["access_token"] == "fake"
     assert calls[0]["kwargs"]["enforce_enums"] is False
 
 
@@ -207,7 +224,10 @@ def test_clear_client_cache_recreates_client(
     monkeypatch,
 ):
     settings = SchwabOAuthSettings.from_environment()
-    schwab_auth._write_token(settings, {"access_token": "fake"})
+    schwab_auth._write_token(
+        settings,
+        make_schwab_credentials(access_token="fake"),
+    )
 
     clients = [object(), object()]
     calls = []
@@ -254,7 +274,7 @@ def test_login_uses_secure_token_writer(
             }
         )
         kwargs["token_write_func"](
-            {"access_token": "fake-access-token"}
+            make_schwab_credentials(access_token="fake-access-token")
         )
         return expected_client
 
@@ -269,9 +289,10 @@ def test_login_uses_secure_token_writer(
     assert client is expected_client
     assert settings.token_path.is_file()
     assert stat.S_IMODE(settings.token_path.stat().st_mode) == 0o600
-    assert schwab_auth._read_token(settings) == {
-        "access_token": "fake-access-token"
-    }
+    assert (
+        schwab_auth._read_token(settings)["token"]["access_token"]
+        == "fake-access-token"
+    )
 
     assert calls[0]["api_key"] == "test-api-key"
     assert calls[0]["app_secret"] == "test-app-secret"
@@ -305,3 +326,105 @@ def test_login_failure_does_not_cache_client(
         login_schwab()
 
     assert schwab_auth._cached_client is None
+
+def create_recovery_marker(token_path):
+    token_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+        mode=0o700,
+    )
+
+    token_path.parent.chmod(0o700)
+
+    with SchwabTokenOwnership(token_path) as ownership:
+        recovery = SchwabTokenRecovery(ownership)
+        recovery.begin()
+        return recovery.marker_path
+
+def test_login_completes_existing_recovery_transaction(
+    oauth_environment,
+    monkeypatch,
+):
+    expected_client = object()
+    marker = create_recovery_marker(oauth_environment)
+
+    def fake_login(*args, **kwargs):
+        kwargs["token_write_func"](
+            make_schwab_credentials(
+                access_token="replacement-access-token",
+                refresh_token="replacement-refresh-token",
+            )
+        )
+        return expected_client
+
+    monkeypatch.setattr(
+        "schwab.auth.client_from_login_flow",
+        fake_login,
+    )
+
+    client = login_schwab()
+
+    assert client is expected_client
+    assert not marker.exists()
+    assert oauth_environment.is_file()
+
+    token = schwab_auth._read_token(
+        SchwabOAuthSettings.from_environment()
+    )
+
+    assert (
+        token["token"]["access_token"]
+        == "replacement-access-token"
+    )
+
+    assert schwab_auth._cached_client is expected_client
+
+
+def test_login_failure_preserves_recovery_marker(
+    oauth_environment,
+    monkeypatch,
+):
+    marker = create_recovery_marker(oauth_environment)
+
+    def fake_login(*args, **kwargs):
+        raise RuntimeError("Synthetic OAuth failure")
+
+    monkeypatch.setattr(
+        "schwab.auth.client_from_login_flow",
+        fake_login,
+    )
+
+    with pytest.raises(
+        SchwabAuthError,
+        match="login failed",
+    ):
+        login_schwab()
+
+    assert marker.is_file()
+    assert not oauth_environment.exists()
+    assert schwab_auth._cached_client is None
+
+
+def test_login_rejects_insecure_recovery_marker(
+    oauth_environment,
+    monkeypatch,
+):
+    marker = create_recovery_marker(oauth_environment)
+    marker.chmod(0o644)
+
+    login_called = []
+
+    def fake_login(*args, **kwargs):
+        login_called.append(True)
+
+    monkeypatch.setattr(
+        "schwab.auth.client_from_login_flow",
+        fake_login,
+    )
+
+    with pytest.raises(SchwabAuthError):
+        login_schwab()
+
+    assert login_called == []
+    assert marker.exists()
+    assert not oauth_environment.exists()

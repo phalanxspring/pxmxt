@@ -5,6 +5,12 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
+
+from tests.support.market_quality import (
+    standard_contract_metadata,
+    valid_chain_metadata,
+    valid_underlying_observations,
+)
 from fastapi.testclient import TestClient
 
 from app.api.auth import get_current_user
@@ -75,6 +81,7 @@ def make_chain(
                         strike=strike,
                         expiration=expiration,
                         multiplier=100,
+                        metadata=standard_contract_metadata(symbol),
                     ),
                     bid=bid,
                     ask=ask,
@@ -94,6 +101,14 @@ def make_chain(
         underlying_price=100.0,
         as_of=now,
         contracts=quotes,
+        metadata=valid_chain_metadata(),
+        underlying_observations=(
+            valid_underlying_observations(
+                symbol,
+                100.0,
+                now,
+            )
+        ),
     )
 
 
@@ -658,7 +673,7 @@ def test_discovery_endpoint_forwards_complete_configuration(
         "minimum_volume": 100,
         "minimum_open_interest": 1000,
         "maximum_leg_spread_pct": 10,
-        "max_quote_age_seconds": 60,
+        "max_quote_age_seconds": 15,
         "risk_free_rate": 0.04,
         "dividend_yield": 0.02,
         "commission_per_contract_per_leg": 0.65,

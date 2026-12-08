@@ -15,7 +15,17 @@ from app.analytics.scanner import (
     scan_opportunities,
 )
 from app.analytics.spreads import Strategy
+from app.data.market_data_quality import (
+    MarketDataQualityConfig,
+)
 from app.data.services.market_data import MarketDataService
+from app.services.opportunity_diagnostics import (
+    OpportunityQualitySummary,
+    summarize_opportunity_quality,
+)
+from app.services.opportunity_input import (
+    prepare_opportunity_input,
+)
 from app.services.opportunity_limits import (
     DEFAULT_OPPORTUNITY_LIMITS,
     OpportunityResourceLimitError,
@@ -70,6 +80,8 @@ class OpportunityDiscoveryResult:
     eligible_count: int
 
     opportunities: tuple[RankedOpportunity, ...]
+
+    quality: OpportunityQualitySummary
 
     @property
     def returned_count(self) -> int:
@@ -256,9 +268,27 @@ class OpportunityDiscoveryService:
 
         contract_count = len(chain.contracts)
 
+        # Independently enforce the actual normalized
+        # contract count, even if ingestion accounting
+        # was bypassed or mutated after validation.
         if contract_count > self._limits.max_contracts:
             raise OpportunityResourceLimitError(
                 f"Option chain contains {contract_count} contracts, "
+                f"exceeding the limit of "
+                f"{self._limits.max_contracts}."
+            )
+
+        ingestion_report = chain.ingestion_report
+
+        raw_contract_count = (
+            ingestion_report.raw_contract_count
+            if ingestion_report is not None
+            else contract_count
+        )
+
+        if raw_contract_count > self._limits.max_contracts:
+            raise OpportunityResourceLimitError(
+                f"Option chain contains {raw_contract_count} contracts, "
                 f"exceeding the limit of "
                 f"{self._limits.max_contracts}."
             )
@@ -269,8 +299,30 @@ class OpportunityDiscoveryService:
             else datetime.now(timezone.utc)
         )
 
-        candidates = scan_opportunities(
+        # Request parameters may tighten, but cannot
+        # weaken, the production freshness policy.
+        quality_config = MarketDataQualityConfig(
+            max_option_quote_age_seconds=min(
+                config.max_quote_age_seconds,
+                MarketDataQualityConfig()
+                .max_option_quote_age_seconds,
+            ),
+        )
+
+        prepared = prepare_opportunity_input(
             chain,
+            evaluated_at=evaluated_at,
+            config=quality_config,
+        )
+
+        analytical_chain = prepared.chain
+
+        quality = summarize_opportunity_quality(
+            prepared
+        )
+
+        candidates = scan_opportunities(
+            analytical_chain,
             strategies=config.strategies,
             quantity=config.quantity,
             risk_free_rate=config.risk_free_rate,
@@ -288,7 +340,7 @@ class OpportunityDiscoveryService:
                 config.ranking.maximum_leg_spread_pct
             ),
             max_quote_age_seconds=(
-                config.max_quote_age_seconds
+                quality_config.max_option_quote_age_seconds
             ),
             now=evaluated_at,
             max_pair_evaluations=(
@@ -304,7 +356,7 @@ class OpportunityDiscoveryService:
 
         return OpportunityDiscoveryResult(
             symbol=chain.underlying_symbol,
-            underlying_price=chain.underlying_price,
+            underlying_price=analytical_chain.underlying_price,
             chain_as_of=chain.as_of,
             evaluated_at=evaluated_at,
             profile=RankingProfile(config.profile),
@@ -312,4 +364,5 @@ class OpportunityDiscoveryService:
             candidate_count=len(candidates),
             eligible_count=len(ranked),
             opportunities=tuple(ranked[:config.limit]),
+            quality=quality,
         )

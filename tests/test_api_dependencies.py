@@ -4,6 +4,9 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_market_data_service
+from app.data.resource_limits import (
+    DEFAULT_MAX_OPTION_CONTRACTS,
+)
 from app.data.services.market_data import MarketDataService
 from app.main import app
 
@@ -23,7 +26,9 @@ def test_market_data_dependency_uses_factory(monkeypatch):
     service = get_market_data_service()
 
     assert service is expected_service
-    factory_mock.assert_called_once_with()
+    factory_mock.assert_called_once_with(
+        max_contracts=DEFAULT_MAX_OPTION_CONTRACTS,
+    )
 
 
 def test_health_endpoint_does_not_initialize_market_data(monkeypatch):
@@ -92,6 +97,10 @@ def test_opportunity_dependency_constructs_service(
     result = deferred_factory()
 
     assert result is expected_service
+    assert (
+        DEFAULT_OPPORTUNITY_LIMITS.max_contracts
+        == DEFAULT_MAX_OPTION_CONTRACTS
+    )
 
     market_data_factory.assert_called_once_with(
         max_contracts=(
@@ -171,7 +180,9 @@ def test_market_data_dependency_handles_factory_failure(
         "Market-data service is unavailable."
     )
 
-    factory_mock.assert_called_once_with()
+    factory_mock.assert_called_once_with(
+        max_contracts=DEFAULT_MAX_OPTION_CONTRACTS,
+    )
 
 
 def test_health_does_not_initialize_discovery_service(
