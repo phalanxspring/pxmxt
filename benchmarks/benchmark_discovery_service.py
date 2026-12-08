@@ -9,6 +9,12 @@ from datetime import datetime, timedelta, timezone
 from time import perf_counter, process_time
 from unittest.mock import Mock
 
+from tests.support.market_quality import (
+    standard_contract_metadata,
+    valid_chain_metadata,
+    valid_underlying_observations,
+)
+from app.market_time import exchange_date
 from app.analytics.ranking import RankingConfig
 from app.data.options import (
     OptionChain,
@@ -54,7 +60,7 @@ def make_chain(
     contracts = []
 
     for group in range(groups):
-        expiration = NOW.date() + timedelta(
+        expiration = exchange_date(NOW) + timedelta(
             days=10 + group
         )
 
@@ -87,6 +93,7 @@ def make_chain(
                             strike=strike,
                             expiration=expiration,
                             multiplier=100,
+                            metadata=standard_contract_metadata("TEST"),
                         ),
                         bid=bid,
                         ask=bid + 0.05,
@@ -106,6 +113,8 @@ def make_chain(
         underlying_price=100.0,
         as_of=NOW,
         contracts=contracts,
+        metadata=valid_chain_metadata(),
+        underlying_observations=valid_underlying_observations("TEST", 100.0, NOW),
     )
 
 
@@ -205,6 +214,12 @@ def benchmark(
     )
 
     provider.get_option_chain.assert_called_once()
+    scan = result.scan_diagnostics
+    ranking = result.ranking_diagnostics
+    if scan is None or ranking is None:
+        raise RuntimeError("Missing discovery diagnostics.")
+    if scan.evaluated_pair_count != pair_count or result.candidate_count == 0:
+        raise RuntimeError("Synthetic workload did not exercise the expected pairs.")
 
     return {
         "status": "completed",
@@ -212,6 +227,10 @@ def benchmark(
         "contracts": result.contract_count,
         "potential_pairs": pair_count,
         "candidate_count": result.candidate_count,
+        "quality_eligible_contracts": result.quality.eligible_contract_count,
+        "evaluated_pairs": scan.evaluated_pair_count,
+        "scan_rejected_pairs": scan.rejected_pair_count,
+        "ranking_rejected_candidates": ranking.rejected_candidate_count,
         "eligible_count": result.eligible_count,
         "returned_count": result.returned_count,
         "construction_seconds": round(

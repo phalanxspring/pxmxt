@@ -6,6 +6,7 @@ import resource
 from datetime import datetime, timedelta, timezone
 from time import perf_counter
 
+from app.market_time import exchange_date
 from app.analytics.ranking import (
     RankingConfig,
     rank_opportunities,
@@ -33,7 +34,7 @@ LIMITS = DEFAULT_OPPORTUNITY_LIMITS
 def make_chain(count: int) -> OptionChain:
     """Construct compatible synthetic put contracts."""
 
-    expiration = NOW.date() + timedelta(days=30)
+    expiration = exchange_date(NOW) + timedelta(days=30)
 
     contracts = []
 
@@ -87,9 +88,10 @@ def benchmark(count: int) -> dict:
     scan_started = perf_counter()
 
     try:
-        candidates = scan_opportunities(
+        scan_result = scan_opportunities(
             chain,
             strategies=("bull_put",),
+            return_diagnostics=True,
             now=NOW,
             risk_free_rate=0.04,
             commission_per_contract_per_leg=0.65,
@@ -123,16 +125,24 @@ def benchmark(count: int) -> dict:
         }
 
     scan_seconds = perf_counter() - scan_started
+    candidates = list(scan_result.opportunities)
+    scan = scan_result.diagnostics
+    if scan.evaluated_pair_count != pair_count or not candidates:
+        raise RuntimeError("Synthetic workload did not exercise the expected pairs.")
 
     ranking_started = perf_counter()
 
-    ranked = rank_opportunities(
+    ranking_result = rank_opportunities(
         candidates,
+        return_diagnostics=True,
         config=RankingConfig(
             minimum_probability_of_profit=0.0,
             maximum_loss=100000.0,
         ),
     )
+
+    ranked = ranking_result.opportunities
+    ranking = ranking_result.diagnostics
 
     ranking_seconds = (
         perf_counter() - ranking_started
@@ -145,6 +155,9 @@ def benchmark(count: int) -> dict:
         "contracts": count,
         "potential_pairs": pair_count,
         "candidate_count": len(candidates),
+        "evaluated_pairs": scan.evaluated_pair_count,
+        "scan_rejected_pairs": scan.rejected_pair_count,
+        "ranking_rejected_candidates": ranking.rejected_candidate_count,
         "eligible_count": len(ranked),
         "construction_seconds": round(
             construction_seconds, 6
