@@ -156,6 +156,7 @@ def benchmark(
     config = OpportunityDiscoveryConfig(
         strategies=STRATEGIES,
         ranking=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=100000.0,
         ),

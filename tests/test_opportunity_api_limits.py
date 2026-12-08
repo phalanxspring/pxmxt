@@ -21,7 +21,7 @@ from app.api.dependencies import (
     get_opportunity_discovery_factory,
 )
 from app.api.routes import opportunities
-from app.analytics.ranking import RankingProfile
+from app.analytics.ranking import RankingConfig, RankingProfile
 from app.data.services.market_data import (
     MarketDataServiceError,
 )
@@ -85,6 +85,7 @@ def make_result():
         candidate_count=0,
         eligible_count=0,
         opportunities=(),
+        applied_policy=RankingConfig(),
         quality=summarize_opportunity_quality(
             prepared
         ),
@@ -712,5 +713,41 @@ def test_provider_resource_limit_failure_releases_slot(
     second = client.get(ENDPOINT)
 
     assert second.status_code == 200
+    assert factory.call_count == 2
+    assert service.discover.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "changes,detail",
+    [
+        ({"applied_policy": None},
+         "Unable to construct opportunity discovery response."),
+        ({"applied_policy": RankingConfig(maximum_loss=501)},
+         "Discovery response policy differs from request."),
+        ({"applied_policy": RankingConfig(research_mode=True)},
+         "Discovery response policy differs from request."),
+        ({"profile": RankingProfile("balanced")},
+         "Discovery response policy differs from request."),
+    ],
+    ids=["missing-policy", "threshold-mismatch", "research-mismatch", "profile-mismatch"],
+)
+def test_invalid_applied_policy_releases_slot(protected_api, changes, detail):
+    from dataclasses import replace
+
+    client, controller, factory, service = protected_api
+    valid = make_result()
+    service.discover.side_effect = [replace(valid, **changes), valid]
+
+    first = client.get(ENDPOINT)
+    assert first.status_code == 500
+    assert first.json() == {"detail": detail}
+    assert "Retry-After" not in first.headers
+
+    with controller.acquire():
+        pass
+
+    second = client.get(ENDPOINT)
+    assert second.status_code == 200
+    assert second.json()["applied_policy"]["research_mode"] is False
     assert factory.call_count == 2
     assert service.discover.call_count == 2

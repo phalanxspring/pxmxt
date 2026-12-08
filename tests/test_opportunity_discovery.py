@@ -117,6 +117,7 @@ def discovery(option_chain):
 def permissive_config():
     return OpportunityDiscoveryConfig(
         ranking=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000.0,
         ),
@@ -127,6 +128,15 @@ def test_default_discovery_returns_credit_spreads(
     discovery,
 ):
     service, provider = discovery
+
+    chain = provider.get_option_chain.return_value
+    provider.get_option_chain.return_value = chain.model_copy(update={
+        "contracts": [
+            quote.model_copy(update={"bid": 3.0, "ask": 3.1})
+            if quote.contract.contract_symbol == "P95" else quote
+            for quote in chain.contracts
+        ],
+    })
 
     result = service.discover(
         " test ",
@@ -143,6 +153,7 @@ def test_default_discovery_returns_credit_spreads(
     )
 
     assert result.contract_count == 6
+    assert result.applied_policy.research_mode is False
     assert result.opportunities
 
     assert all(
@@ -152,12 +163,13 @@ def test_default_discovery_returns_credit_spreads(
     )
 
     assert all(
-        item.opportunity.probability_of_profit >= 0.60
+        item.opportunity.net_probability_of_profit >= 0.60
+        and item.opportunity.expected_net_pnl > 0
         for item in result.opportunities
     )
 
     assert all(
-        item.opportunity.analysis.max_loss <= 500.0
+        item.opportunity.economics.net_max_loss <= 500.0
         for item in result.opportunities
     )
 

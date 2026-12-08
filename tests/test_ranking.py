@@ -76,6 +76,7 @@ def test_default_profile_is_high_probability_income(opportunities):
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -106,6 +107,7 @@ def test_all_profiles_return_scores_between_zero_and_100(
         opportunities,
         profile=profile,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -127,6 +129,7 @@ def test_results_are_sorted_highest_score_first(opportunities):
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -143,6 +146,7 @@ def test_minimum_probability_filter(opportunities):
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=1.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -151,7 +155,7 @@ def test_minimum_probability_filter(opportunities):
     )
 
     assert all(
-        item.opportunity.probability_of_profit >= 1.0
+        item.opportunity.net_probability_of_profit >= 1.0
         for item in ranked
     )
 
@@ -160,6 +164,7 @@ def test_maximum_loss_filter(opportunities):
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=1.0,
             minimum_volume=0,
@@ -174,6 +179,7 @@ def test_minimum_volume_filter(opportunities):
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=10000,
@@ -199,6 +205,7 @@ def test_unknown_liquidity_rejects_opportunity(opportunities, field):
     ranked = rank_opportunities(
         [incomplete_opportunity],
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -280,6 +287,7 @@ def test_zero_maximum_leg_spread_accepts_locked_quotes(
     ranked = rank_opportunities(
         locked_opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -302,6 +310,7 @@ def test_zero_maximum_leg_spread_rejects_wide_quotes(
     ranked = rank_opportunities(
         opportunities,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000,
             minimum_volume=0,
@@ -339,9 +348,9 @@ def test_ranking_diagnostics_parity(opportunities, profile):
 ])
 def test_ranking_diagnostics_rejection_reason(opportunities, reason):
     candidate = opportunities[0]
-    config = RankingConfig(minimum_probability_of_profit=0, maximum_loss=10000)
+    config = RankingConfig(research_mode=True, minimum_probability_of_profit=0, maximum_loss=10000)
     if reason == "insufficient_probability":
-        candidate = replace(candidate, probability_of_profit=0)
+        candidate = replace(candidate, net_probability_of_profit=0, probability_of_profit=0.0)
         config = replace(config, minimum_probability_of_profit=0.5)
     elif reason == "excessive_maximum_loss":
         config = replace(config, maximum_loss=0.01)
@@ -362,7 +371,7 @@ def test_ranking_diagnostics_rejection_reason(opportunities, reason):
 
 
 def test_ranking_diagnostics_first_rejection(opportunities):
-    candidate = replace(opportunities[0], probability_of_profit=0)
+    candidate = replace(opportunities[0], net_probability_of_profit=0, probability_of_profit=0.0)
     candidate = replace(candidate, long_quote=candidate.long_quote.model_copy(update={"volume": None}))
     result = rank_opportunities([candidate], return_diagnostics=True)
     assert [(item.reason.value, item.count) for item in result.diagnostics.rejection_counts] == [("insufficient_probability", 1)]
@@ -377,3 +386,59 @@ def test_ranking_diagnostics_empty():
 def test_ranking_diagnostics_invalid_flag():
     with pytest.raises(ValueError, match="return_diagnostics"):
         rank_opportunities([], return_diagnostics=1)
+
+
+# Economic eligibility regressions
+
+def economic_test_config(**kwargs):
+    return replace(RankingConfig(minimum_probability_of_profit=0,
+        maximum_loss=10000, minimum_volume=0, minimum_open_interest=0), **kwargs)
+
+
+def reason(candidate, policy):
+    result = rank_opportunities([candidate], config=policy, return_diagnostics=True)
+    return [r.reason.value for r in result.diagnostics.rejection_counts]
+
+
+def test_missing_economics(opportunities):
+    assert reason(replace(opportunities[0], economics=None), economic_test_config(research_mode=True)) == ["invalid_economics"]
+
+
+def test_negative_ev_trade_vs_research(opportunities):
+    original = opportunities[0]
+    candidate = replace(original, expected_net_pnl=-1.0,
+        expected_gross_pnl=-1.0 + original.economics.total_cost,
+        expected_return_on_risk=-1.0 / original.economics.net_max_loss)
+    assert reason(candidate, economic_test_config()) == ["insufficient_expected_net_pnl"]
+    assert reason(candidate, economic_test_config(research_mode=True)) == []
+
+
+def test_net_loss_gate(opportunities):
+    candidate = opportunities[0]
+    assert reason(candidate, economic_test_config(maximum_loss=candidate.economics.net_max_loss / 2)) == ["excessive_maximum_loss"]
+
+
+def test_net_pop_gate(opportunities):
+    candidate = replace(opportunities[0], net_probability_of_profit=0., probability_of_profit=0.0)
+    assert reason(candidate, economic_test_config(minimum_probability_of_profit=.5)) == ["insufficient_probability"]
+
+
+@pytest.mark.parametrize("field", ["minimum_expected_net_pnl", "minimum_expected_return_on_risk", "minimum_net_credit"])
+@pytest.mark.parametrize("value", [-1, float("nan"), True])
+def test_invalid_threshold(field, value):
+    with pytest.raises(ValueError):
+        rank_opportunities([], config=economic_test_config(**{field: value}))
+
+
+@pytest.mark.parametrize("research_mode", [False, True])
+@pytest.mark.parametrize("field", ["expected_net_pnl", "expected_return_on_risk", "net_max_profit", "net_max_loss", "total_cost", "net_probability_of_profit"])
+def test_ranking_rejects_inconsistent_economics(opportunities, research_mode, field):
+    candidate = opportunities[0]
+    if field in ("net_max_profit", "net_max_loss", "total_cost"):
+        candidate = replace(candidate, economics=replace(candidate.economics,
+            **{field: getattr(candidate.economics, field) + 1.0}))
+    elif field == "net_probability_of_profit":
+        candidate = replace(candidate, net_probability_of_profit=-0.1)
+    else:
+        candidate = replace(candidate, **{field: getattr(candidate, field) + 1.0})
+    assert reason(candidate, economic_test_config(research_mode=research_mode)) == ["invalid_economics"]

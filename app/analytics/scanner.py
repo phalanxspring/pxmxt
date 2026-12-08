@@ -10,6 +10,7 @@ from app.market_time import exchange_date
 from app.analytics.pricing import black_scholes, combine_greeks
 from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
 from app.analytics.expected_value import calculate_expected_value
+from app.analytics.economics import SpreadEconomics, calculate_spread_economics
 from app.data.filters import filter_chain
 from app.data.options import OptionChain, OptionQuote
 from app.services.opportunity_limits import (
@@ -42,6 +43,8 @@ class SpreadOpportunity:
     expected_return_on_risk: float
     greeks_per_share: dict[str, float]
     greeks_total: dict[str, float]
+    economics: SpreadEconomics | None = None
+    net_probability_of_profit: float | None = None
 
     @property
     def risk_reward_ratio(self) -> float:
@@ -340,6 +343,24 @@ def scan_opportunities(
                         dividend_yield=dividend_yield,
                     )
 
+                    economics = calculate_spread_economics(
+                        analysis,
+                        commission_per_contract_per_leg=commission_per_contract_per_leg,
+                    )
+                    if not economics.positive_profit_possible:
+                        net_pop = 0.0
+                    elif economics.total_cost == 0:
+                        net_pop = pop
+                    else:
+                        net_pop = calculate_probability_of_profit(
+                            spot=chain.underlying_price,
+                            breakeven=economics.net_breakeven,
+                            time_to_expiry=time_to_expiry,
+                            volatility=breakeven_iv,
+                            direction=direction,
+                            risk_free_rate=risk_free_rate,
+                            dividend_yield=dividend_yield,
+                        )
                     expected_value = calculate_expected_value(
                         analysis,
                         spot=chain.underlying_price,
@@ -385,6 +406,8 @@ def scan_opportunities(
                         ),
                         greeks_per_share=combined,
                         greeks_total=total_greeks,
+                        economics=economics,
+                        net_probability_of_profit=net_pop,
                     )
                 )
 

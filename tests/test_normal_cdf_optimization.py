@@ -94,6 +94,7 @@ def test_discovery_exact_response_parity(monkeypatch, profile):
         strategies=strategies,
         profile=RankingProfile(profile),
         ranking=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=100000.0,
         ),

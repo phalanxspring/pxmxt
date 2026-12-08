@@ -65,13 +65,24 @@ class OpportunityDiscoveryRequest(BaseModel):
         le=1.0,
     )
 
+    research_mode: bool = Field(
+        default=False,
+        description="Bypass profitability gates only; risk, net POP and liquidity limits remain active.",
+    )
+    minimum_expected_net_pnl: float = Field(default=0.0, ge=0.0)
+    minimum_expected_return_on_risk: float = Field(default=0.0, ge=0.0)
+    minimum_net_credit: float = Field(
+        default=0.0, ge=0.0,
+        description="Minimum net position credit in dollars for credit spreads only.",
+    )
+
     maximum_loss: float = Field(
         default=500.0,
         gt=0.0,
         le=100000.0,
         description=(
-            "Maximum gross expiration loss for the "
-            "entire position, excluding commissions."
+            "Maximum net expiration loss for the "
+            "entire position, including modeled costs."
         ),
     )
 
@@ -149,6 +160,10 @@ class OpportunityDiscoveryRequest(BaseModel):
         """Convert validated API input into domain configuration."""
 
         ranking = RankingConfig(
+            research_mode=self.research_mode,
+            minimum_expected_net_pnl=self.minimum_expected_net_pnl,
+            minimum_expected_return_on_risk=self.minimum_expected_return_on_risk,
+            minimum_net_credit=self.minimum_net_credit,
             minimum_probability_of_profit=(
                 self.minimum_probability_of_profit
             ),

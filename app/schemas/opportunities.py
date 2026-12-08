@@ -11,7 +11,11 @@ from pydantic import (
     model_validator,
 )
 
-from app.analytics.ranking import RankingProfile, RankingRejectionReason
+from app.analytics.economics import validate_opportunity_economics
+from app.analytics.ranking import (
+    RankingConfig, RankingProfile, RankingRejectionReason,
+    opportunity_rejection_reason,
+)
 from app.analytics.spreads import Strategy
 from app.data.option_ingestion import OptionChainIngestionReport
 from app.data.underlying_price import UnderlyingPriceObservation
@@ -71,6 +75,37 @@ class SpreadAnalysisResponse(BaseModel):
     multiplier: int
 
 
+class SpreadEconomicsResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, from_attributes=True, allow_inf_nan=False)
+
+    gross_max_profit: float = Field(gt=0)
+    gross_max_loss: float = Field(gt=0)
+    gross_breakeven: float = Field(gt=0)
+    commission_cost: float = Field(ge=0)
+    additional_cost: float = Field(ge=0)
+    total_cost: float = Field(ge=0)
+    cost_per_share: float = Field(ge=0)
+    net_max_profit: float
+    net_max_loss: float = Field(gt=0)
+    net_breakeven: float | None = Field(gt=0)
+    net_return_on_risk: float
+    positive_profit_possible: bool
+
+
+class AppliedRankingPolicyResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, from_attributes=True, allow_inf_nan=False)
+
+    research_mode: bool
+    minimum_expected_net_pnl: float = Field(ge=0)
+    minimum_expected_return_on_risk: float = Field(ge=0)
+    minimum_net_credit: float = Field(ge=0)
+    minimum_probability_of_profit: float = Field(ge=0, le=1)
+    maximum_loss: float = Field(gt=0)
+    minimum_volume: int = Field(ge=0)
+    minimum_open_interest: int = Field(ge=0)
+    maximum_leg_spread_pct: float = Field(ge=0)
+
+
 class SpreadOpportunityResponse(BaseModel):
     """Evaluated vertical spread opportunity."""
 
@@ -97,6 +132,12 @@ class SpreadOpportunityResponse(BaseModel):
         ),
     )
 
+    net_probability_of_profit: float = Field(
+        ge=0, le=1,
+        description="Model-estimated probability of positive expiration P&L after modeled costs.",
+    )
+    economics: SpreadEconomicsResponse
+
     probability_volatility: float
 
     expected_gross_pnl: float
@@ -108,6 +149,12 @@ class SpreadOpportunityResponse(BaseModel):
 
     greeks_per_share: dict[str, float]
     greeks_total: dict[str, float]
+
+
+    @model_validator(mode="after")
+    def validate_economic_consistency(self):
+        validate_opportunity_economics(self)
+        return self
 
 
 class RankedOpportunityResponse(BaseModel):
@@ -348,6 +395,7 @@ class OpportunityDiscoveryResponse(BaseModel):
     quality: OpportunityQualitySummaryResponse
     scan_diagnostics: ScanDiagnosticsResponse | None = None
     ranking_diagnostics: RankingDiagnosticsResponse | None = None
+    applied_policy: AppliedRankingPolicyResponse
 
     opportunities: tuple[RankedOpportunityResponse, ...]
 
@@ -379,6 +427,14 @@ class OpportunityDiscoveryResponse(BaseModel):
             raise ValueError(
                 "Discovery and quality contract counts differ."
             )
+
+        policy = RankingConfig(**self.applied_policy.model_dump())
+        for item in self.opportunities:
+            if item.profile != self.profile:
+                raise ValueError("Ranking profile differs from discovery profile.")
+            reason = opportunity_rejection_reason(item.opportunity, policy)
+            if reason is not None:
+                raise ValueError(f"Opportunity violates applied policy: {reason.value}.")
 
         observation = self.quality.underlying_observation
 

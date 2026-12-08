@@ -155,6 +155,15 @@ def test_discovery_endpoint_returns_ranked_opportunities(
 ):
     client, provider = api_client
 
+    chain = provider.get_option_chain.return_value
+    provider.get_option_chain.return_value = chain.model_copy(update={
+        "contracts": [
+            quote.model_copy(update={"bid": 3.0, "ask": 3.1})
+            if quote.contract.contract_symbol == "P95" else quote
+            for quote in chain.contracts
+        ],
+    })
+
     response = client.get(
         f"{ENDPOINT}/test"
     )
@@ -177,6 +186,7 @@ def test_discovery_endpoint_returns_ranked_opportunities(
         "high_probability_income"
     )
 
+    assert validated.applied_policy.research_mode is False
     assert validated.returned_count > 0
 
     assert validated.returned_count == len(
@@ -198,7 +208,9 @@ def test_discovery_endpoint_returns_ranked_opportunities(
         }
 
         assert opportunity.probability_of_profit >= 0.60
-        assert opportunity.analysis.max_loss <= 500.0
+        assert opportunity.economics.net_max_loss <= 500.0
+        assert opportunity.net_probability_of_profit >= 0.60
+        assert opportunity.expected_net_pnl > 0
 
     provider.get_option_chain.assert_called_once()
 
@@ -223,6 +235,7 @@ def test_discovery_endpoint_preserves_ranking_order(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params={
+            "research_mode": True,
             "minimum_probability_of_profit": 0,
             "maximum_loss": 10000,
         },
@@ -264,6 +277,7 @@ def test_discovery_endpoint_supports_single_strategy(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params={
+            "research_mode": True,
             "strategies": strategy,
             "minimum_probability_of_profit": 0,
             "maximum_loss": 10000,
@@ -296,6 +310,7 @@ def test_discovery_endpoint_supports_repeated_strategies(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params=[
+            ("research_mode", "true"),
             ("strategies", "bull_put"),
             ("strategies", "bear_call"),
             ("strategies", "bull_call"),
@@ -343,6 +358,7 @@ def test_discovery_endpoint_supports_ranking_profiles(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params={
+            "research_mode": True,
             "profile": profile,
             "minimum_probability_of_profit": 0,
             "maximum_loss": 10000,
@@ -370,6 +386,7 @@ def test_discovery_endpoint_preserves_counts_when_limited(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params={
+            "research_mode": True,
             "limit": 1,
             "minimum_probability_of_profit": 0,
             "maximum_loss": 10000,
@@ -423,6 +440,7 @@ def test_discovery_endpoint_preserves_commissions(
     response = client.get(
         f"{ENDPOINT}/TEST",
         params={
+            "research_mode": True,
             "quantity": 2,
             "commission_per_contract_per_leg": 0.65,
             "minimum_probability_of_profit": 0,
@@ -652,9 +670,7 @@ def test_discovery_endpoint_forwards_complete_configuration(
         )
     )
 
-    service.discover.return_value = (
-        actual_service.discover("TEST")
-    )
+    service.discover.side_effect = actual_service.discover
 
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -880,6 +896,7 @@ def test_endpoint_exposes_scan_diagnostics(api_client):
 def test_endpoint_ranking_diagnostics_accounting(api_client, minimum_pop):
     client, _ = api_client
     response = client.get(f"{ENDPOINT}/TEST", params={
+        "research_mode": True,
         "minimum_probability_of_profit": minimum_pop,
         "maximum_loss": 10000,
         "limit": 1,

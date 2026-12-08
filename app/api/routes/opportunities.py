@@ -25,6 +25,7 @@ from app.data.services.market_data import (
     MarketDataServiceError,
 )
 from app.schemas.opportunities import (
+    AppliedRankingPolicyResponse,
     OpportunityDiscoveryResponse,
 )
 from app.schemas.opportunity_requests import (
@@ -123,7 +124,10 @@ def discover_opportunities(
     Probability of profit is model-estimated and is not an
     empirically calibrated win rate.
 
-    Maximum loss and breakeven calculations exclude commissions.
+    Gross analysis excludes commissions; net economics includes modeled
+    opening commissions. Ranking uses net probability and net maximum loss.
+    Research mode bypasses profitability gates, not risk or liquidity limits.
+    Neither mode authorizes order execution.
 
     Discovery is subject to server-controlled computational
     and concurrency limits.
@@ -159,11 +163,14 @@ def discover_opportunities(
             )
 
             try:
-                return (
-                    OpportunityDiscoveryResponse.model_validate(
-                        result
+                response = OpportunityDiscoveryResponse.model_validate(result)
+                expected_policy = AppliedRankingPolicyResponse.model_validate(config.ranking)
+                if response.applied_policy != expected_policy or response.profile != config.profile:
+                    raise HTTPException(
+                        status_code=500,
+                        detail="Discovery response policy differs from request.",
                     )
-                )
+                return response
 
             except ValidationError as exc:
                 raise HTTPException(

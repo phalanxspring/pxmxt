@@ -118,6 +118,7 @@ def discovery_result():
             "bear_put",
         ),
         ranking=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000.0,
         ),
@@ -827,3 +828,61 @@ def test_ranking_diagnostics_reject_invalid_reason_count(reason, count):
     from app.schemas.opportunities import RankingRejectionCountResponse
     with pytest.raises(ValidationError):
         RankingRejectionCountResponse(reason=reason, count=count)
+
+
+@pytest.mark.parametrize("field", ["expected_net_pnl", "expected_return_on_risk", "net_max_profit", "net_max_loss", "total_cost", "economics", "net_probability_of_profit"])
+def test_response_rejects_inconsistent_economics(discovery_result, field):
+    candidate = discovery_result.opportunities[0].opportunity
+    if field in ("net_max_profit", "net_max_loss", "total_cost"):
+        candidate = replace(candidate, economics=replace(candidate.economics,
+            **{field: getattr(candidate.economics, field) + 1.0}))
+    elif field in ("economics", "net_probability_of_profit"):
+        candidate = replace(candidate, **{field: None})
+    else:
+        candidate = replace(candidate, **{field: getattr(candidate, field) + 1.0})
+    with pytest.raises(ValidationError):
+        SpreadOpportunityResponse.model_validate(candidate)
+
+
+@pytest.mark.parametrize("field", ["economics", "net_probability_of_profit"])
+def test_economic_fields_required_in_json_schema(field):
+    assert field in SpreadOpportunityResponse.model_json_schema()["required"]
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_applied_policy_required(discovery_result, missing):
+    data = quality_response_data(discovery_result)
+    if missing:
+        del data["applied_policy"]
+    else:
+        data["applied_policy"] = None
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("maximum_loss", 0.01),
+    ("minimum_volume", 501),
+    ("minimum_open_interest", 2001),
+    ("maximum_leg_spread_pct", 0.0),
+])
+def test_response_rejects_policy_violation(discovery_result, field, value):
+    data = quality_response_data(discovery_result)
+    data["applied_policy"][field] = value
+    with pytest.raises(ValidationError, match="violates applied policy"):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_response_rejects_profile_mismatch(discovery_result):
+    data = quality_response_data(discovery_result)
+    data["opportunities"][0]["profile"] = "balanced"
+    with pytest.raises(ValidationError, match="Ranking profile differs"):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_response_rejects_trade_profitability_violation(discovery_result):
+    data = quality_response_data(discovery_result)
+    data["applied_policy"]["research_mode"] = False
+    data["applied_policy"]["minimum_expected_net_pnl"] = 1000000.0
+    with pytest.raises(ValidationError, match="violates applied policy"):
+        OpportunityDiscoveryResponse.model_validate(data)

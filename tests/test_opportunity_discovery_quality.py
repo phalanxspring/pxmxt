@@ -143,6 +143,7 @@ def make_config(**overrides):
     values = {
         "strategies": ("bull_put",),
         "ranking": RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=10000.0,
         ),

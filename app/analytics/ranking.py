@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
 
+from app.analytics.economics import validate_opportunity_economics
 from app.analytics.scanner import SpreadOpportunity
 from app.data.filters import bid_ask_spread_pct
 
@@ -21,6 +22,10 @@ class RankingConfig:
     minimum_volume: int = 50
     minimum_open_interest: int = 500
     maximum_leg_spread_pct: float = 15.0
+    research_mode: bool = False
+    minimum_expected_net_pnl: float = 0.0
+    minimum_expected_return_on_risk: float = 0.0
+    minimum_net_credit: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,11 @@ class RankedOpportunity:
 class RankingRejectionReason(str, Enum):
     INSUFFICIENT_PROBABILITY = "insufficient_probability"
     EXCESSIVE_MAXIMUM_LOSS = "excessive_maximum_loss"
+    INVALID_ECONOMICS = "invalid_economics"
+    NO_POSITIVE_PROFIT = "no_positive_profit"
+    INSUFFICIENT_EXPECTED_NET_PNL = "insufficient_expected_net_pnl"
+    INSUFFICIENT_EXPECTED_RETURN = "insufficient_expected_return"
+    INSUFFICIENT_NET_CREDIT = "insufficient_net_credit"
     MISSING_VOLUME = "missing_volume"
     MISSING_OPEN_INTEREST = "missing_open_interest"
     INSUFFICIENT_VOLUME = "insufficient_volume"
@@ -137,9 +147,15 @@ def _normalize_expected_value(value: float, risk: float) -> float:
 
 def _rejection_reason(opportunity, config):
     reason = RankingRejectionReason
-    if opportunity.probability_of_profit < config.minimum_probability_of_profit:
+    economics = opportunity.economics
+    pop = opportunity.net_probability_of_profit
+    try:
+        validate_opportunity_economics(opportunity)
+    except ValueError:
+        return reason.INVALID_ECONOMICS
+    if pop < config.minimum_probability_of_profit:
         return reason.INSUFFICIENT_PROBABILITY
-    if opportunity.analysis.max_loss > config.maximum_loss:
+    if economics.net_max_loss > config.maximum_loss:
         return reason.EXCESSIVE_MAXIMUM_LOSS
     for quote in (opportunity.long_quote, opportunity.short_quote):
         if quote.volume is None:
@@ -155,7 +171,23 @@ def _rejection_reason(opportunity, config):
             return reason.UNAVAILABLE_BID_ASK_SPREAD
         if spread_pct > config.maximum_leg_spread_pct:
             return reason.EXCESSIVE_BID_ASK_SPREAD
+    if not config.research_mode:
+        if not economics.positive_profit_possible:
+            return reason.NO_POSITIVE_PROFIT
+        if (opportunity.expected_net_pnl <= 0 or
+                opportunity.expected_net_pnl < config.minimum_expected_net_pnl):
+            return reason.INSUFFICIENT_EXPECTED_NET_PNL
+        if opportunity.expected_return_on_risk < config.minimum_expected_return_on_risk:
+            return reason.INSUFFICIENT_EXPECTED_RETURN
+        if opportunity.strategy in ("bull_put", "bear_call"):
+            if economics.net_max_profit < config.minimum_net_credit:
+                return reason.INSUFFICIENT_NET_CREDIT
     return None
+
+
+def opportunity_rejection_reason(opportunity, config):
+    """Apply the same eligibility rules at discovery and response boundaries."""
+    return _rejection_reason(opportunity, config)
 
 
 def _eligible(opportunity, config):
@@ -200,6 +232,14 @@ def rank_opportunities(
     except ValueError as exc:
         raise ValueError("Unsupported ranking profile.") from exc
 
+    if type(config.research_mode) is not bool:
+        raise ValueError("research_mode must be boolean.")
+    for value in (config.minimum_expected_net_pnl,
+                  config.minimum_expected_return_on_risk,
+                  config.minimum_net_credit):
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not isfinite(value) or value < 0):
+            raise ValueError("Economic thresholds must be finite and nonnegative.")
     if not all(
         isfinite(value)
         for value in (
@@ -216,6 +256,9 @@ def rank_opportunities(
     if config.maximum_loss <= 0:
         raise ValueError("Maximum loss must be positive.")
 
+    if any(type(value) is not int for value in
+           (config.minimum_volume, config.minimum_open_interest)):
+        raise ValueError("Liquidity thresholds must be integers.")
     if config.minimum_volume < 0 or config.minimum_open_interest < 0:
         raise ValueError("Liquidity thresholds cannot be negative.")
 
@@ -239,12 +282,12 @@ def rank_opportunities(
             continue
 
         probability_score = _clamp(
-            opportunity.probability_of_profit * 100
+            opportunity.net_probability_of_profit * 100
         )
 
         expected_value_score = _normalize_expected_value(
             opportunity.expected_net_pnl,
-            opportunity.analysis.max_loss,
+            opportunity.economics.net_max_loss,
         )
 
         return_on_risk_score = _normalize_return(
@@ -295,7 +338,7 @@ def rank_opportunities(
     ranked.sort(
         key=lambda item: (
             -item.score,
-            -item.opportunity.probability_of_profit,
+            -item.opportunity.net_probability_of_profit,
             item.opportunity.expiration,
         )
     )

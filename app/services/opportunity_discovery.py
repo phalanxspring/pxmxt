@@ -92,6 +92,7 @@ class OpportunityDiscoveryResult:
     quality: OpportunityQualitySummary
     scan_diagnostics: ScanDiagnostics | None = None
     ranking_diagnostics: RankingDiagnostics | None = None
+    applied_policy: RankingConfig | None = None
 
     @property
     def returned_count(self) -> int:
@@ -391,4 +392,5 @@ class OpportunityDiscoveryService:
             quality=quality,
             scan_diagnostics=scan_result.diagnostics,
             ranking_diagnostics=ranking_result.diagnostics,
+            applied_policy=config.ranking,
         )

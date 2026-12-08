@@ -136,6 +136,7 @@ def benchmark(count: int) -> dict:
         candidates,
         return_diagnostics=True,
         config=RankingConfig(
+            research_mode=True,
             minimum_probability_of_profit=0.0,
             maximum_loss=100000.0,
         ),

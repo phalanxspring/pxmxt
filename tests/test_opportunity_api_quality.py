@@ -1025,6 +1025,7 @@ def test_quality_present_with_ranked_opportunities(
         quality_api,
         chain,
         params={
+            "research_mode": True,
             "minimum_probability_of_profit": 0,
             "maximum_loss": 10000,
         },
