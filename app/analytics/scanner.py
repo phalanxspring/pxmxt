@@ -2,6 +2,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
+from functools import lru_cache
 from datetime import datetime, timezone
 from math import isfinite
 
@@ -226,6 +227,9 @@ def scan_opportunities(
             f"exceeds the limit of {max_pair_evaluations}."
         )
 
+    # Cache immutable pricing results only within this scan.
+    cached_pricing = lru_cache(maxsize=None)(black_scholes)
+
     opportunities = []
     evaluated = missing_iv = invalid_expiration = calculation_rejections = 0
 
@@ -282,7 +286,7 @@ def scan_opportunities(
                         multiplier=long_contract.multiplier,
                     )
 
-                    long_greeks = black_scholes(
+                    long_greeks = cached_pricing(
                         option_type,
                         chain.underlying_price,
                         long_contract.strike,
@@ -292,7 +296,7 @@ def scan_opportunities(
                         dividend_yield,
                     )
 
-                    short_greeks = black_scholes(
+                    short_greeks = cached_pricing(
                         option_type,
                         chain.underlying_price,
                         short_contract.strike,
