@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
+from tests.support.market_quality import standard_contract_metadata
 
 from app.market_time import exchange_date
 from app.data.filters import filter_chain
@@ -32,11 +33,11 @@ def make_chain(now, expiration, quote_time=None):
     quotes = []
     for strike, bid in ((90, 1.0), (95, 2.0)):
         quotes.append(OptionQuote(
-            contract=OptionContract(underlying_symbol="TEST", contract_symbol=f"P{strike}", option_type="put", strike=strike, expiration=expiration),
+            contract=OptionContract(underlying_symbol="SPY", contract_symbol=f"P{strike}", option_type="put", strike=strike, expiration=expiration, metadata=standard_contract_metadata("SPY")),
             bid=bid, ask=bid+0.05, volume=500, open_interest=2000,
             implied_volatility=0.25, quote_timestamp=quote_time or now,
         ))
-    return OptionChain(underlying_symbol="TEST", underlying_price=100, as_of=now, contracts=quotes)
+    return OptionChain(underlying_symbol="SPY", underlying_price=100, as_of=now, contracts=quotes)
 
 
 @pytest.mark.parametrize("days", [7, 60])

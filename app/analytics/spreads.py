@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from math import isfinite
 from typing import Literal
 
+from app.analytics.numerical import checked_value
+
 
 Strategy = Literal[
     "bull_put",
@@ -77,7 +79,10 @@ class SpreadAnalysis:
             + self.net_credit
         )
 
-        return pnl_per_share * self.quantity * self.multiplier
+        return checked_value(
+            lambda: pnl_per_share * self.quantity * self.multiplier,
+            "spread expiration profit and loss",
+        )
 
 
 def analyze_spread(
@@ -114,7 +119,10 @@ def analyze_spread(
         raise ValueError("Quantity and multiplier must be positive.")
 
     config = STRATEGIES[strategy]
-    width = abs(long_strike - short_strike)
+    width = checked_value(
+        lambda: abs(long_strike - short_strike),
+        "spread width",
+    )
 
     if width <= 0:
         raise ValueError("Strike prices must be different.")
@@ -128,7 +136,10 @@ def analyze_spread(
 
     # Positive means credit received.
     # Negative means debit paid.
-    net_credit = short_premium - long_premium
+    net_credit = checked_value(
+        lambda: short_premium - long_premium,
+        "spread net credit",
+    )
 
     if config["premium_type"] == "credit":
         if net_credit <= 0:
@@ -162,8 +173,25 @@ def analyze_spread(
 
     scale = quantity * multiplier
 
-    max_profit = max_profit_per_share * scale
-    max_loss = max_loss_per_share * scale
+    max_profit = checked_value(
+        lambda: max_profit_per_share * scale,
+        "spread maximum profit",
+    )
+
+    max_loss = checked_value(
+        lambda: max_loss_per_share * scale,
+        "spread maximum loss",
+    )
+
+    breakeven = checked_value(
+        lambda: breakeven,
+        "spread breakeven",
+    )
+
+    risk_reward_ratio = checked_value(
+        lambda: max_profit / max_loss,
+        "spread risk-reward ratio",
+    )
 
     return SpreadAnalysis(
         strategy=strategy,
@@ -176,7 +204,7 @@ def analyze_spread(
         max_profit=max_profit,
         max_loss=max_loss,
         breakeven=breakeven,
-        risk_reward_ratio=max_profit / max_loss,
+        risk_reward_ratio=risk_reward_ratio,
         quantity=quantity,
         multiplier=multiplier,
     )

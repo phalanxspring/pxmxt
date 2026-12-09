@@ -6,9 +6,15 @@ from sqlalchemy import DateTime
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator
 
+from app.monitoring.time import normalize_utc_timestamp
+
 
 class UTCDateTime(TypeDecorator[datetime]):
-    """Store timezone-aware timestamps consistently in UTC."""
+    """Store timezone-aware timestamps consistently in UTC.
+
+    SQLite stores naive UTC values and restores UTC on retrieval.
+    Other dialects must return timezone-aware datetime values.
+    """
 
     impl = DateTime
     cache_ok = True
@@ -24,10 +30,10 @@ class UTCDateTime(TypeDecorator[datetime]):
         if value is None:
             return None
 
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("Database timestamps must be timezone-aware")
-
-        value = value.astimezone(timezone.utc)
+        value = normalize_utc_timestamp(
+            value,
+            field_name="Database timestamps",
+        )
 
         # SQLite does not preserve timezone information in DateTime columns.
         if dialect.name == "sqlite":
@@ -43,7 +49,18 @@ class UTCDateTime(TypeDecorator[datetime]):
         if value is None:
             return None
 
-        if value.tzinfo is None or value.utcoffset() is None:
+        if not isinstance(value, datetime):
+            raise ValueError(
+                "Database result must be a datetime"
+            )
+
+        # SQLite stores normalized UTC timestamps without
+        # timezone metadata. Only genuinely naive SQLite
+        # values may have UTC restored automatically.
+        if value.tzinfo is None and dialect.name == "sqlite":
             return value.replace(tzinfo=timezone.utc)
 
-        return value.astimezone(timezone.utc)
+        return normalize_utc_timestamp(
+            value,
+            field_name="Database result timestamp",
+        )

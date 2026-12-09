@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from time import perf_counter
 
 from app.market_time import exchange_date
+from tests.support.market_quality import standard_contract_metadata
 from app.analytics.ranking import (
     RankingConfig,
     rank_opportunities,
@@ -24,7 +25,7 @@ from app.services.opportunity_limits import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -46,8 +47,9 @@ def make_chain(count: int) -> OptionChain:
         contracts.append(
             OptionQuote(
                 contract=OptionContract(
-                    underlying_symbol="TEST",
-                    contract_symbol=f"PUT{index:05d}",
+                    underlying_symbol="SPY",
+                    contract_symbol=f"SPY   {expiration:%y%m%d}P{round(strike*1000):08d}",
+                    metadata=standard_contract_metadata("SPY"),
                     option_type="put",
                     strike=strike,
                     expiration=expiration,
@@ -67,7 +69,7 @@ def make_chain(count: int) -> OptionChain:
         )
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=contracts,

@@ -1,6 +1,7 @@
 """API regression tests for mandatory market-data quality."""
 
 from datetime import datetime, timedelta, timezone
+from tests.support.expiration_fixtures import fixture_expiration
 from unittest.mock import Mock, patch
 
 import pytest
@@ -675,8 +676,7 @@ def make_diagnostic_quote(
             option_type="put",
             strike=strike,
             expiration=(
-                chain.as_of.date()
-                + timedelta(days=30)
+                fixture_expiration(chain.as_of)
             ),
             multiplier=multiplier,
             metadata=metadata,

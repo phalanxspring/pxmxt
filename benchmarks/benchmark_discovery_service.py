@@ -37,7 +37,7 @@ from app.services.opportunity_limits import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -83,7 +83,7 @@ def make_chain(
                 contracts.append(
                     OptionQuote(
                         contract=OptionContract(
-                            underlying_symbol="TEST",
+                            underlying_symbol="SPY",
                             contract_symbol=(
                                 f"{option_type.upper()}"
                                 f"{group:03d}"
@@ -93,7 +93,7 @@ def make_chain(
                             strike=strike,
                             expiration=expiration,
                             multiplier=100,
-                            metadata=standard_contract_metadata("TEST"),
+                            metadata=standard_contract_metadata("SPY"),
                         ),
                         bid=bid,
                         ask=bid + 0.05,
@@ -109,12 +109,12 @@ def make_chain(
                 )
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=contracts,
         metadata=valid_chain_metadata(),
-        underlying_observations=valid_underlying_observations("TEST", 100.0, NOW),
+        underlying_observations=valid_underlying_observations("SPY", 100.0, NOW),
     )
 
 
@@ -169,7 +169,7 @@ def benchmark(
 
     try:
         result = service.discover(
-            "TEST",
+            "SPY",
             config=config,
             now=NOW,
         )

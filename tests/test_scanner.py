@@ -1,7 +1,8 @@
-
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 
 import pytest
+
+from tests.support.market_quality import standard_contract_metadata
 
 from app.analytics.scanner import scan_opportunities
 from app.data.options import OptionChain, OptionContract, OptionQuote
@@ -9,8 +10,7 @@ from app.data.options import OptionChain, OptionContract, OptionQuote
 
 @pytest.fixture
 def sample_chain():
-    today = date(2026, 12, 3)
-    expiration = today + timedelta(days=30)
+    expiration = date(2027, 1, 4)
     now = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
 
     quotes = []
@@ -26,12 +26,13 @@ def sample_chain():
 
     for symbol, option_type, strike, bid, ask in contracts:
         contract = OptionContract(
-            underlying_symbol="TEST",
+            underlying_symbol="SPY",
             contract_symbol=symbol,
             option_type=option_type,
             strike=strike,
             expiration=expiration,
             multiplier=100,
+            metadata=standard_contract_metadata("SPY"),
         )
 
         quotes.append(
@@ -49,7 +50,7 @@ def sample_chain():
         )
 
     chain = OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100,
         as_of=now,
         contracts=quotes,

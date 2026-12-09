@@ -69,6 +69,7 @@ class OpportunityDiscoveryConfig:
 
     strike_count: int | None = None
     limit: int = 25
+    minimum_remaining_seconds: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -210,6 +211,15 @@ class OpportunityDiscoveryService:
             raise ValueError(
                 "Maximum quote age cannot be negative."
             )
+
+        remaining = config.minimum_remaining_seconds
+        if (
+            isinstance(remaining, bool)
+            or not isinstance(remaining, (int, float))
+            or not isfinite(remaining)
+            or remaining < 0
+        ):
+            raise ValueError("Invalid minimum remaining seconds.")
 
         # Validate ranking configuration before requesting
         # data from an external provider.
@@ -359,6 +369,7 @@ class OpportunityDiscoveryService:
                 quality_config.max_option_quote_age_seconds
             ),
             now=evaluated_at,
+            minimum_remaining_seconds=config.minimum_remaining_seconds,
             max_pair_evaluations=(
                 self._limits.max_pair_evaluations
             ),

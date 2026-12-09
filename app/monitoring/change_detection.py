@@ -33,9 +33,18 @@ _METRIC_DIRECTIONS = {
     "Buying power requirement": MetricDirection.LOWER_IS_BETTER,
     "Absolute delta": MetricDirection.LOWER_IS_BETTER,
     "Absolute gamma": MetricDirection.LOWER_IS_BETTER,
+    "Absolute theta": MetricDirection.LOWER_IS_BETTER,
     "Absolute vega": MetricDirection.LOWER_IS_BETTER,
     "Absolute rho": MetricDirection.LOWER_IS_BETTER,
+    "Gross delta": MetricDirection.LOWER_IS_BETTER,
+    "Gross gamma": MetricDirection.LOWER_IS_BETTER,
+    "Gross theta": MetricDirection.LOWER_IS_BETTER,
+    "Gross vega": MetricDirection.LOWER_IS_BETTER,
+    "Gross rho": MetricDirection.LOWER_IS_BETTER,
     "Stress loss": MetricDirection.LOWER_IS_BETTER,
+    "Expiration proximity": MetricDirection.HIGHER_IS_BETTER,
+    "Expiration reconciliation required": MetricDirection.LOWER_IS_BETTER,
+    "Expiration timing unavailable": MetricDirection.LOWER_IS_BETTER,
 }
 
 
@@ -141,7 +150,17 @@ def compare_monitoring_snapshots(
 
     Duplicate alert identities within either snapshot are rejected.
 
-    This function does not infer position openings or closures.
+    Legacy-to-legacy comparisons retain implicit resolution.
+
+    When either snapshot supplies completeness metadata, resolution
+    requires explicit clearance for the exact alert identity in the
+    current snapshot. Improvements require successful current
+    evaluation of that identity.
+
+    Missing or incomplete evidence must not imply reduced risk.
+
+    This function does not infer position openings or closures,
+    and does not maintain persistent alert state across cycles.
     """
     if not isinstance(previous, PortfolioMonitoringResult):
         raise TypeError(
@@ -170,6 +189,13 @@ def compare_monitoring_snapshots(
 
     changes: list[AlertChange] = []
 
+    completeness_aware = (
+        previous.completeness is not None
+        or current.completeness is not None
+    )
+
+    current_completeness = current.completeness
+
     all_keys = sorted(
         set(previous_alerts) | set(current_alerts)
     )
@@ -191,19 +217,43 @@ def compare_monitoring_snapshots(
             continue
 
         if old is not None and new is None:
+            message = f"Alert resolved: {old.metric}."
+
+            if completeness_aware:
+                if (
+                    current_completeness is None
+                    or not current_completeness.can_resolve(key)
+                ):
+                    continue
+
+                evidence = current_completeness.evidence_for(key)
+
+                message = (
+                    f"{message} Clearance evidence: "
+                    f"{evidence.diagnostic}"
+                )
+
             changes.append(
                 AlertChange(
                     change_type=AlertChangeType.RESOLVED,
                     alert_key=key,
                     previous_alert=old,
                     current_alert=None,
-                    message=f"Alert resolved: {old.metric}.",
+                    message=message,
                 )
             )
             continue
 
         if old is None or new is None:
             continue
+
+        improvement_authorized = (
+            not completeness_aware
+            or (
+                current_completeness is not None
+                and current_completeness.was_evaluated(key)
+            )
+        )
 
         old_rank = _SEVERITY_RANK[old.severity]
         new_rank = _SEVERITY_RANK[new.severity]
@@ -223,7 +273,7 @@ def compare_monitoring_snapshots(
             )
             continue
 
-        if new_rank < old_rank:
+        if new_rank < old_rank and improvement_authorized:
             changes.append(
                 AlertChange(
                     change_type=AlertChangeType.IMPROVED,
@@ -244,6 +294,15 @@ def compare_monitoring_snapshots(
                 old.observed_value,
                 new.observed_value,
             )
+
+            # An unauthorized severity decrease falls through
+            # to numerical comparison. Preserve deterioration,
+            # but never infer improvement from incomplete evidence.
+            if (
+                change_type == AlertChangeType.IMPROVED
+                and not improvement_authorized
+            ):
+                continue
 
             direction = _metric_direction(new.metric)
 

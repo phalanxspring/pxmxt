@@ -1,0 +1,5 @@
+pandas-market-calendars==5.7.1
+exchange-calendars==4.13.4
+korean-lunar-calendar==0.4.0
+pyluach==2.3.0
+toolz==1.2.0

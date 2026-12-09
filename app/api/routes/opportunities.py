@@ -1,6 +1,7 @@
 
 """Authenticated API endpoints for option opportunity discovery."""
 
+import logging
 from collections.abc import Callable
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from app.data.resource_limits import (
 from app.data.services.market_data import (
     MarketDataServiceError,
 )
+from app.market_calendar import MarketCalendarError
 from app.schemas.opportunities import (
     AppliedRankingPolicyResponse,
     OpportunityDiscoveryResponse,
@@ -44,6 +46,9 @@ from app.services.opportunity_limits import (
 from app.services.opportunity_quality import (
     OpportunityMarketDataQualityError,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -81,6 +86,7 @@ router = APIRouter(
             "description": (
                 "Required service unavailable, "
                 "market-data quality requirements failed, "
+                "market calendar unavailable, "
                 "or discovery capacity exhausted."
             ),
             "headers": {
@@ -180,6 +186,16 @@ def discover_opportunities(
                         "discovery response."
                     ),
                 ) from exc
+
+    except MarketCalendarError as exc:
+        logger.exception("Market calendar resolution failed during discovery.")
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "market_calendar_unavailable",
+                "message": "Unable to resolve market calendar sessions.",
+            },
+        ) from exc
 
     except OpportunityCapacityError as exc:
         raise HTTPException(

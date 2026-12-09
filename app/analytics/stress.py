@@ -1,8 +1,17 @@
+from app.analytics.exceptions import FinancialNumericalError
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite
+from typing import Literal
 
+from app.analytics.valuation_inputs import validate_market_data
+from app.analytics.numerical import checked_sum
+
+from app.analytics.exceptions import (
+    FinancialMarketDataError,
+    FinancialExpirationError,
+)
 from app.market_time import exchange_date
 from app.analytics.portfolio import Portfolio, OptionLeg
 from app.analytics.pricing import black_scholes
@@ -12,6 +21,52 @@ from app.analytics.pricing import black_scholes
 # Scenario models
 # ============================================================
 
+def _scenario_horizon(
+    days_forward: int,
+    seconds_forward: float,
+) -> timedelta:
+    """Validate and construct an elapsed scenario horizon."""
+
+    if (
+        not isinstance(days_forward, int)
+        or isinstance(days_forward, bool)
+        or days_forward < 0
+    ):
+        raise ValueError(
+            "Days forward must be a nonnegative integer."
+        )
+
+    if (
+        isinstance(seconds_forward, bool)
+        or not isinstance(seconds_forward, (int, float))
+        or seconds_forward < 0
+    ):
+        raise ValueError(
+            "Seconds forward must be a finite nonnegative number."
+        )
+
+    try:
+        if not isfinite(seconds_forward):
+            raise ValueError(
+                "Seconds forward must be a finite nonnegative number."
+            )
+
+        if 0 < seconds_forward < 0.000001:
+            raise ValueError(
+                "Positive seconds forward must be at least one microsecond."
+            )
+
+        return timedelta(
+            days=days_forward,
+            seconds=seconds_forward,
+        )
+
+    except OverflowError as exc:
+        raise ValueError(
+            "Scenario horizon exceeds supported time range."
+        ) from exc
+
+
 @dataclass(frozen=True)
 class StressScenario:
     """Hypothetical market conditions for portfolio stress testing."""
@@ -20,6 +75,7 @@ class StressScenario:
     underlying_change_pct: float
     volatility_change: float
     days_forward: int = 0
+    seconds_forward: float = 0.0
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -42,14 +98,25 @@ class StressScenario:
         ):
             raise ValueError("Volatility change must be finite.")
 
-        if (
-            not isinstance(self.days_forward, int)
-            or isinstance(self.days_forward, bool)
-            or self.days_forward < 0
-        ):
-            raise ValueError(
-                "Days forward must be a nonnegative integer."
-            )
+        _scenario_horizon(
+            self.days_forward,
+            self.seconds_forward,
+        )
+
+    @property
+    def horizon(self) -> timedelta:
+        """Total elapsed scenario duration."""
+
+        return _scenario_horizon(
+            self.days_forward,
+            self.seconds_forward,
+        )
+
+    @property
+    def total_seconds_forward(self) -> float:
+        """Total elapsed duration in seconds."""
+
+        return self.horizon.total_seconds()
 
 
 @dataclass(frozen=True)
@@ -98,6 +165,7 @@ class MultiUnderlyingStressScenario:
     name: str
     underlying_stresses: tuple[UnderlyingStress, ...]
     days_forward: int = 0
+    seconds_forward: float = 0.0
 
     def __post_init__(self):
         if not isinstance(self.name, str) or not self.name.strip():
@@ -129,19 +197,46 @@ class MultiUnderlyingStressScenario:
                 "Each underlying may appear only once per scenario."
             )
 
-        if (
-            not isinstance(self.days_forward, int)
-            or isinstance(self.days_forward, bool)
-            or self.days_forward < 0
-        ):
-            raise ValueError(
-                "Days forward must be a nonnegative integer."
-            )
+        _scenario_horizon(
+            self.days_forward,
+            self.seconds_forward,
+        )
+
+    @property
+    def horizon(self) -> timedelta:
+        """Total elapsed scenario duration."""
+
+        return _scenario_horizon(
+            self.days_forward,
+            self.seconds_forward,
+        )
+
+    @property
+    def total_seconds_forward(self) -> float:
+        """Total elapsed duration in seconds."""
+
+        return self.horizon.total_seconds()
 
 
 # ============================================================
 # Result models
 # ============================================================
+
+@dataclass(frozen=True)
+class StressExpirationDiagnostics:
+    """Model timing provenance, not actual settlement evidence."""
+
+    evaluated_at: datetime
+    stressed_at: datetime
+    valuation_expiry_at: datetime
+    current_remaining_seconds: float
+    stressed_remaining_seconds: float
+    expiration_crossed: bool
+    stressed_valuation_method: Literal[
+        "fractional_black_scholes",
+        "hypothetical_expiration_payoff",
+    ]
+
 
 @dataclass(frozen=True)
 class LegStressResult:
@@ -159,6 +254,16 @@ class LegStressResult:
     current_position_value: float
     stressed_position_value: float
     pnl_change: float
+    expiration_diagnostics: StressExpirationDiagnostics | None = None
+
+    @property
+    def expiration_crossed(self) -> bool | None:
+        """Return None when precise expiration timing is unavailable."""
+
+        if self.expiration_diagnostics is None:
+            return None
+
+        return self.expiration_diagnostics.expiration_crossed
 
 
 @dataclass(frozen=True)
@@ -173,6 +278,21 @@ class PositionStressResult:
     pnl_change: float
     leg_results: tuple[LegStressResult, ...]
 
+    @property
+    def expiration_crossing_count(self) -> int | None:
+        """Count crossing legs, preserving unknown timing."""
+
+        if any(
+            leg.expiration_crossed is None
+            for leg in self.leg_results
+        ):
+            return None
+
+        return sum(
+            leg.expiration_crossed is True
+            for leg in self.leg_results
+        )
+
 
 @dataclass(frozen=True)
 class PortfolioStressResult:
@@ -184,6 +304,22 @@ class PortfolioStressResult:
     stressed_value: float
     pnl_change: float
     position_results: tuple[PositionStressResult, ...]
+    evaluated_at: datetime | None = None
+    stressed_at: datetime | None = None
+
+    @property
+    def expiration_crossing_count(self) -> int | None:
+        """Count crossing legs across all positions."""
+
+        counts = tuple(
+            position.expiration_crossing_count
+            for position in self.position_results
+        )
+
+        if any(count is None for count in counts):
+            return None
+
+        return sum(counts)
 
 
 @dataclass(frozen=True)
@@ -208,6 +344,22 @@ class MultiUnderlyingStressResult:
     pnl_change: float
     underlying_results: tuple[UnderlyingStressResult, ...]
     position_results: tuple[PositionStressResult, ...]
+    evaluated_at: datetime | None = None
+    stressed_at: datetime | None = None
+
+    @property
+    def expiration_crossing_count(self) -> int | None:
+        """Count crossing legs across all positions."""
+
+        counts = tuple(
+            position.expiration_crossing_count
+            for position in self.position_results
+        )
+
+        if any(count is None for count in counts):
+            return None
+
+        return sum(counts)
 
 
 # ============================================================
@@ -220,47 +372,7 @@ def _validate_market_data(
 ) -> tuple[float, float, float, float]:
     """Validate and extract option valuation inputs."""
 
-    if not isinstance(data, dict):
-        raise ValueError(f"Invalid market data for option leg: {key}")
-
-    try:
-        spot = data["spot"]
-        volatility = data["volatility"]
-        risk_free_rate = data.get("risk_free_rate", 0.0)
-        dividend_yield = data.get("dividend_yield", 0.0)
-    except (KeyError, AttributeError) as exc:
-        raise ValueError(
-            f"Missing market data for option leg: {key}"
-        ) from exc
-
-    values = (
-        spot,
-        volatility,
-        risk_free_rate,
-        dividend_yield,
-    )
-
-    if any(
-        isinstance(value, bool)
-        or not isinstance(value, (int, float))
-        or not isfinite(value)
-        for value in values
-    ):
-        raise ValueError(
-            f"Market data must contain finite numeric values: {key}"
-        )
-
-    if spot <= 0 or volatility <= 0:
-        raise ValueError(
-            f"Spot and volatility must be positive: {key}"
-        )
-
-    return (
-        float(spot),
-        float(volatility),
-        float(risk_free_rate),
-        float(dividend_yield),
-    )
+    return validate_market_data(data, key)
 
 
 def _contract_key(leg: OptionLeg) -> str:
@@ -276,6 +388,37 @@ def _contract_key(leg: OptionLeg) -> str:
 # Option valuation
 # ============================================================
 
+def _resolve_valuation_inputs(
+    valuation_date: date | None,
+    evaluated_at: datetime | None,
+) -> tuple[date | None, datetime | None]:
+    """Validate mutually exclusive valuation inputs."""
+
+    if evaluated_at is not None:
+        if valuation_date is not None:
+            raise ValueError(
+                "valuation_date and evaluated_at are mutually exclusive."
+            )
+
+        if (
+            not isinstance(evaluated_at, datetime)
+            or evaluated_at.utcoffset() is None
+        ):
+            raise ValueError(
+                "Evaluation timestamp must include a timezone."
+            )
+
+        return None, evaluated_at.astimezone(timezone.utc)
+
+    if valuation_date is None:
+        valuation_date = exchange_date()
+
+    if type(valuation_date) is not date:
+        raise ValueError("Valuation date must be a date.")
+
+    return valuation_date, None
+
+
 def _option_price(
     leg: OptionLeg,
     *,
@@ -283,19 +426,43 @@ def _option_price(
     volatility: float,
     risk_free_rate: float,
     dividend_yield: float,
-    valuation_date: date,
+    valuation_date: date | None,
+    evaluated_at: datetime | None = None,
+    allow_expiration_payoff: bool = False,
 ) -> float:
-    """Calculate theoretical option value at a valuation date."""
+    """Calculate theoretical option value at the selected instant."""
 
-    days_remaining = (leg.expiration - valuation_date).days
+    if evaluated_at is not None:
+        timing = leg.resolve_timing(
+            evaluated_at=evaluated_at,
+        )
 
-    if days_remaining <= 0:
-        if leg.option_type == "call":
-            return max(spot - leg.strike, 0.0)
+        if timing.expired:
+            if not allow_expiration_payoff:
+                raise FinancialExpirationError(
+                    "Option has reached its model expiration "
+                    "and requires reconciliation: "
+                    + _contract_key(leg)
+                )
 
-        return max(leg.strike - spot, 0.0)
+            if leg.option_type == "call":
+                return max(spot - leg.strike, 0.0)
 
-    time_to_expiry = days_remaining / 365.0
+            return max(leg.strike - spot, 0.0)
+
+        time_to_expiry = timing.time_to_expiry
+
+    else:
+        # Transitional compatibility path.
+        days_remaining = (leg.expiration - valuation_date).days
+
+        if days_remaining <= 0:
+            if leg.option_type == "call":
+                return max(spot - leg.strike, 0.0)
+
+            return max(leg.strike - spot, 0.0)
+
+        time_to_expiry = days_remaining / 365.0
 
     return black_scholes(
         option_type=leg.option_type,
@@ -317,6 +484,41 @@ def _stressed_date(
     )
 
 
+def _resolve_scenario_horizon(
+    scenario: StressScenario | MultiUnderlyingStressScenario,
+    *,
+    valuation_date: date | None,
+    evaluated_at: datetime | None,
+) -> tuple[date | None, datetime | None]:
+    """Resolve the scenario horizon without losing intraday precision."""
+
+    try:
+        if evaluated_at is not None:
+            return None, evaluated_at + scenario.horizon
+
+        if scenario.seconds_forward != 0:
+            raise ValueError(
+                "Intraday scenario horizons require evaluated_at."
+            )
+
+        return _stressed_date(
+            valuation_date,
+            scenario.days_forward,
+        ), None
+
+    except OverflowError as exc:
+        raise ValueError(
+            "Scenario horizon exceeds supported datetime range."
+        ) from exc
+
+    except ValueError as exc:
+        if evaluated_at is None and scenario.seconds_forward == 0:
+            raise ValueError(
+                "Scenario horizon exceeds supported date range."
+            ) from exc
+        raise
+
+
 # ============================================================
 # Single-underlying scenario valuation
 # ============================================================
@@ -325,14 +527,15 @@ def _stress_leg(
     leg: OptionLeg,
     scenario: StressScenario,
     market_data: dict,
-    valuation_date: date,
+    valuation_date: date | None,
+    evaluated_at: datetime | None = None,
 ) -> LegStressResult:
     """Reprice one option leg under a standard stress scenario."""
 
     key = _contract_key(leg)
 
     if key not in market_data:
-        raise ValueError(
+        raise FinancialMarketDataError(
             f"Missing market data for option leg: {key}"
         )
 
@@ -343,13 +546,15 @@ def _stress_leg(
         dividend_yield,
     ) = _validate_market_data(market_data[key], key)
 
-    stressed_spot = (
-        current_spot
-        * (1.0 + scenario.underlying_change_pct / 100.0)
+    stressed_spot = _checked_stress_value(
+        lambda: current_spot
+        * (1.0 + scenario.underlying_change_pct / 100.0),
+        "shocked spot",
     )
 
-    stressed_volatility = (
-        current_volatility + scenario.volatility_change
+    stressed_volatility = _checked_stress_value(
+        lambda: current_volatility + scenario.volatility_change,
+        "shocked volatility",
     )
 
     if stressed_volatility <= 0:
@@ -357,9 +562,10 @@ def _stress_leg(
             f"Scenario produces nonpositive volatility for {key}."
         )
 
-    stressed_date = _stressed_date(
-        valuation_date,
-        scenario.days_forward,
+    stressed_date, stressed_at = _resolve_scenario_horizon(
+        scenario,
+        valuation_date=valuation_date,
+        evaluated_at=evaluated_at,
     )
 
     return _build_leg_stress_result(
@@ -372,12 +578,93 @@ def _stress_leg(
         dividend_yield=dividend_yield,
         valuation_date=valuation_date,
         stressed_date=stressed_date,
+        evaluated_at=evaluated_at,
+        stressed_at=stressed_at,
     )
 
 
 # ============================================================
 # Shared leg valuation
 # ============================================================
+
+def _build_expiration_diagnostics(
+    leg: OptionLeg,
+    *,
+    evaluated_at: datetime | None,
+    stressed_at: datetime | None,
+) -> StressExpirationDiagnostics | None:
+    """Describe the exact model expiration boundary."""
+
+    if evaluated_at is None:
+        return None
+
+    if stressed_at is None:
+        raise ValueError(
+            "Fractional stress valuation requires stressed_at."
+        )
+
+    timing = leg.resolve_timing(
+        evaluated_at=evaluated_at,
+    )
+
+    if timing.expired:
+        raise FinancialExpirationError(
+            "Option has reached its model expiration "
+            "and requires reconciliation: "
+            + _contract_key(leg)
+        )
+
+    remaining = max(
+        0.0,
+        (
+            timing.valuation_expiry_at - stressed_at
+        ).total_seconds(),
+    )
+
+    crossed = remaining == 0.0
+
+    return StressExpirationDiagnostics(
+        evaluated_at=evaluated_at,
+        stressed_at=stressed_at,
+        valuation_expiry_at=timing.valuation_expiry_at,
+        current_remaining_seconds=timing.remaining_seconds,
+        stressed_remaining_seconds=remaining,
+        expiration_crossed=crossed,
+        stressed_valuation_method=(
+            "hypothetical_expiration_payoff"
+            if crossed
+            else "fractional_black_scholes"
+        ),
+    )
+
+
+def _checked_stress_value(operation, description: str):
+    """Reject arithmetic failures and nonfinite stress values."""
+
+    try:
+        value = operation()
+
+        if not isfinite(value):
+            raise FinancialNumericalError(
+                f"Nonfinite stress {description}."
+            )
+
+        return value
+
+    except (OverflowError, FloatingPointError, ZeroDivisionError) as exc:
+        raise FinancialNumericalError(
+            f"Numerical overflow in stress {description}."
+        ) from exc
+
+
+def _checked_stress_sum(values, description: str):
+    """Preserve native summation with finite-value validation."""
+
+    return checked_sum(
+        values,
+        f"stress {description}",
+    )
+
 
 def _build_leg_stress_result(
     *,
@@ -388,14 +675,16 @@ def _build_leg_stress_result(
     stressed_volatility: float,
     risk_free_rate: float,
     dividend_yield: float,
-    valuation_date: date,
-    stressed_date: date,
+    valuation_date: date | None,
+    stressed_date: date | None,
+    evaluated_at: datetime | None = None,
+    stressed_at: datetime | None = None,
 ) -> LegStressResult:
     """Build a stress result from current and stressed market inputs."""
 
     key = _contract_key(leg)
 
-    if stressed_spot <= 0:
+    if stressed_spot <= 0 or not isfinite(stressed_spot):
         raise ValueError(
             f"Stressed spot must be positive: {key}"
         )
@@ -412,6 +701,7 @@ def _build_leg_stress_result(
         risk_free_rate=risk_free_rate,
         dividend_yield=dividend_yield,
         valuation_date=valuation_date,
+        evaluated_at=evaluated_at,
     )
 
     stressed_price = _option_price(
@@ -421,18 +711,28 @@ def _build_leg_stress_result(
         risk_free_rate=risk_free_rate,
         dividend_yield=dividend_yield,
         valuation_date=stressed_date,
+        evaluated_at=stressed_at,
+        allow_expiration_payoff=True,
+    )
+
+    expiration_diagnostics = _build_expiration_diagnostics(
+        leg,
+        evaluated_at=evaluated_at,
+        stressed_at=stressed_at,
     )
 
     contract_scale = leg.quantity * leg.multiplier
 
     direction = 1 if leg.side == "long" else -1
 
-    current_value = (
-        current_price * contract_scale * direction
+    current_value = _checked_stress_value(
+        lambda: current_price * contract_scale * direction,
+        "current leg value",
     )
 
-    stressed_value = (
-        stressed_price * contract_scale * direction
+    stressed_value = _checked_stress_value(
+        lambda: stressed_price * contract_scale * direction,
+        "stressed leg value",
     )
 
     return LegStressResult(
@@ -447,7 +747,11 @@ def _build_leg_stress_result(
         stressed_option_price=stressed_price,
         current_position_value=current_value,
         stressed_position_value=stressed_value,
-        pnl_change=stressed_value - current_value,
+        pnl_change=_checked_stress_value(
+            lambda: stressed_value - current_value,
+            "profit and loss",
+        ),
+        expiration_diagnostics=expiration_diagnostics,
     )
 
 
@@ -460,14 +764,20 @@ def _build_position_result(
     leg_results: tuple[LegStressResult, ...],
 ) -> PositionStressResult:
 
-    current_value = sum(
-        result.current_position_value
-        for result in leg_results
+    current_value = _checked_stress_sum(
+        (
+            result.current_position_value
+            for result in leg_results
+        ),
+        "current position value",
     )
 
-    stressed_value = sum(
-        result.stressed_position_value
-        for result in leg_results
+    stressed_value = _checked_stress_sum(
+        (
+            result.stressed_position_value
+            for result in leg_results
+        ),
+        "stressed position value",
     )
 
     return PositionStressResult(
@@ -476,7 +786,10 @@ def _build_position_result(
         strategy=position.strategy,
         current_value=current_value,
         stressed_value=stressed_value,
-        pnl_change=stressed_value - current_value,
+        pnl_change=_checked_stress_value(
+            lambda: stressed_value - current_value,
+            "profit and loss",
+        ),
         leg_results=leg_results,
     )
 
@@ -491,6 +804,7 @@ def stress_test_portfolio(
     market_data: dict[str, dict],
     scenario: StressScenario,
     valuation_date: date | None = None,
+    evaluated_at: datetime | None = None,
 ) -> PortfolioStressResult:
     """
     Reprice every option leg under a hypothetical market scenario.
@@ -504,17 +818,22 @@ def stress_test_portfolio(
 
     Assumptions:
         - European Black-Scholes pricing before expiration.
-        - Intrinsic value at or after expiration.
+        - Hypothetical intrinsic payoff for scenarios reaching expiration.
+        - Fractional current valuation rejects expired contracts.
+        - Scenario payoff is not confirmed settlement or assignment.
+        - Whole-day horizons represent elapsed 24-hour periods.
+        - Intraday horizons require a timezone-aware evaluated_at.
+        - Days and seconds contribute to one elapsed duration.
+        - Legacy date valuation remains transitional.
         - Constant absolute volatility changes across all legs.
         - No interest-rate or dividend-yield changes.
         - No transaction costs, slippage, or early assignment.
     """
 
-    if valuation_date is None:
-        valuation_date = exchange_date()
-
-    if not isinstance(valuation_date, date):
-        raise ValueError("Valuation date must be a date.")
+    valuation_date, evaluated_at = _resolve_valuation_inputs(
+        valuation_date,
+        evaluated_at,
+    )
 
     if not isinstance(portfolio, Portfolio):
         raise ValueError("A valid Portfolio object is required.")
@@ -523,7 +842,13 @@ def stress_test_portfolio(
         raise ValueError("A valid StressScenario is required.")
 
     if not isinstance(market_data, dict):
-        raise ValueError("Market data must be a dictionary.")
+        raise FinancialMarketDataError("Market data must be a dictionary.")
+
+    _, scenario_stressed_at = _resolve_scenario_horizon(
+        scenario,
+        valuation_date=valuation_date,
+        evaluated_at=evaluated_at,
+    )
 
     position_results = []
 
@@ -534,6 +859,7 @@ def stress_test_portfolio(
                 scenario,
                 market_data,
                 valuation_date,
+                evaluated_at,
             )
             for leg in position.legs
         )
@@ -544,12 +870,14 @@ def stress_test_portfolio(
 
     results = tuple(position_results)
 
-    current_total = sum(
-        result.current_value for result in results
+    current_total = _checked_stress_sum(
+        (result.current_value for result in results),
+        "current portfolio value",
     )
 
-    stressed_total = sum(
-        result.stressed_value for result in results
+    stressed_total = _checked_stress_sum(
+        (result.stressed_value for result in results),
+        "stressed portfolio value",
     )
 
     return PortfolioStressResult(
@@ -557,8 +885,13 @@ def stress_test_portfolio(
         position_count=len(results),
         current_value=current_total,
         stressed_value=stressed_total,
-        pnl_change=stressed_total - current_total,
+        pnl_change=_checked_stress_value(
+            lambda: stressed_total - current_total,
+            "portfolio profit and loss",
+        ),
         position_results=results,
+        evaluated_at=evaluated_at,
+        stressed_at=scenario_stressed_at,
     )
 
 
@@ -571,14 +904,15 @@ def _stress_leg_multi(
     underlying_stress: UnderlyingStress,
     scenario: MultiUnderlyingStressScenario,
     market_data: dict,
-    valuation_date: date,
+    valuation_date: date | None,
+    evaluated_at: datetime | None = None,
 ) -> LegStressResult:
     """Reprice one option leg with its underlying-specific shock."""
 
     key = _contract_key(leg)
 
     if key not in market_data:
-        raise ValueError(
+        raise FinancialMarketDataError(
             f"Missing market data for option leg: {key}"
         )
 
@@ -589,18 +923,21 @@ def _stress_leg_multi(
         dividend_yield,
     ) = _validate_market_data(market_data[key], key)
 
-    stressed_spot = (
-        current_spot
-        * (1.0 + underlying_stress.underlying_change_pct / 100.0)
+    stressed_spot = _checked_stress_value(
+        lambda: current_spot
+        * (1.0 + underlying_stress.underlying_change_pct / 100.0),
+        "shocked spot",
     )
 
-    stressed_volatility = (
-        current_volatility + underlying_stress.volatility_change
+    stressed_volatility = _checked_stress_value(
+        lambda: current_volatility + underlying_stress.volatility_change,
+        "shocked volatility",
     )
 
-    stressed_date = _stressed_date(
-        valuation_date,
-        scenario.days_forward,
+    stressed_date, stressed_at = _resolve_scenario_horizon(
+        scenario,
+        valuation_date=valuation_date,
+        evaluated_at=evaluated_at,
     )
 
     return _build_leg_stress_result(
@@ -613,6 +950,8 @@ def _stress_leg_multi(
         dividend_yield=dividend_yield,
         valuation_date=valuation_date,
         stressed_date=stressed_date,
+        evaluated_at=evaluated_at,
+        stressed_at=stressed_at,
     )
 
 
@@ -622,6 +961,7 @@ def stress_test_portfolio_multi(
     market_data: dict[str, dict],
     scenario: MultiUnderlyingStressScenario,
     valuation_date: date | None = None,
+    evaluated_at: datetime | None = None,
 ) -> MultiUnderlyingStressResult:
     """
     Stress-test a portfolio using independent shocks per underlying.
@@ -637,13 +977,14 @@ def stress_test_portfolio_multi(
 
     The scenario does not model correlations or derive shocks from
     a statistical correlation matrix. Shocks are explicit inputs.
+
+    Intraday horizons require a timezone-aware evaluated_at.
     """
 
-    if valuation_date is None:
-        valuation_date = exchange_date()
-
-    if not isinstance(valuation_date, date):
-        raise ValueError("Valuation date must be a date.")
+    valuation_date, evaluated_at = _resolve_valuation_inputs(
+        valuation_date,
+        evaluated_at,
+    )
 
     if not isinstance(portfolio, Portfolio):
         raise ValueError("A valid Portfolio object is required.")
@@ -654,7 +995,13 @@ def stress_test_portfolio_multi(
         )
 
     if not isinstance(market_data, dict):
-        raise ValueError("Market data must be a dictionary.")
+        raise FinancialMarketDataError("Market data must be a dictionary.")
+
+    _, scenario_stressed_at = _resolve_scenario_horizon(
+        scenario,
+        valuation_date=valuation_date,
+        evaluated_at=evaluated_at,
+    )
 
     stress_by_symbol = {
         stress.underlying_symbol: stress
@@ -688,6 +1035,7 @@ def stress_test_portfolio_multi(
                 scenario,
                 market_data,
                 valuation_date,
+                evaluated_at,
             )
             for leg in position.legs
         )
@@ -707,14 +1055,20 @@ def stress_test_portfolio_multi(
             if result.underlying_symbol == symbol
         ]
 
-        current_value = sum(
-            result.current_value
-            for result in matching_positions
+        current_value = _checked_stress_sum(
+            (
+                result.current_value
+                for result in matching_positions
+            ),
+            "current underlying value",
         )
 
-        stressed_value = sum(
-            result.stressed_value
-            for result in matching_positions
+        stressed_value = _checked_stress_sum(
+            (
+                result.stressed_value
+                for result in matching_positions
+            ),
+            "stressed underlying value",
         )
 
         underlying_results.append(
@@ -723,16 +1077,21 @@ def stress_test_portfolio_multi(
                 position_count=len(matching_positions),
                 current_value=current_value,
                 stressed_value=stressed_value,
-                pnl_change=stressed_value - current_value,
+                pnl_change=_checked_stress_value(
+                lambda: stressed_value - current_value,
+                "underlying profit and loss",
+            ),
             )
         )
 
-    current_total = sum(
-        result.current_value for result in results
+    current_total = _checked_stress_sum(
+        (result.current_value for result in results),
+        "current portfolio value",
     )
 
-    stressed_total = sum(
-        result.stressed_value for result in results
+    stressed_total = _checked_stress_sum(
+        (result.stressed_value for result in results),
+        "stressed portfolio value",
     )
 
     return MultiUnderlyingStressResult(
@@ -740,9 +1099,14 @@ def stress_test_portfolio_multi(
         position_count=len(results),
         current_value=current_total,
         stressed_value=stressed_total,
-        pnl_change=stressed_total - current_total,
+        pnl_change=_checked_stress_value(
+            lambda: stressed_total - current_total,
+            "portfolio profit and loss",
+        ),
         underlying_results=tuple(underlying_results),
         position_results=results,
+        evaluated_at=evaluated_at,
+        stressed_at=scenario_stressed_at,
     )
 
 

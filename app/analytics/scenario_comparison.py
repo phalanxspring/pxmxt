@@ -1,8 +1,12 @@
 
 from dataclasses import dataclass
-from datetime import date
-from math import isclose
+from datetime import date, datetime
+from math import isclose, isfinite
 
+from app.analytics.exceptions import (
+    FinancialMarketDataError,
+    FinancialNumericalError,
+)
 from app.analytics.portfolio import Portfolio
 from app.analytics.stress import (
     StressScenario,
@@ -11,6 +15,7 @@ from app.analytics.stress import (
     MultiUnderlyingStressResult,
     stress_test_portfolio,
     stress_test_portfolio_multi,
+    _resolve_valuation_inputs,
 )
 
 
@@ -33,6 +38,21 @@ class ScenarioComparisonEntry:
         PortfolioStressResult | MultiUnderlyingStressResult
     )
 
+    @property
+    def evaluated_at(self) -> datetime | None:
+        """Evaluation timestamp inherited from the stress result."""
+        return self.stress_result.evaluated_at
+
+    @property
+    def stressed_at(self) -> datetime | None:
+        """Hypothetical scenario valuation timestamp."""
+        return self.stress_result.stressed_at
+
+    @property
+    def expiration_crossing_count(self) -> int | None:
+        """Number of option legs crossing model expiration."""
+        return self.stress_result.expiration_crossing_count
+
 
 @dataclass(frozen=True)
 class ScenarioComparisonResult:
@@ -44,6 +64,49 @@ class ScenarioComparisonResult:
     comparisons: tuple[ScenarioComparisonEntry, ...]
     worst_scenario: ScenarioComparisonEntry | None
     best_scenario: ScenarioComparisonEntry | None
+    evaluated_at: datetime | None = None
+    valuation_date: date | None = None
+
+    @property
+    def scenarios_with_expiration_crossings(self) -> int | None:
+        """Count scenarios containing at least one crossing leg."""
+
+        if self.evaluated_at is None:
+            return None
+
+        counts = tuple(
+            entry.expiration_crossing_count
+            for entry in self.comparisons
+        )
+
+        if any(count is None for count in counts):
+            return None
+
+        return sum(
+            count > 0
+            for count in counts
+            if count is not None
+        )
+
+    @property
+    def max_expiration_crossing_count(self) -> int | None:
+        """Largest crossing-leg count in any individual scenario."""
+
+        if self.evaluated_at is None:
+            return None
+
+        counts = tuple(
+            entry.expiration_crossing_count
+            for entry in self.comparisons
+        )
+
+        if any(count is None for count in counts):
+            return None
+
+        return max(
+            (count for count in counts if count is not None),
+            default=0,
+        )
 
 
 # ============================================================
@@ -58,6 +121,7 @@ def compare_stress_scenarios(
         StressScenario | MultiUnderlyingStressScenario, ...
     ],
     valuation_date: date | None = None,
+    evaluated_at: datetime | None = None,
 ) -> ScenarioComparisonResult:
     """
     Run and rank multiple stress scenarios against one portfolio.
@@ -87,7 +151,9 @@ def compare_stress_scenarios(
         raise ValueError("A valid Portfolio object is required.")
 
     if not isinstance(market_data, dict):
-        raise ValueError("Market data must be a dictionary.")
+        raise FinancialMarketDataError(
+            "Market data must be a dictionary."
+        )
 
     if (
         not isinstance(scenarios, tuple)
@@ -97,10 +163,10 @@ def compare_stress_scenarios(
             "Scenarios must be a nonempty tuple."
         )
 
-    if valuation_date is not None and not isinstance(
-        valuation_date, date
-    ):
-        raise ValueError("Valuation date must be a date.")
+    valuation_date, evaluated_at = _resolve_valuation_inputs(
+        valuation_date,
+        evaluated_at,
+    )
 
     if not all(
         isinstance(
@@ -137,6 +203,7 @@ def compare_stress_scenarios(
                 market_data=market_data,
                 scenario=scenario,
                 valuation_date=valuation_date,
+                evaluated_at=evaluated_at,
             )
 
         else:
@@ -145,6 +212,37 @@ def compare_stress_scenarios(
                 market_data=market_data,
                 scenario=scenario,
                 valuation_date=valuation_date,
+                evaluated_at=evaluated_at,
+            )
+
+        if result.evaluated_at != evaluated_at:
+            raise ValueError(
+                "Stress scenario produced an inconsistent "
+                "evaluation timestamp."
+            )
+
+        if evaluated_at is not None:
+            if result.stressed_at is None:
+                raise ValueError(
+                    "Stress scenario omitted its stressed timestamp."
+                )
+
+            if result.stressed_at < evaluated_at:
+                raise ValueError(
+                    "Stress scenario produced a stressed timestamp "
+                    "before its evaluation timestamp."
+                )
+
+        if not all(
+            isfinite(value)
+            for value in (
+                result.current_value,
+                result.stressed_value,
+                result.pnl_change,
+            )
+        ):
+            raise FinancialNumericalError(
+                "Nonfinite stress scenario comparison values."
             )
 
         raw_results.append(result)
@@ -178,9 +276,24 @@ def compare_stress_scenarios(
     for result in raw_results:
 
         if denominator > 1e-8:
-            pnl_percentage = (
-                result.pnl_change / denominator
-            ) * 100.0
+            try:
+                pnl_percentage = (
+                    result.pnl_change / denominator
+                ) * 100.0
+
+                if not isfinite(pnl_percentage):
+                    raise FinancialNumericalError(
+                        "Nonfinite scenario comparison percentage."
+                    )
+
+            except (
+                OverflowError,
+                FloatingPointError,
+                ZeroDivisionError,
+            ) as exc:
+                raise FinancialNumericalError(
+                    "Scenario comparison percentage overflow."
+                ) from exc
         else:
             pnl_percentage = None
 
@@ -251,4 +364,6 @@ def compare_stress_scenarios(
         comparisons=ranked_entries,
         worst_scenario=worst_scenario,
         best_scenario=best_scenario,
+        evaluated_at=evaluated_at,
+        valuation_date=valuation_date,
     )

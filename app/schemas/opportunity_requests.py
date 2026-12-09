@@ -5,6 +5,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
     model_validator,
 )
 
@@ -57,6 +58,13 @@ class OpportunityDiscoveryRequest(BaseModel):
         default=60,
         ge=1,
         le=365,
+    )
+
+    minimum_remaining_seconds: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=31536000.0,
+        description="Minimum remaining model valuation time in seconds.",
     )
 
     minimum_probability_of_profit: float = Field(
@@ -140,6 +148,13 @@ class OpportunityDiscoveryRequest(BaseModel):
         le=100,
     )
 
+    @field_validator("minimum_remaining_seconds", mode="before")
+    @classmethod
+    def reject_boolean_remaining_time(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("Minimum remaining seconds must be numeric.")
+        return value
+
     @model_validator(mode="after")
     def validate_request(self):
         """Validate relationships between request fields."""
@@ -189,6 +204,7 @@ class OpportunityDiscoveryRequest(BaseModel):
             ),
             min_dte=self.min_dte,
             max_dte=self.max_dte,
+            minimum_remaining_seconds=self.minimum_remaining_seconds,
             max_quote_age_seconds=(
                 self.max_quote_age_seconds
             ),

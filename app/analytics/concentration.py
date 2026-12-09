@@ -4,6 +4,8 @@ from math import isfinite
 
 from app.analytics.portfolio import Portfolio
 from app.analytics.risk import assess_portfolio_risk
+from app.analytics.exceptions import FinancialNumericalError
+from app.analytics.numerical import checked_value
 
 
 @dataclass(frozen=True)
@@ -131,21 +133,33 @@ def analyze_portfolio_concentration(
         if (
             isinstance(risk.max_loss, bool)
             or not isinstance(risk.max_loss, (int, float))
-            or not isfinite(risk.max_loss)
-            or risk.max_loss < 0.0
         ):
             raise ValueError(
-                f"Invalid maximum loss for position "
+                f"Invalid maximum loss type for position "
                 f"{risk.position_id}."
             )
 
-        max_loss = float(risk.max_loss)
+        max_loss = checked_value(
+            lambda: float(risk.max_loss),
+            "position maximum loss",
+        )
 
-        defined_risk_total += max_loss
+        if max_loss < 0.0:
+            raise FinancialNumericalError(
+                "Negative position maximum loss."
+            )
+
+        defined_risk_total = checked_value(
+            lambda: defined_risk_total + max_loss,
+            "defined portfolio risk total",
+        )
         defined_risk_position_count += 1
 
         underlying["defined_risk_position_count"] += 1
-        underlying["defined_max_loss"] += max_loss
+        underlying["defined_max_loss"] = checked_value(
+            lambda: underlying["defined_max_loss"] + max_loss,
+            "defined underlying risk total",
+        )
 
         position_entries.append(
             PositionConcentration(
@@ -161,10 +175,13 @@ def analyze_portfolio_concentration(
 
     for symbol, values in risk_by_underlying.items():
         if defined_risk_total > 0.0:
-            share = (
-                values["defined_max_loss"]
-                / defined_risk_total
-            ) * 100.0
+            share = checked_value(
+                lambda: (
+                    values["defined_max_loss"]
+                    / defined_risk_total
+                ) * 100.0,
+                "underlying concentration percentage",
+            )
         else:
             share = None
 
@@ -201,7 +218,14 @@ def analyze_portfolio_concentration(
                 strategy=entry.strategy,
                 max_loss=entry.max_loss,
                 share_of_defined_risk_pct=(
-                    entry.max_loss / defined_risk_total * 100.0
+                    checked_value(
+                        lambda: (
+                            entry.max_loss
+                            / defined_risk_total
+                            * 100.0
+                        ),
+                        "position concentration percentage",
+                    )
                     if entry.max_loss is not None
                     else None
                 ),

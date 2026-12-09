@@ -1,4 +1,3 @@
-
 from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
@@ -6,13 +5,13 @@ from functools import lru_cache
 from datetime import datetime, timezone
 from math import isfinite
 
-from app.market_time import exchange_date
 from app.analytics.pricing import black_scholes, combine_greeks
 from app.analytics.spreads import Strategy, SpreadAnalysis, analyze_spread
 from app.analytics.expected_value import calculate_expected_value
 from app.analytics.economics import SpreadEconomics, calculate_spread_economics
-from app.data.filters import filter_chain
+from app.data.filters import filter_chain_by_expiration
 from app.data.options import OptionChain, OptionQuote
+from app.expiration_time import ExpirationTiming
 from app.services.opportunity_limits import (
     OpportunityResourceLimitError,
 )
@@ -43,6 +42,7 @@ class SpreadOpportunity:
     expected_return_on_risk: float
     greeks_per_share: dict[str, float]
     greeks_total: dict[str, float]
+    expiration_timing: ExpirationTiming
     economics: SpreadEconomics | None = None
     net_probability_of_profit: float | None = None
 
@@ -56,6 +56,14 @@ class SpreadOpportunity:
 
 
 @dataclass(frozen=True)
+class ExpirationRejectionCounts:
+    invalid_expiration_count: int
+    unsupported_contract_count: int
+    expired_count: int
+    insufficient_remaining_time_count: int
+
+
+@dataclass(frozen=True)
 class ScanDiagnostics:
     filtered_contract_count: int
     potential_pair_count: int
@@ -64,6 +72,7 @@ class ScanDiagnostics:
     invalid_expiration_count: int
     calculation_rejection_count: int
     successful_opportunity_count: int
+    expiration_rejection_counts: ExpirationRejectionCounts
 
     @property
     def rejected_pair_count(self) -> int:
@@ -97,6 +106,7 @@ def scan_opportunities(
     now: datetime | None = None,
     max_pair_evaluations: int | None = None,
     return_diagnostics: bool = False,
+    minimum_remaining_seconds: float = 0.0,
 ) -> list[SpreadOpportunity] | ScanResult:
     """
     Find and rank vertical spread opportunities.
@@ -170,9 +180,7 @@ def scan_opportunities(
     if not isinstance(return_diagnostics, bool):
         raise ValueError("return_diagnostics must be a boolean.")
 
-    filtered_quotes = filter_chain(
-        chain,
-        reference_date=exchange_date(now),
+    filter_options = dict(
         min_dte=min_dte,
         max_dte=max_dte,
         min_volume=min_volume,
@@ -181,6 +189,16 @@ def scan_opportunities(
         max_quote_age_seconds=max_quote_age_seconds,
         now=now,
     )
+
+    expiration_filter = filter_chain_by_expiration(
+        chain, minimum_remaining_seconds=minimum_remaining_seconds,
+        **filter_options,
+    )
+    filtered_quotes = [item.quote for item in expiration_filter.eligible]
+    timing_by_symbol = {
+        item.quote.contract.contract_symbol: item.timing
+        for item in expiration_filter.eligible
+    }
 
     groups = defaultdict(list)
 
@@ -265,15 +283,12 @@ def scan_opportunities(
                     missing_iv += 1
                     continue
 
-                dte = (
-                    long_contract.expiration - exchange_date(now)
-                ).days
-
-                if dte <= 0:
+                timing = timing_by_symbol[long_contract.contract_symbol]
+                short_timing = timing_by_symbol[short_contract.contract_symbol]
+                if timing != short_timing:
                     invalid_expiration += 1
                     continue
-
-                time_to_expiry = dte / 365.0
+                time_to_expiry = timing.time_to_expiry
 
                 try:
                     long_premium = long_quote.ask
@@ -406,6 +421,7 @@ def scan_opportunities(
                         ),
                         greeks_per_share=combined,
                         greeks_total=total_greeks,
+                        expiration_timing=timing,
                         economics=economics,
                         net_probability_of_profit=net_pop,
                     )
@@ -431,6 +447,12 @@ def scan_opportunities(
                 invalid_expiration_count=invalid_expiration,
                 calculation_rejection_count=calculation_rejections,
                 successful_opportunity_count=len(opportunities),
+                expiration_rejection_counts=ExpirationRejectionCounts(
+                    expiration_filter.invalid_expiration_count,
+                    expiration_filter.unsupported_contract_count,
+                    expiration_filter.expired_count,
+                    expiration_filter.insufficient_remaining_time_count,
+                ),
             ),
         )
     return opportunities

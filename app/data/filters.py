@@ -3,6 +3,10 @@ from datetime import date, datetime, timezone
 
 from app.market_time import exchange_date
 from app.data.options import OptionChain, OptionQuote
+from dataclasses import dataclass
+from math import isfinite
+from app.expiration_time import ExpirationTiming, ExpirationTimeError, resolve_expiration_timing
+from app.data.product_policy import ProductPolicyError
 
 
 def days_to_expiration(
@@ -95,3 +99,58 @@ def filter_chain(
         filtered.append(quote)
 
     return filtered
+
+
+@dataclass(frozen=True)
+class TimedOptionQuote:
+    quote: OptionQuote
+    timing: ExpirationTiming
+
+
+@dataclass(frozen=True)
+class ExpirationFilterResult:
+    eligible: tuple[TimedOptionQuote, ...]
+    invalid_expiration_count: int
+    unsupported_contract_count: int
+    expired_count: int
+    insufficient_remaining_time_count: int
+
+
+def filter_chain_by_expiration(
+    chain: OptionChain, *, now: datetime,
+    minimum_remaining_seconds: float = 0.0,
+    **filter_options,
+) -> ExpirationFilterResult:
+    """Apply strict model timing after ordinary quote filters.
+
+    Calendar infrastructure failures propagate rather than masquerading as
+    contract rejections. Counts describe contracts, not strategy pairs.
+    """
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("Current time must include a timezone.")
+    if (isinstance(minimum_remaining_seconds, bool)
+            or not isinstance(minimum_remaining_seconds, (int, float))
+            or not isfinite(minimum_remaining_seconds)
+            or minimum_remaining_seconds < 0):
+        raise ValueError("Invalid minimum remaining seconds.")
+    if "reference_date" in filter_options:
+        raise ValueError("Expiration filtering derives the exchange date from now.")
+    quotes = filter_chain(chain, now=now, **filter_options)
+    eligible = []
+    invalid = unsupported = expired = insufficient = 0
+    for quote in quotes:
+        try:
+            timing = resolve_expiration_timing(quote.contract, evaluated_at=now)
+        except ProductPolicyError:
+            unsupported += 1
+            continue
+        except ExpirationTimeError:
+            invalid += 1
+            continue
+        if timing.expired:
+            expired += 1
+        elif timing.remaining_seconds < minimum_remaining_seconds:
+            insufficient += 1
+        else:
+            eligible.append(TimedOptionQuote(quote, timing))
+    return ExpirationFilterResult(tuple(eligible), invalid, unsupported, expired, insufficient)

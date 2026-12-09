@@ -33,7 +33,7 @@ from app.services.opportunity_discovery import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -55,13 +55,13 @@ def option_chain():
 
     for symbol, option_type, strike, bid, ask in contracts:
         contract = OptionContract(
-            underlying_symbol="TEST",
+            underlying_symbol="SPY",
             contract_symbol=symbol,
             option_type=option_type,
             strike=strike,
             expiration=EXPIRATION,
             multiplier=100,
-            metadata=standard_contract_metadata("TEST"),
+            metadata=standard_contract_metadata("SPY"),
         )
 
         quotes.append(
@@ -81,14 +81,14 @@ def option_chain():
         )
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=quotes,
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 100.0,
                 NOW,
             )
@@ -139,11 +139,11 @@ def test_default_discovery_returns_credit_spreads(
     })
 
     result = service.discover(
-        " test ",
+        " spy ",
         now=NOW,
     )
 
-    assert result.symbol == "TEST"
+    assert result.symbol == "SPY"
     assert result.underlying_price == 100.0
     assert result.chain_as_of == NOW
     assert result.evaluated_at == NOW
@@ -174,7 +174,7 @@ def test_default_discovery_returns_credit_spreads(
     )
 
     provider.get_option_chain.assert_called_once_with(
-        "TEST",
+        "SPY",
         from_date=NOW.date() + timedelta(days=7),
         to_date=NOW.date() + timedelta(days=60),
         option_type=None,
@@ -199,7 +199,7 @@ def test_discovery_supports_all_four_strategies(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         config=config,
         now=NOW,
     )
@@ -246,13 +246,13 @@ def test_discovery_requests_correct_option_type(
     )
 
     service.discover(
-        "TEST",
+        "SPY",
         config=config,
         now=NOW,
     )
 
     provider.get_option_chain.assert_called_once_with(
-        "TEST",
+        "SPY",
         from_date=NOW.date() + timedelta(days=10),
         to_date=NOW.date() + timedelta(days=45),
         option_type=option_type,
@@ -267,7 +267,7 @@ def test_discovery_returns_ranked_results(
     service, _ = discovery
 
     result = service.discover(
-        "TEST",
+        "SPY",
         config=permissive_config,
         now=NOW,
     )
@@ -303,13 +303,13 @@ def test_discovery_limit_preserves_total_counts(
     service, _ = discovery
 
     complete = service.discover(
-        "TEST",
+        "SPY",
         config=permissive_config,
         now=NOW,
     )
 
     limited = service.discover(
-        "TEST",
+        "SPY",
         config=replace(
             permissive_config,
             limit=1,
@@ -346,7 +346,7 @@ def test_discovery_supports_ranking_profiles(
     service, _ = discovery
 
     result = service.discover(
-        "TEST",
+        "SPY",
         config=replace(
             permissive_config,
             profile=profile,
@@ -376,7 +376,7 @@ def test_discovery_handles_empty_chain(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         now=NOW,
     )
 
@@ -411,7 +411,7 @@ def test_discovery_rejects_stale_quotes(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         now=NOW,
     )
 
@@ -444,7 +444,7 @@ def test_discovery_rejects_future_quotes(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         now=NOW,
     )
 
@@ -477,7 +477,7 @@ def test_discovery_rejects_unknown_liquidity(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         now=NOW,
     )
 
@@ -500,7 +500,7 @@ def test_discovery_enforces_maximum_loss(
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         config=config,
         now=NOW,
     )
@@ -521,7 +521,7 @@ def test_discovery_propagates_provider_failure(
 
     with pytest.raises(MarketDataServiceError):
         service.discover(
-            "TEST",
+            "SPY",
             now=NOW,
         )
 
@@ -584,7 +584,7 @@ def test_invalid_configuration_rejected_before_fetch(
 
     with pytest.raises(ValueError):
         service.discover(
-            "TEST",
+            "SPY",
             config=config,
             now=NOW,
         )
@@ -599,7 +599,7 @@ def test_naive_time_rejected_before_fetch(
 
     with pytest.raises(ValueError):
         service.discover(
-            "TEST",
+            "SPY",
             now=NOW.replace(tzinfo=None),
         )
 
@@ -622,12 +622,12 @@ def test_discovery_exchange_date_range(discovery, option_chain, permissive_confi
     }) for q in option_chain.contracts]
     provider.get_option_chain.return_value = option_chain.model_copy(update={
         "as_of": now, "contracts": quotes,
-        "underlying_observations": valid_underlying_observations("TEST", 100.0, now),
+        "underlying_observations": valid_underlying_observations("SPY", 100.0, now),
     })
     config = replace(permissive_config, min_dte=days, max_dte=days)
-    result = service.discover("TEST", config=config, now=now)
+    result = service.discover("SPY", config=config, now=now)
     provider.get_option_chain.assert_called_once_with(
-        "TEST", from_date=expiration, to_date=expiration,
+        "SPY", from_date=expiration, to_date=expiration,
         option_type=None, strike_count=None,
     )
     assert result.candidate_count > 0
@@ -646,5 +646,51 @@ def test_discovery_rejects_exchange_midnight_crossing(discovery, permissive_conf
     instants = iter((before, after))
     monkeypatch.setattr(module, "datetime", Clock)
     with pytest.raises(MarketDataServiceError, match="Exchange date changed"):
-        service.discover("TEST", config=permissive_config)
+        service.discover("SPY", config=permissive_config)
     assert provider.get_option_chain.call_count == 1
+
+
+@pytest.mark.parametrize("value", [-1, float("inf"), float("nan"), True, False, "1", None])
+def test_invalid_minimum_remaining_time_before_fetch(discovery, value):
+    service, provider = discovery
+    with pytest.raises(ValueError, match="minimum remaining seconds"):
+        service.discover("SPY", config=replace(OpportunityDiscoveryConfig(),
+                         minimum_remaining_seconds=value), now=NOW)
+    provider.get_option_chain.assert_not_called()
+
+
+def test_discovery_expiration_threshold(discovery, permissive_config):
+    from app.expiration_time import resolve_expiration_timing
+
+    service, provider = discovery
+    chain = provider.get_option_chain.return_value
+    remaining = resolve_expiration_timing(chain.contracts[0].contract,
+                                         evaluated_at=NOW).remaining_seconds
+    baseline = service.discover("SPY", config=permissive_config, now=NOW)
+    boundary = service.discover("SPY", config=replace(permissive_config,
+                                minimum_remaining_seconds=remaining), now=NOW)
+    rejected = service.discover("SPY", config=replace(permissive_config,
+                                minimum_remaining_seconds=remaining + 1), now=NOW)
+    assert baseline == boundary
+    assert baseline.candidate_count == 6
+    assert rejected.candidate_count == rejected.eligible_count == rejected.returned_count == 0
+    assert rejected.quality == baseline.quality
+    diagnostics = rejected.scan_diagnostics
+    assert diagnostics.filtered_contract_count == diagnostics.potential_pair_count == 0
+    assert diagnostics.rejected_pair_count == 0
+    counts = diagnostics.expiration_rejection_counts
+    assert counts.insufficient_remaining_time_count == 6
+    assert counts.invalid_expiration_count == counts.unsupported_contract_count == counts.expired_count == 0
+
+
+def test_discovery_calendar_failure_propagates(discovery, permissive_config, monkeypatch):
+    from app import expiration_time
+    from app.market_calendar import MarketCalendarError
+
+    def fail(*args, **kwargs):
+        raise MarketCalendarError("calendar unavailable")
+
+    monkeypatch.setattr(expiration_time, "get_market_session", fail)
+    service, _ = discovery
+    with pytest.raises(MarketCalendarError, match="calendar unavailable"):
+        service.discover("SPY", config=permissive_config, now=NOW)

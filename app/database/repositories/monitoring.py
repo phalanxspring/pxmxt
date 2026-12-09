@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database.models import (
+    MonitoringEvaluationEvidenceRecord,
     MonitoringSnapshotRecord,
     PortfolioAlertRecord,
+)
+from app.monitoring.completeness import (
+    AlertEvaluationEvidence,
+    EvaluationState,
+    MonitoringCompleteness,
 )
 from app.monitoring.models import (
     AlertCategory,
@@ -36,6 +42,7 @@ def save_monitoring_snapshot(
         critical_count=result.critical_count,
         warning_count=result.warning_count,
         info_count=result.info_count,
+        has_completeness=result.completeness is not None,
     )
 
     for alert in result.alerts:
@@ -54,10 +61,62 @@ def save_monitoring_snapshot(
             )
         )
 
+    if result.completeness is not None:
+        for evidence in result.completeness.evidence:
+            category, metric, symbol, position_id = (
+                evidence.alert_key
+            )
+
+            snapshot.evaluation_evidence.append(
+                MonitoringEvaluationEvidenceRecord(
+                    category=category,
+                    metric=metric,
+                    underlying_symbol=symbol,
+                    position_id=position_id,
+                    state=evidence.state.value,
+                    diagnostic=evidence.diagnostic,
+                    condition_cleared=evidence.condition_cleared,
+                )
+            )
+
     session.add(snapshot)
     session.flush()
 
     return snapshot.id
+
+
+def _to_monitoring_completeness(
+    snapshot: MonitoringSnapshotRecord,
+) -> MonitoringCompleteness | None:
+    """Reconstruct persisted identity-specific evaluation evidence."""
+
+    records = snapshot.evaluation_evidence
+
+    if not snapshot.has_completeness:
+        if records:
+            raise ValueError(
+                "Legacy snapshot contains completeness evidence."
+            )
+
+        return None
+
+    return MonitoringCompleteness(
+        evaluated_at=snapshot.evaluated_at,
+        evidence=tuple(
+            AlertEvaluationEvidence(
+                alert_key=(
+                    record.category,
+                    record.metric,
+                    record.underlying_symbol,
+                    record.position_id,
+                ),
+                state=EvaluationState(record.state),
+                diagnostic=record.diagnostic,
+                condition_cleared=record.condition_cleared,
+            )
+            for record in records
+        ),
+    )
 
 
 def _to_monitoring_result(
@@ -87,6 +146,7 @@ def _to_monitoring_result(
         warning_count=snapshot.warning_count,
         info_count=snapshot.info_count,
         alerts=alerts,
+        completeness=_to_monitoring_completeness(snapshot),
     )
 
 
@@ -97,7 +157,12 @@ def get_monitoring_snapshot(
     """Retrieve one monitoring snapshot by its database ID."""
     statement = (
         select(MonitoringSnapshotRecord)
-        .options(joinedload(MonitoringSnapshotRecord.alerts))
+        .options(
+            joinedload(MonitoringSnapshotRecord.alerts),
+            selectinload(
+                MonitoringSnapshotRecord.evaluation_evidence
+            ),
+        )
         .where(MonitoringSnapshotRecord.id == snapshot_id)
     )
 
@@ -123,7 +188,12 @@ def get_latest_monitoring_snapshot(
     """
     statement = (
         select(MonitoringSnapshotRecord)
-        .options(joinedload(MonitoringSnapshotRecord.alerts))
+        .options(
+            joinedload(MonitoringSnapshotRecord.alerts),
+            selectinload(
+                MonitoringSnapshotRecord.evaluation_evidence
+            ),
+        )
         .order_by(
             MonitoringSnapshotRecord.evaluated_at.desc(),
             MonitoringSnapshotRecord.id.desc(),
@@ -157,7 +227,12 @@ def get_latest_monitoring_snapshots(
 
     statement = (
         select(MonitoringSnapshotRecord)
-        .options(joinedload(MonitoringSnapshotRecord.alerts))
+        .options(
+            joinedload(MonitoringSnapshotRecord.alerts),
+            selectinload(
+                MonitoringSnapshotRecord.evaluation_evidence
+            ),
+        )
         .order_by(
             MonitoringSnapshotRecord.evaluated_at.desc(),
             MonitoringSnapshotRecord.id.desc(),

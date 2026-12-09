@@ -41,7 +41,7 @@ from app.services.opportunity_discovery import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -67,13 +67,13 @@ def discovery_result():
         quotes.append(
             OptionQuote(
                 contract=OptionContract(
-                    underlying_symbol="TEST",
+                    underlying_symbol="SPY",
                     contract_symbol=symbol,
                     option_type=option_type,
                     strike=strike,
                     expiration=EXPIRATION,
                     multiplier=100,
-                    metadata=standard_contract_metadata("TEST"),
+                    metadata=standard_contract_metadata("SPY"),
                 ),
                 bid=bid,
                 ask=ask,
@@ -89,14 +89,14 @@ def discovery_result():
         )
 
     chain = OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=quotes,
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 100.0,
                 NOW,
             )
@@ -126,7 +126,7 @@ def discovery_result():
     )
 
     result = service.discover(
-        "TEST",
+        "SPY",
         config=config,
         now=NOW,
     )
@@ -308,14 +308,14 @@ def test_discovery_response_serializes_json(
 
     data = json.loads(response.model_dump_json())
 
-    assert data["symbol"] == "TEST"
+    assert data["symbol"] == "SPY"
 
     assert data["chain_as_of"] == (
-        "2026-12-06T20:00:00Z"
+        "2026-12-07T20:00:00Z"
     )
 
     assert data["evaluated_at"] == (
-        "2026-12-06T20:00:00Z"
+        "2026-12-07T20:00:00Z"
     )
 
     assert data["profile"] == (
@@ -885,4 +885,30 @@ def test_response_rejects_trade_profitability_violation(discovery_result):
     data["applied_policy"]["research_mode"] = False
     data["applied_policy"]["minimum_expected_net_pnl"] = 1000000.0
     with pytest.raises(ValidationError, match="violates applied policy"):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+@pytest.mark.parametrize("field", [
+    "invalid_expiration_count", "unsupported_contract_count",
+    "expired_count", "insufficient_remaining_time_count",
+])
+@pytest.mark.parametrize("value", [-1, True, 1.5, "1"])
+def test_expiration_diagnostics_strict_counts(discovery_result, field, value):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump()
+    data["scan_diagnostics"]["expiration_rejection_counts"][field] = value
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_expiration_diagnostics_contract_bound(discovery_result):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump()
+    data["scan_diagnostics"]["expiration_rejection_counts"]["expired_count"] = 1
+    with pytest.raises(ValidationError, match="Expiration and filtered counts"):
+        OpportunityDiscoveryResponse.model_validate(data)
+
+
+def test_expiration_diagnostics_required_when_scan_present(discovery_result):
+    data = OpportunityDiscoveryResponse.model_validate(discovery_result).model_dump()
+    del data["scan_diagnostics"]["expiration_rejection_counts"]
+    with pytest.raises(ValidationError):
         OpportunityDiscoveryResponse.model_validate(data)

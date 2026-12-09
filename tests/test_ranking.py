@@ -1,7 +1,7 @@
-
 from dataclasses import replace
 
 import pytest
+from tests.support.market_quality import standard_contract_metadata
 
 from app.analytics.ranking import (
     RankingConfig,
@@ -19,7 +19,7 @@ def opportunities():
     from app.data.options import OptionChain, OptionContract, OptionQuote
 
     now = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
-    expiration = date(2027, 1, 2)
+    expiration = date(2027, 1, 4)
 
     contracts = [
         ("P90", "put", 90, 1.00, 1.10),
@@ -34,11 +34,12 @@ def opportunities():
 
     for symbol, option_type, strike, bid, ask in contracts:
         contract = OptionContract(
-            underlying_symbol="TEST",
+            underlying_symbol="SPY",
             contract_symbol=symbol,
             option_type=option_type,
             strike=strike,
             expiration=expiration,
+            metadata=standard_contract_metadata("SPY"),
         )
 
         quotes.append(
@@ -58,7 +59,7 @@ def opportunities():
         )
 
     chain = OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100,
         as_of=now,
         contracts=quotes,

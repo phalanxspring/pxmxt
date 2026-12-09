@@ -45,7 +45,7 @@ from app.services.opportunity_limits import (
 )
 
 
-ENDPOINT = "/api/v1/opportunities/TEST"
+ENDPOINT = "/api/v1/opportunities/SPY"
 
 
 def make_result():
@@ -54,14 +54,14 @@ def make_result():
     now = datetime.now(timezone.utc)
 
     chain = OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=now,
         contracts=[],
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 100.0,
                 now,
             )
@@ -74,7 +74,7 @@ def make_result():
     )
 
     return OpportunityDiscoveryResult(
-        symbol="TEST",
+        symbol="SPY",
         underlying_price=100.0,
         chain_as_of=now,
         evaluated_at=now,
@@ -534,7 +534,7 @@ def test_real_discovery_resource_limits_over_http(
     max_contracts,
     max_pairs,
 ):
-    from datetime import timedelta
+    from tests.support.expiration_fixtures import fixture_expiration
 
     from app.data.options import (
         OptionChain,
@@ -558,15 +558,15 @@ def test_real_discovery_resource_limits_over_http(
     contracts = [
         OptionQuote(
             contract=OptionContract(
-                underlying_symbol="TEST",
+                underlying_symbol="SPY",
                 contract_symbol=f"P{index}",
                 option_type="put",
                 strike=80.0 + index,
                 expiration=(
-                    now.date() + timedelta(days=30)
+                    fixture_expiration(now)
                 ),
                 multiplier=100,
-                metadata=standard_contract_metadata("TEST"),
+                metadata=standard_contract_metadata("SPY"),
             ),
             bid=1.0 + index * 0.25,
             ask=1.1 + index * 0.25,
@@ -583,14 +583,14 @@ def test_real_discovery_resource_limits_over_http(
     ]
 
     chain = OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=now,
         contracts=contracts,
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 100.0,
                 now,
             )

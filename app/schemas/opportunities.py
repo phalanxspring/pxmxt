@@ -310,6 +310,17 @@ class OpportunityQualitySummaryResponse(BaseModel):
         return self
 
 
+class ExpirationRejectionCountsResponse(BaseModel):
+    """Exclusive contract rejections after ordinary scanner filters."""
+
+    model_config = ConfigDict(frozen=True, from_attributes=True, extra="forbid")
+
+    invalid_expiration_count: int = Field(ge=0, strict=True)
+    unsupported_contract_count: int = Field(ge=0, strict=True)
+    expired_count: int = Field(ge=0, strict=True)
+    insufficient_remaining_time_count: int = Field(ge=0, strict=True)
+
+
 class ScanDiagnosticsResponse(BaseModel):
     """Accounting for a completed strategy-specific pair scan."""
 
@@ -323,6 +334,7 @@ class ScanDiagnosticsResponse(BaseModel):
     calculation_rejection_count: int = Field(ge=0, strict=True)
     successful_opportunity_count: int = Field(ge=0, strict=True)
     rejected_pair_count: int = Field(ge=0, strict=True)
+    expiration_rejection_counts: ExpirationRejectionCountsResponse
 
     @model_validator(mode="after")
     def validate_pair_counts(self):
@@ -417,6 +429,10 @@ class OpportunityDiscoveryResponse(BaseModel):
             counts = self.scan_diagnostics
             if counts.filtered_contract_count > self.quality.eligible_contract_count:
                 raise ValueError("Scanner filtered count exceeds quality-approved contracts.")
+            if (counts.filtered_contract_count
+                    + sum(counts.expiration_rejection_counts.model_dump().values())
+                    > self.quality.eligible_contract_count):
+                raise ValueError("Expiration and filtered counts exceed quality-approved contracts.")
             if counts.successful_opportunity_count != self.candidate_count:
                 raise ValueError("Scanner and discovery candidate counts differ.")
 

@@ -6,6 +6,10 @@ from app.analytics.portfolio import (
     Portfolio,
 )
 from app.analytics.spreads import analyze_spread
+from app.analytics.numerical import (
+    checked_value,
+    checked_sum,
+)
 
 
 VERTICAL_STRATEGIES = {
@@ -185,10 +189,13 @@ def assess_position_risk(
                 f"Invalid option type for {strategy}."
             )
 
-        maximum_loss = (
-            leg.entry_price
-            * leg.quantity
-            * leg.multiplier
+        maximum_loss = checked_value(
+            lambda: (
+                leg.entry_price
+                * leg.quantity
+                * leg.multiplier
+            ),
+            "long option maximum loss",
         )
 
         notes.append(
@@ -227,10 +234,18 @@ def assess_position_risk(
 
         maximum_loss = max(
             0.0,
-            (leg.strike - leg.entry_price) * contracts,
+            checked_value(
+                lambda: (
+                    leg.strike - leg.entry_price
+                ) * contracts,
+                "short put maximum loss",
+            ),
         )
 
-        buying_power = leg.strike * contracts
+        buying_power = checked_value(
+            lambda: leg.strike * contracts,
+            "short put buying power",
+        )
 
         notes.append(
             "Maximum theoretical loss assumes the underlying "
@@ -384,7 +399,10 @@ def assess_portfolio_risk(
         if any(value is None for value in values):
             return None
 
-        return sum(values)
+        return checked_sum(
+            values,
+            f"portfolio {attribute}",
+        )
 
     return PortfolioRisk(
         position_count=len(position_risks),

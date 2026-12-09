@@ -6,6 +6,8 @@ from scipy.optimize import brentq
 from scipy.special import ndtr
 from scipy.stats import norm
 
+from app.analytics.exceptions import FinancialNumericalError
+
 
 OptionType = Literal["call", "put"]
 
@@ -86,80 +88,128 @@ def black_scholes(
         dividend_yield,
     )
 
-    sqrt_t = sqrt(time_to_expiry)
+    try:
+        sqrt_t = sqrt(time_to_expiry)
 
-    d1 = (
-        log(spot / strike)
-        + (
-            risk_free_rate
-            - dividend_yield
-            + 0.5 * volatility**2
-        ) * time_to_expiry
-    ) / (volatility * sqrt_t)
+        spot_ratio = spot / strike
+        volatility_time = volatility * sqrt_t
+        gamma_denominator = spot * volatility * sqrt_t
 
-    d2 = d1 - volatility * sqrt_t
+        if (
+            not isfinite(spot_ratio)
+            or spot_ratio <= 0
+            or not isfinite(volatility_time)
+            or volatility_time <= 0
+            or not isfinite(gamma_denominator)
+            or gamma_denominator <= 0
+        ):
+            raise FinancialNumericalError(
+                "Black-Scholes numerical denominator or ratio "
+                "is outside the supported floating-point range."
+            )
 
-    discount_r = exp(-risk_free_rate * time_to_expiry)
-    discount_q = exp(-dividend_yield * time_to_expiry)
+        d1 = (
+            log(spot_ratio)
+            + (
+                risk_free_rate
+                - dividend_yield
+                + 0.5 * volatility**2
+            ) * time_to_expiry
+        ) / volatility_time
 
-    density = norm.pdf(d1)
+        d2 = d1 - volatility_time
 
-    gamma = (
-        discount_q * density
-        / (spot * volatility * sqrt_t)
-    )
+        if not isfinite(d1) or not isfinite(d2):
+            raise FinancialNumericalError(
+                "Nonfinite Black-Scholes distribution parameters."
+            )
 
-    vega = (
-        spot * discount_q * density * sqrt_t
-    )
+        discount_r = exp(-risk_free_rate * time_to_expiry)
+        discount_q = exp(-dividend_yield * time_to_expiry)
 
-    if option_type == "call":
-        price = (
-            spot * discount_q * ndtr(d1)
-            - strike * discount_r * ndtr(d2)
+        if (
+            not isfinite(discount_r)
+            or not isfinite(discount_q)
+            or discount_r <= 0
+            or discount_q <= 0
+        ):
+            raise FinancialNumericalError(
+                "Black-Scholes discount factors are outside "
+                "the supported floating-point range."
+            )
+
+        density = norm.pdf(d1)
+
+        gamma = (
+            discount_q * density
+            / gamma_denominator
         )
 
-        delta = discount_q * ndtr(d1)
-
-        theta = (
-            -spot * discount_q * density * volatility
-            / (2 * sqrt_t)
-            - risk_free_rate * strike * discount_r * ndtr(d2)
-            + dividend_yield * spot * discount_q * ndtr(d1)
+        vega = (
+            spot * discount_q * density * sqrt_t
         )
 
-        rho = (
-            strike * time_to_expiry * discount_r * ndtr(d2)
+        if option_type == "call":
+            price = (
+                spot * discount_q * ndtr(d1)
+                - strike * discount_r * ndtr(d2)
+            )
+
+            delta = discount_q * ndtr(d1)
+
+            theta = (
+                -spot * discount_q * density * volatility
+                / (2 * sqrt_t)
+                - risk_free_rate * strike * discount_r * ndtr(d2)
+                + dividend_yield * spot * discount_q * ndtr(d1)
+            )
+
+            rho = (
+                strike * time_to_expiry * discount_r * ndtr(d2)
+            )
+
+        else:
+            price = (
+                strike * discount_r * ndtr(-d2)
+                - spot * discount_q * ndtr(-d1)
+            )
+
+            delta = discount_q * (ndtr(d1) - 1)
+
+            theta = (
+                -spot * discount_q * density * volatility
+                / (2 * sqrt_t)
+                + risk_free_rate * strike * discount_r * ndtr(-d2)
+                - dividend_yield * spot * discount_q * ndtr(-d1)
+            )
+
+            rho = (
+                -strike * time_to_expiry * discount_r * ndtr(-d2)
+            )
+
+        if not all(
+            isfinite(value)
+            for value in (
+                price, delta, gamma, theta, vega, rho
+            )
+        ):
+            raise FinancialNumericalError(
+                "Black-Scholes produced nonfinite pricing results."
+            )
+
+        return OptionGreeks(
+            option_type=option_type,
+            price=price,
+            delta=delta,
+            gamma=gamma,
+            theta=theta,
+            vega=vega,
+            rho=rho,
         )
-
-    else:
-        price = (
-            strike * discount_r * ndtr(-d2)
-            - spot * discount_q * ndtr(-d1)
-        )
-
-        delta = discount_q * (ndtr(d1) - 1)
-
-        theta = (
-            -spot * discount_q * density * volatility
-            / (2 * sqrt_t)
-            + risk_free_rate * strike * discount_r * ndtr(-d2)
-            - dividend_yield * spot * discount_q * ndtr(-d1)
-        )
-
-        rho = (
-            -strike * time_to_expiry * discount_r * ndtr(-d2)
-        )
-
-    return OptionGreeks(
-        option_type=option_type,
-        price=price,
-        delta=delta,
-        gamma=gamma,
-        theta=theta,
-        vega=vega,
-        rho=rho,
-    )
+    except (OverflowError, ZeroDivisionError, FloatingPointError) as exc:
+        raise FinancialNumericalError(
+            "Black-Scholes arithmetic exceeded supported numerical limits."
+        ) from exc
 
 
 def implied_volatility(
@@ -201,8 +251,37 @@ def implied_volatility(
         dividend_yield,
     )
 
-    discount_r = exp(-risk_free_rate * time_to_expiry)
-    discount_q = exp(-dividend_yield * time_to_expiry)
+    try:
+        discount_r = exp(-risk_free_rate * time_to_expiry)
+        discount_q = exp(-dividend_yield * time_to_expiry)
+
+        discounted_spot = spot * discount_q
+        discounted_strike = strike * discount_r
+
+        if (
+            not all(
+                isfinite(value)
+                for value in (
+                    discount_r,
+                    discount_q,
+                    discounted_spot,
+                    discounted_strike,
+                )
+            )
+            or discount_r <= 0
+            or discount_q <= 0
+            or discounted_spot <= 0
+            or discounted_strike <= 0
+        ):
+            raise FinancialNumericalError(
+                "Implied-volatility discount factors or "
+                "discounted prices exceed numerical limits."
+            )
+
+    except (OverflowError, FloatingPointError) as exc:
+        raise FinancialNumericalError(
+            "Implied-volatility discount calculation overflow."
+        ) from exc
 
     if option_type == "call":
         lower_bound = max(
@@ -216,6 +295,14 @@ def implied_volatility(
         upper_bound = strike * discount_r
     else:
         raise ValueError("Option type must be 'call' or 'put'.")
+
+    if not all(
+        isfinite(value)
+        for value in (lower_bound, upper_bound)
+    ):
+        raise FinancialNumericalError(
+            "Nonfinite implied-volatility price bounds."
+        )
 
     tolerance = 1e-10
 
@@ -239,22 +326,59 @@ def implied_volatility(
             dividend_yield,
         ).price
 
-        return theoretical - market_price
+        try:
+            error = theoretical - market_price
+
+            if not isfinite(error):
+                raise FinancialNumericalError(
+                    "Nonfinite implied-volatility pricing residual."
+                )
+
+            return error
+
+        except (OverflowError, FloatingPointError) as exc:
+            raise FinancialNumericalError(
+                "Implied-volatility residual overflow."
+            ) from exc
 
     low_error = pricing_error(min_volatility)
     high_error = pricing_error(max_volatility)
 
-    if low_error * high_error > 0:
+    if (
+        (low_error > 0 and high_error > 0)
+        or (low_error < 0 and high_error < 0)
+    ):
         raise ValueError(
             "Implied volatility is outside the configured search interval."
         )
 
-    return brentq(
-        pricing_error,
-        min_volatility,
-        max_volatility,
-        xtol=1e-12,
-    )
+    try:
+        result = brentq(
+            pricing_error,
+            min_volatility,
+            max_volatility,
+            xtol=1e-12,
+        )
+
+    except (
+        OverflowError,
+        FloatingPointError,
+        ZeroDivisionError,
+    ) as exc:
+        raise FinancialNumericalError(
+            "Implied-volatility solver arithmetic failure."
+        ) from exc
+
+    if (
+        not isfinite(result)
+        or result < min_volatility
+        or result > max_volatility
+    ):
+        raise FinancialNumericalError(
+            "Implied-volatility solver returned an invalid result."
+        )
+
+    return result
 
 
 def combine_greeks(
@@ -298,6 +422,31 @@ def combine_greeks(
         scale = position * quantity
 
         for metric in totals:
-            totals[metric] += getattr(greeks, metric) * scale
+            try:
+                value = getattr(greeks, metric)
+
+                if not isfinite(value):
+                    raise FinancialNumericalError(
+                        f"Nonfinite input {metric} observation."
+                    )
+
+                exposure = value * scale
+
+                if not isfinite(exposure):
+                    raise FinancialNumericalError(
+                        f"Nonfinite scaled {metric} exposure."
+                    )
+
+                totals[metric] += exposure
+
+                if not isfinite(totals[metric]):
+                    raise FinancialNumericalError(
+                        f"Nonfinite aggregate {metric} exposure."
+                    )
+
+            except (OverflowError, FloatingPointError) as exc:
+                raise FinancialNumericalError(
+                    f"Numerical overflow in {metric} aggregation."
+                ) from exc
 
     return totals

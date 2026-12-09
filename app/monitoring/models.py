@@ -6,6 +6,13 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
+from app.monitoring.time import normalize_utc_timestamp
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.monitoring.completeness import MonitoringCompleteness
+
 
 class AlertSeverity(str, Enum):
     INFO = "info"
@@ -19,6 +26,7 @@ class AlertCategory(str, Enum):
     CONCENTRATION = "concentration"
     STRESS = "stress"
     PORTFOLIO_CHANGE = "portfolio_change"
+    EXPIRATION = "expiration"
 
 
 class AlertChangeType(str, Enum):
@@ -51,8 +59,14 @@ class PortfolioAlert:
         if not self.message.strip():
             raise ValueError("message cannot be empty")
 
-        if self.created_at.tzinfo is None:
-            raise ValueError("created_at must be timezone-aware")
+        object.__setattr__(
+            self,
+            "created_at",
+            normalize_utc_timestamp(
+                self.created_at,
+                field_name="created_at",
+            ),
+        )
 
 
 @dataclass(frozen=True)
@@ -64,9 +78,17 @@ class PortfolioMonitoringResult:
     info_count: int
     alerts: tuple[PortfolioAlert, ...]
 
+    completeness: "MonitoringCompleteness | None" = None
+
     def __post_init__(self) -> None:
-        if self.evaluated_at.tzinfo is None:
-            raise ValueError("evaluated_at must be timezone-aware")
+        object.__setattr__(
+            self,
+            "evaluated_at",
+            normalize_utc_timestamp(
+                self.evaluated_at,
+                field_name="evaluated_at",
+            ),
+        )
 
         if self.alert_count != len(self.alerts):
             raise ValueError("alert_count must match the number of alerts")
@@ -88,6 +110,41 @@ class PortfolioMonitoringResult:
             for alert in self.alerts
         ):
             raise ValueError("info_count does not match alerts")
+
+        if self.completeness is not None:
+            from app.monitoring.completeness import (
+                MonitoringCompleteness,
+            )
+
+            if not isinstance(
+                self.completeness,
+                MonitoringCompleteness,
+            ):
+                raise TypeError(
+                    "completeness must be MonitoringCompleteness."
+                )
+
+            if (
+                self.completeness.evaluated_at
+                != self.evaluated_at
+            ):
+                raise ValueError(
+                    "Completeness timestamp mismatch."
+                )
+
+            for alert in self.alerts:
+                key = (
+                    alert.category.value,
+                    alert.metric,
+                    alert.underlying_symbol or "",
+                    alert.position_id or "",
+                )
+
+                if self.completeness.can_resolve(key):
+                    raise ValueError(
+                        "Present alert conflicts with clearance "
+                        f"evidence: {key!r}"
+                    )
 
 
 @dataclass(frozen=True)
@@ -111,14 +168,17 @@ class PortfolioChangeReport:
     changes: tuple[AlertChange, ...]
 
     def __post_init__(self) -> None:
-        if self.previous_evaluated_at.tzinfo is None:
-            raise ValueError(
-                "previous_evaluated_at must be timezone-aware"
-            )
-
-        if self.current_evaluated_at.tzinfo is None:
-            raise ValueError(
-                "current_evaluated_at must be timezone-aware"
+        for field_name in (
+            "previous_evaluated_at",
+            "current_evaluated_at",
+        ):
+            object.__setattr__(
+                self,
+                field_name,
+                normalize_utc_timestamp(
+                    getattr(self, field_name),
+                    field_name=field_name,
+                ),
             )
 
         if self.current_evaluated_at <= self.previous_evaluated_at:
@@ -172,19 +232,56 @@ class PortfolioAlertLifecycle:
         if len(self.alert_key) != 4:
             raise ValueError("alert_key must contain four components")
 
-        timestamps = (
-            self.first_seen_at,
-            self.last_seen_at,
-            self.acknowledged_at,
-            self.resolved_at,
-        )
+        for field_name in (
+            "first_seen_at",
+            "last_seen_at",
+            "acknowledged_at",
+            "resolved_at",
+        ):
+            timestamp = getattr(self, field_name)
 
-        for timestamp in timestamps:
-            if timestamp is not None and timestamp.tzinfo is None:
-                raise ValueError("lifecycle timestamps must be timezone-aware")
+            if (
+                timestamp is None
+                and field_name in (
+                    "acknowledged_at",
+                    "resolved_at",
+                )
+            ):
+                continue
+
+            object.__setattr__(
+                self,
+                field_name,
+                normalize_utc_timestamp(
+                    timestamp,
+                    field_name=field_name,
+                ),
+            )
 
         if self.last_seen_at < self.first_seen_at:
             raise ValueError("last_seen_at cannot precede first_seen_at")
+
+        if (
+            self.acknowledged_at is not None
+            and self.acknowledged_at < self.first_seen_at
+        ):
+            raise ValueError(
+                "acknowledged_at cannot precede first_seen_at"
+            )
+
+        if self.resolved_at is not None:
+            if self.resolved_at < self.last_seen_at:
+                raise ValueError(
+                    "resolved_at cannot precede last_seen_at"
+                )
+
+            if (
+                self.acknowledged_at is not None
+                and self.resolved_at < self.acknowledged_at
+            ):
+                raise ValueError(
+                    "resolved_at cannot precede acknowledged_at"
+                )
 
         if (self.acknowledged_at is None) != (
             self.acknowledged_by is None

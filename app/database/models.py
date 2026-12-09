@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Float,
     ForeignKey,
@@ -68,10 +69,129 @@ class MonitoringSnapshotRecord(Base):
         nullable=False,
     )
 
+    has_completeness: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+
+    evaluation_evidence: Mapped[
+        list["MonitoringEvaluationEvidenceRecord"]
+    ] = relationship(
+        back_populates="snapshot",
+        cascade="all, delete-orphan",
+        order_by="MonitoringEvaluationEvidenceRecord.id",
+    )
+
     alerts: Mapped[list["PortfolioAlertRecord"]] = relationship(
         back_populates="snapshot",
         cascade="all, delete-orphan",
         order_by="PortfolioAlertRecord.id",
+    )
+
+
+class MonitoringEvaluationEvidenceRecord(Base):
+    """Persist evaluation and clearance evidence for an exact identity."""
+
+    __tablename__ = "monitoring_evaluation_evidence"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "snapshot_id",
+            "category",
+            "metric",
+            "underlying_symbol",
+            "position_id",
+            name="uq_monitoring_evidence_identity",
+        ),
+        CheckConstraint(
+            "state IN ('evaluated', 'unavailable', 'not_evaluated')",
+            name="ck_monitoring_evidence_state",
+        ),
+        CheckConstraint(
+            "length(trim(metric)) > 0",
+            name="ck_monitoring_evidence_metric",
+        ),
+        CheckConstraint(
+            "position_id = '' OR underlying_symbol != ''",
+            name="ck_monitoring_evidence_scope",
+        ),
+        CheckConstraint(
+            "underlying_symbol = '' OR "
+            "length(trim(underlying_symbol)) > 0",
+            name="ck_monitoring_evidence_symbol",
+        ),
+        CheckConstraint(
+            "position_id = '' OR length(trim(position_id)) > 0",
+            name="ck_monitoring_evidence_position",
+        ),
+        CheckConstraint(
+            "diagnostic IS NULL OR length(trim(diagnostic)) > 0",
+            name="ck_monitoring_evidence_diagnostic",
+        ),
+        CheckConstraint(
+            "state != 'unavailable' OR diagnostic IS NOT NULL",
+            name="ck_monitoring_evidence_unavailable",
+        ),
+        CheckConstraint(
+            "NOT condition_cleared OR "
+            "(state = 'evaluated' AND diagnostic IS NOT NULL)",
+            name="ck_monitoring_evidence_clearance",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    snapshot_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "monitoring_snapshots.id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+
+    category: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    metric: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+    )
+
+    underlying_symbol: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+    )
+
+    position_id: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+    )
+
+    state: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+    )
+
+    diagnostic: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    condition_cleared: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
+
+    snapshot: Mapped["MonitoringSnapshotRecord"] = relationship(
+        back_populates="evaluation_evidence",
     )
 
 
@@ -180,6 +300,10 @@ class PortfolioAlertChangeRecord(Base):
             "ix_portfolio_alert_changes_current",
             "current_snapshot_id",
         ),
+        Index(
+            "ix_portfolio_alert_changes_previous_observation",
+            "previous_observation_snapshot_id",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -198,6 +322,15 @@ class PortfolioAlertChangeRecord(Base):
             ondelete="CASCADE",
         ),
         nullable=False,
+    )
+
+    previous_observation_snapshot_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "monitoring_snapshots.id",
+            name="fk_alert_change_previous_observation",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
     )
 
     change_type: Mapped[str] = mapped_column(
@@ -249,6 +382,16 @@ class PortfolioAlertLifecycleRecord(Base):
             "ix_portfolio_alert_lifecycle_status_last_seen",
             "status",
             "last_seen_at",
+        ),
+        Index(
+            "ix_portfolio_alert_lifecycle_resolved_identity",
+            "category",
+            "metric",
+            "underlying_symbol",
+            "position_id",
+            "resolved_at",
+            sqlite_where=text("resolved_at IS NOT NULL"),
+            postgresql_where=text("resolved_at IS NOT NULL"),
         ),
     )
 

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.analytics.portfolio_risk_report import PortfolioRiskReport
+from app.monitoring.time import normalize_utc_timestamp
 from app.monitoring.models import (
     AlertCategory,
     AlertSeverity,
@@ -58,19 +59,64 @@ def monitor_portfolio_risk(
     WARNING checks become warning alerts.
     PASS checks do not generate alerts.
 
+    Portfolio, underlying and position identities are
+    preserved independently.
+
+    Duplicate risk-check identities are rejected.
+
+    Fractional-time reports retain their original evaluation
+    instant. An explicit timestamp must represent the same instant.
+    Legacy date-based reports may supply a monitoring timestamp
+    or use the current UTC time.
+
     This function does not calculate risk or execute trades.
     """
     if not isinstance(report, PortfolioRiskReport):
         raise TypeError("report must be a PortfolioRiskReport")
 
-    timestamp = evaluated_at or datetime.now(timezone.utc)
+    report_timestamp = (
+        normalize_utc_timestamp(
+            report.evaluated_at,
+            field_name="report.evaluated_at",
+        )
+        if report.evaluated_at is not None
+        else None
+    )
 
-    if timestamp.tzinfo is None:
-        raise ValueError("evaluated_at must be timezone-aware")
+    if evaluated_at is not None:
+        timestamp = normalize_utc_timestamp(
+            evaluated_at,
+            field_name="evaluated_at",
+        )
+
+        if (
+            report_timestamp is not None
+            and timestamp != report_timestamp
+        ):
+            raise ValueError(
+                "Monitoring timestamp does not match "
+                "risk report evaluated_at."
+            )
+
+    elif report_timestamp is not None:
+        timestamp = report_timestamp
+
+    else:
+        timestamp = datetime.now(timezone.utc)
 
     alerts: list[PortfolioAlert] = []
+    seen_identities: set[tuple[str, str, str]] = set()
 
     for check in report.checks:
+        identity = check.identity
+
+        if identity in seen_identities:
+            raise ValueError(
+                f"Duplicate risk-check identity: {identity!r}"
+            )
+
+        seen_identities.add(identity)
+
         severity = _severity_for_status(check.status)
 
         if severity is None:
@@ -90,8 +136,26 @@ def monitor_portfolio_risk(
             else None
         )
 
+        scope_parts = []
+
+        if check.underlying_symbol is not None:
+            scope_parts.append(
+                f"underlying={check.underlying_symbol}"
+            )
+
+        if check.position_id is not None:
+            scope_parts.append(
+                f"position={check.position_id}"
+            )
+
+        scope_prefix = (
+            f"[{', '.join(scope_parts)}] "
+            if scope_parts
+            else ""
+        )
+
         message = (
-            f"{check.metric}: {check.message} "
+            f"{scope_prefix}{check.metric}: {check.message} "
             f"(observed={observed}, limit={threshold} {check.unit})"
         )
 
@@ -104,6 +168,8 @@ def monitor_portfolio_risk(
                 message=message,
                 observed_value=observed,
                 threshold_value=threshold,
+                underlying_symbol=check.underlying_symbol,
+                position_id=check.position_id,
                 created_at=timestamp,
             )
         )
@@ -117,6 +183,8 @@ def monitor_portfolio_risk(
             }[alert.severity],
             alert.category.value,
             alert.metric,
+            alert.underlying_symbol or "",
+            alert.position_id or "",
         )
     )
 

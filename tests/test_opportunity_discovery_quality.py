@@ -62,11 +62,11 @@ def make_quote(
     multiplier=100,
 ):
     if metadata is None:
-        metadata = standard_contract_metadata("TEST")
+        metadata = standard_contract_metadata("SPY")
 
     return OptionQuote(
         contract=OptionContract(
-            underlying_symbol="TEST",
+            underlying_symbol="SPY",
             contract_symbol=symbol,
             option_type="put",
             strike=strike,
@@ -105,14 +105,14 @@ def make_chain(
         ]
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=reference_price,
         as_of=NOW - timedelta(seconds=chain_age),
         contracts=contracts,
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 verified_price,
                 NOW - timedelta(seconds=underlying_age),
             )
@@ -162,7 +162,7 @@ def discover(chain, *, limits=None, **overrides):
     )
 
     return service.discover(
-        "TEST",
+        "SPY",
         config=make_config(**overrides),
         now=NOW,
     )
@@ -176,7 +176,7 @@ def discover(chain, *, limits=None, **overrides):
 def test_valid_chain_produces_ranked_opportunities():
     result = discover(make_chain())
 
-    assert result.symbol == "TEST"
+    assert result.symbol == "SPY"
     assert result.contract_count == 3
     assert result.candidate_count > 0
     assert result.eligible_count > 0

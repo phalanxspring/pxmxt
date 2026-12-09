@@ -3,12 +3,18 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
-from app.database.models import PortfolioAlertLifecycleRecord
+from app.database.models import (
+    MonitoringSnapshotRecord,
+    PortfolioAlertLifecycleRecord,
+)
 from app.monitoring.change_detection import _alert_key
+from sqlalchemy import tuple_
+from app.monitoring.time import normalize_utc_timestamp
 from app.monitoring.models import (
+    AlertCategory,
     AlertLifecycleStatus,
     PortfolioAlertLifecycle,
     PortfolioMonitoringResult,
@@ -44,12 +50,22 @@ def sync_alert_lifecycle(
 
     The caller owns transaction commit and rollback.
 
+    Completeness-aware histories require exact evaluation evidence
+    before refreshing an existing observation, and explicit clearance
+    before resolving an absent alert. Expiration alerts always require
+    explicit evidence.
+
     Returns the number of lifecycle records inserted or updated.
     """
     if not isinstance(result, PortfolioMonitoringResult):
         raise TypeError(
             "result must be a PortfolioMonitoringResult"
         )
+
+    timestamp = normalize_utc_timestamp(
+        result.evaluated_at,
+        field_name="evaluated_at",
+    )
 
     current_alerts = {}
 
@@ -81,6 +97,126 @@ def sync_alert_lifecycle(
         for record in open_records
     }
 
+    completeness = result.completeness
+
+    # Once completeness-aware monitoring has been persisted,
+    # a later legacy snapshot must not restore implicit clearance.
+    completeness_aware = completeness is not None
+
+    if not completeness_aware and open_records:
+        completeness_aware = bool(
+            session.scalar(
+                select(
+                    exists().where(
+                        MonitoringSnapshotRecord.has_completeness.is_(True)
+                    )
+                )
+            )
+        )
+
+    def requires_explicit_evidence(key):
+        return (
+            completeness_aware
+            or key[0] == AlertCategory.EXPIRATION.value
+        )
+
+    def observation_authorized(key):
+        if not requires_explicit_evidence(key):
+            return True
+
+        return (
+            completeness is not None
+            and completeness.was_evaluated(key)
+        )
+
+    def resolution_authorized(key):
+        if not requires_explicit_evidence(key):
+            return True
+
+        return (
+            completeness is not None
+            and completeness.can_resolve(key)
+        )
+
+    # Validate all proposed mutations before changing any
+    # lifecycle record. Incomplete observations do not acquire
+    # authority to refresh or resolve an existing episode.
+    for key, record in open_by_key.items():
+        if key in current_alerts:
+            if (
+                observation_authorized(key)
+                and timestamp < record.last_seen_at
+            ):
+                raise ValueError(
+                    "Observation timestamp cannot precede "
+                    "last_seen_at."
+                )
+
+        elif resolution_authorized(key):
+            if timestamp < record.last_seen_at:
+                raise ValueError(
+                    "Resolution timestamp cannot precede "
+                    "last_seen_at."
+                )
+
+            if (
+                record.acknowledged_at is not None
+                and timestamp < record.acknowledged_at
+            ):
+                raise ValueError(
+                    "Resolution timestamp cannot precede "
+                    "acknowledged_at."
+                )
+
+    # A new episode cannot overlap a previously resolved
+    # episode with the same exact alert identity.
+    new_keys = sorted(
+        current_alerts.keys() - open_by_key.keys()
+    )
+
+    if new_keys:
+        identity_columns = (
+            PortfolioAlertLifecycleRecord.category,
+            PortfolioAlertLifecycleRecord.metric,
+            PortfolioAlertLifecycleRecord.underlying_symbol,
+            PortfolioAlertLifecycleRecord.position_id,
+        )
+
+        # Four bound values per identity. Keep each batch
+        # below the traditional SQLite 999-variable limit.
+        batch_size = 200
+
+        for start in range(0, len(new_keys), batch_size):
+            batch = new_keys[start:start + batch_size]
+
+            resolved_statement = (
+                select(
+                    *identity_columns,
+                    func.max(
+                        PortfolioAlertLifecycleRecord.resolved_at
+                    ),
+                )
+                .where(
+                    PortfolioAlertLifecycleRecord.resolved_at.is_not(None),
+                    tuple_(*identity_columns).in_(batch),
+                )
+                .group_by(*identity_columns)
+            )
+
+            for _, _, _, _, resolved_at in session.execute(
+                resolved_statement
+            ):
+                resolved_at = normalize_utc_timestamp(
+                    resolved_at,
+                    field_name="previous resolved_at",
+                )
+
+                if timestamp <= resolved_at:
+                    raise ValueError(
+                        "New lifecycle episode must follow "
+                        "the previous resolution."
+                    )
+
     changed_count = 0
 
     for key in current_alerts:
@@ -94,21 +230,27 @@ def sync_alert_lifecycle(
                     underlying_symbol=key[2],
                     position_id=key[3],
                     status=AlertLifecycleStatus.ACTIVE.value,
-                    first_seen_at=result.evaluated_at,
-                    last_seen_at=result.evaluated_at,
+                    first_seen_at=timestamp,
+                    last_seen_at=timestamp,
                 )
             )
             changed_count += 1
             continue
 
-        if record.last_seen_at != result.evaluated_at:
-            record.last_seen_at = result.evaluated_at
+        if (
+            observation_authorized(key)
+            and record.last_seen_at < timestamp
+        ):
+            record.last_seen_at = timestamp
             changed_count += 1
 
     for key, record in open_by_key.items():
-        if key not in current_alerts:
+        if (
+            key not in current_alerts
+            and resolution_authorized(key)
+        ):
             record.status = AlertLifecycleStatus.RESOLVED.value
-            record.resolved_at = result.evaluated_at
+            record.resolved_at = timestamp
             changed_count += 1
 
     session.flush()
@@ -196,11 +338,10 @@ def acknowledge_alert(
     if acknowledged_at is None:
         acknowledged_at = datetime.now(timezone.utc)
 
-    if (
-        acknowledged_at.tzinfo is None
-        or acknowledged_at.utcoffset() is None
-    ):
-        raise ValueError("acknowledged_at must be timezone-aware")
+    acknowledged_at = normalize_utc_timestamp(
+        acknowledged_at,
+        field_name="acknowledged_at",
+    )
 
     record = session.get(
         PortfolioAlertLifecycleRecord,

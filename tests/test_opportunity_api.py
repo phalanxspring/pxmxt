@@ -2,6 +2,7 @@
 """HTTP integration tests for opportunity discovery."""
 
 from datetime import datetime, timedelta, timezone
+from tests.support.expiration_fixtures import fixture_expiration
 from unittest.mock import Mock
 
 import pytest
@@ -43,7 +44,7 @@ ENDPOINT = "/api/v1/opportunities"
 
 
 def make_chain(
-    symbol="TEST",
+    symbol="SPY",
     *,
     empty=False,
     stale=False,
@@ -51,7 +52,7 @@ def make_chain(
     """Create synthetic option data relative to current time."""
 
     now = datetime.now(timezone.utc)
-    expiration = now.date() + timedelta(days=30)
+    expiration = fixture_expiration(now)
 
     timestamp = (
         now - timedelta(minutes=10)
@@ -165,7 +166,7 @@ def test_discovery_endpoint_returns_ranked_opportunities(
     })
 
     response = client.get(
-        f"{ENDPOINT}/test"
+        f"{ENDPOINT}/spy"
     )
 
     assert response.status_code == 200
@@ -178,7 +179,7 @@ def test_discovery_endpoint_returns_ranked_opportunities(
         )
     )
 
-    assert validated.symbol == "TEST"
+    assert validated.symbol == "SPY"
     assert validated.underlying_price == 100.0
     assert validated.contract_count == 6
 
@@ -218,7 +219,7 @@ def test_discovery_endpoint_returns_ranked_opportunities(
         provider.get_option_chain.call_args
     )
 
-    assert args[0] == "TEST"
+    assert args[0] == "SPY"
     assert kwargs["strike_count"] == 20
     assert kwargs["option_type"] is None
 
@@ -233,7 +234,7 @@ def test_discovery_endpoint_preserves_ranking_order(
     client, _ = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "research_mode": True,
             "minimum_probability_of_profit": 0,
@@ -275,7 +276,7 @@ def test_discovery_endpoint_supports_single_strategy(
     client, provider = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "research_mode": True,
             "strategies": strategy,
@@ -308,7 +309,7 @@ def test_discovery_endpoint_supports_repeated_strategies(
     client, provider = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params=[
             ("research_mode", "true"),
             ("strategies", "bull_put"),
@@ -356,7 +357,7 @@ def test_discovery_endpoint_supports_ranking_profiles(
     client, _ = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "research_mode": True,
             "profile": profile,
@@ -384,7 +385,7 @@ def test_discovery_endpoint_preserves_counts_when_limited(
     client, _ = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "research_mode": True,
             "limit": 1,
@@ -408,7 +409,7 @@ def test_discovery_endpoint_forwards_provider_filters(
     client, provider = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "strategies": "bull_put",
             "min_dte": 10,
@@ -423,7 +424,7 @@ def test_discovery_endpoint_forwards_provider_filters(
         provider.get_option_chain.call_args
     )
 
-    assert args[0] == "TEST"
+    assert args[0] == "SPY"
     assert kwargs["option_type"] == "put"
     assert kwargs["strike_count"] == 15
 
@@ -438,7 +439,7 @@ def test_discovery_endpoint_preserves_commissions(
     client, _ = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "research_mode": True,
             "quantity": 2,
@@ -481,7 +482,7 @@ def test_discovery_endpoint_handles_empty_chain(
     )
 
     response = client.get(
-        f"{ENDPOINT}/TEST"
+        f"{ENDPOINT}/SPY"
     )
 
     assert response.status_code == 200
@@ -505,7 +506,7 @@ def test_discovery_endpoint_rejects_stale_quotes(
     )
 
     response = client.get(
-        f"{ENDPOINT}/TEST"
+        f"{ENDPOINT}/SPY"
     )
 
     assert response.status_code == 200
@@ -523,7 +524,7 @@ def test_discovery_endpoint_applies_risk_filter(
     client, _ = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params={
             "maximum_loss": 1,
             "minimum_probability_of_profit": 0,
@@ -580,7 +581,7 @@ def test_discovery_endpoint_rejects_invalid_queries(
     client, provider = api_client
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params=params,
     )
 
@@ -621,7 +622,7 @@ def test_discovery_endpoint_sanitizes_provider_errors(
     )
 
     response = client.get(
-        f"{ENDPOINT}/TEST"
+        f"{ENDPOINT}/SPY"
     )
 
     assert response.status_code == 502
@@ -648,7 +649,7 @@ def test_discovery_endpoint_rejects_mismatched_symbol(
     )
 
     response = client.get(
-        f"{ENDPOINT}/TEST"
+        f"{ENDPOINT}/SPY"
     )
 
     assert response.status_code == 502
@@ -690,6 +691,7 @@ def test_discovery_endpoint_forwards_complete_configuration(
         "minimum_open_interest": 1000,
         "maximum_leg_spread_pct": 10,
         "max_quote_age_seconds": 15,
+        "minimum_remaining_seconds": 60,
         "risk_free_rate": 0.04,
         "dividend_yield": 0.02,
         "commission_per_contract_per_leg": 0.65,
@@ -698,7 +700,7 @@ def test_discovery_endpoint_forwards_complete_configuration(
     }
 
     response = client.get(
-        f"{ENDPOINT}/TEST",
+        f"{ENDPOINT}/SPY",
         params=params,
     )
 
@@ -711,7 +713,7 @@ def test_discovery_endpoint_forwards_complete_configuration(
     )
 
     service.discover.assert_called_once_with(
-        "TEST",
+        "SPY",
         config=expected,
     )
 
@@ -735,7 +737,7 @@ def test_discovery_endpoint_requires_authentication(
 
     with TestClient(app) as client:
         response = client.get(
-            f"{ENDPOINT}/TEST"
+            f"{ENDPOINT}/SPY"
         )
 
     assert response.status_code == 401
@@ -786,7 +788,7 @@ def test_discovery_endpoint_rejects_invalid_token(
 
     with TestClient(app) as client:
         response = client.get(
-            f"{ENDPOINT}/TEST",
+            f"{ENDPOINT}/SPY",
             headers={
                 "Authorization": "Bearer invalid-token"
             },
@@ -826,7 +828,7 @@ def test_discovery_endpoint_handles_unavailable_provider(
 
     with TestClient(app) as client:
         response = client.get(
-            f"{ENDPOINT}/TEST"
+            f"{ENDPOINT}/SPY"
         )
 
     assert response.status_code == 503
@@ -878,7 +880,7 @@ def test_discovery_endpoint_openapi_contract():
 
 def test_endpoint_exposes_scan_diagnostics(api_client):
     client, provider = api_client
-    response = client.get(f"{ENDPOINT}/TEST")
+    response = client.get(f"{ENDPOINT}/SPY")
     assert response.status_code == 200
     data = response.json()
     counts = data["scan_diagnostics"]
@@ -887,15 +889,19 @@ def test_endpoint_exposes_scan_diagnostics(api_client):
     assert counts["successful_opportunity_count"] == data["candidate_count"]
     assert counts["evaluated_pair_count"] == counts["successful_opportunity_count"] + counts["rejected_pair_count"]
     provider.get_option_chain.return_value = make_chain(empty=True)
-    response = client.get(f"{ENDPOINT}/TEST")
+    response = client.get(f"{ENDPOINT}/SPY")
     assert response.status_code == 200
-    assert all(value == 0 for value in response.json()["scan_diagnostics"].values())
+    empty_counts = response.json()["scan_diagnostics"]
+    expiration_counts = empty_counts.pop("expiration_rejection_counts")
+    assert all(value == 0 for value in empty_counts.values())
+    assert len(expiration_counts) == 4
+    assert all(value == 0 for value in expiration_counts.values())
 
 
 @pytest.mark.parametrize("minimum_pop", [0, 1])
 def test_endpoint_ranking_diagnostics_accounting(api_client, minimum_pop):
     client, _ = api_client
-    response = client.get(f"{ENDPOINT}/TEST", params={
+    response = client.get(f"{ENDPOINT}/SPY", params={
         "research_mode": True,
         "minimum_probability_of_profit": minimum_pop,
         "maximum_loss": 10000,
@@ -915,3 +921,97 @@ def test_endpoint_ranking_diagnostics_accounting(api_client, minimum_pop):
         assert counts["rejection_counts"] == [{"reason": "insufficient_probability", "count": counts["candidate_count"]}]
     else:
         assert counts["eligible_count"] > data["returned_count"]
+
+
+@pytest.mark.parametrize("value", ["-1", "nan", "inf", "31536001", "true"])
+def test_endpoint_invalid_remaining_time(api_client, value):
+    client, provider = api_client
+    response = client.get(f"{ENDPOINT}/SPY", params={"minimum_remaining_seconds": value})
+    assert response.status_code == 422
+    provider.get_option_chain.assert_not_called()
+
+
+def test_endpoint_expiration_rejections(api_client):
+    client, _ = api_client
+    response = client.get(f"{ENDPOINT}/SPY", params={"minimum_remaining_seconds": 31536000})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["candidate_count"] == data["eligible_count"] == data["returned_count"] == 0
+    counts = data["scan_diagnostics"]
+    assert counts["filtered_contract_count"] == counts["rejected_pair_count"] == 0
+    assert counts["expiration_rejection_counts"] == {
+        "invalid_expiration_count": 0,
+        "unsupported_contract_count": 0,
+        "expired_count": 0,
+        "insufficient_remaining_time_count": 6,
+    }
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_request_rejects_boolean_remaining_time(value):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        OpportunityDiscoveryRequest(minimum_remaining_seconds=value)
+
+
+@pytest.mark.parametrize("value", [0, 0.5, 31536000])
+def test_request_remaining_time_mapping(value):
+    assert OpportunityDiscoveryRequest(minimum_remaining_seconds=value).to_config().minimum_remaining_seconds == value
+
+
+@pytest.mark.parametrize("failure_stage", ["construction", "schedule"])
+def test_calendar_failure_is_sanitized_and_recovers(api_client, monkeypatch, caplog, failure_stage):
+    from app import market_calendar as mc
+
+    client, provider = api_client
+    original = mc.mcal.get_calendar
+    secret = "internal-calendar-test-detail"
+
+    def fail(*args, **kwargs):
+        raise RuntimeError(secret)
+
+    def broken_provider(*args, **kwargs):
+        calendar = Mock(wraps=original(*args, **kwargs))
+        calendar.schedule.side_effect = RuntimeError(secret)
+        return calendar
+
+    mc._resolve.cache_clear()
+    mc._get_provider.cache_clear()
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(mc.mcal, "get_calendar", fail if failure_stage == "construction" else broken_provider)
+            response = client.get(f"{ENDPOINT}/SPY")
+            assert response.status_code == 503
+            assert response.json() == {"detail": {
+                "code": "market_calendar_unavailable",
+                "message": "Unable to resolve market calendar sessions.",
+            }}
+            assert secret not in response.text
+            assert "Retry-After" not in response.headers
+            assert secret in caplog.text
+        # Do not clear caches before recovery: failed resolution must not be cached.
+        recovered = client.get(f"{ENDPOINT}/SPY")
+        assert recovered.status_code == 200
+        assert provider.get_option_chain.call_count == 2
+    finally:
+        mc._resolve.cache_clear()
+        mc._get_provider.cache_clear()
+
+
+def test_calendar_closed_expiration_is_not_service_failure(api_client):
+    client, provider = api_client
+    chain = provider.get_option_chain.return_value
+    day = chain.contracts[0].contract.expiration
+    while day.weekday() != 5:
+        day += timedelta(days=1)
+    quotes = [quote.model_copy(update={"contract": quote.contract.model_copy(update={"expiration": day})}) for quote in chain.contracts]
+    provider.get_option_chain.return_value = chain.model_copy(update={"contracts": quotes})
+    response = client.get(f"{ENDPOINT}/SPY")
+    assert response.status_code == 200
+    assert response.json()["candidate_count"] == 0
+    assert response.json()["scan_diagnostics"]["expiration_rejection_counts"]["invalid_expiration_count"] == len(quotes)
+
+
+def test_calendar_unavailability_documented():
+    response = app.openapi()["paths"][f"{ENDPOINT}/{{symbol}}"] ["get"]["responses"]["503"]
+    assert "market calendar unavailable" in response["description"]

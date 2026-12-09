@@ -1,10 +1,11 @@
-
 """Tests for scanner grouping and computational workload limits."""
 
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 import pytest
+
+from tests.support.market_quality import standard_contract_metadata
 
 from app.analytics import scanner
 from app.analytics.scanner import scan_opportunities
@@ -19,7 +20,7 @@ from app.services.opportunity_limits import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -42,7 +43,7 @@ def make_quote(
 
     return OptionQuote(
         contract=OptionContract(
-            underlying_symbol="TEST",
+            underlying_symbol="SPY",
             contract_symbol=symbol,
             option_type=option_type,
             strike=strike,
@@ -50,6 +51,7 @@ def make_quote(
                 NOW.date() + timedelta(days=dte)
             ),
             multiplier=multiplier,
+            metadata=standard_contract_metadata("SPY"),
         ),
         bid=bid,
         ask=ask,
@@ -70,7 +72,7 @@ def make_chain(quotes):
     """Create a synthetic option chain."""
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=list(quotes),
@@ -280,7 +282,7 @@ def test_scanner_groups_by_expiration():
         )
 
 
-def test_scanner_groups_by_multiplier():
+def test_scanner_rejects_unsupported_multipliers_before_pair_budget():
     chain = make_chain([
         make_quote(
             "P100A",
@@ -308,23 +310,14 @@ def test_scanner_groups_by_multiplier():
         ),
     ])
 
-    results = scan(
-        chain,
-        max_pair_evaluations=2,
-    )
-
-    assert len(results) == 2
-
-    assert {
-        item.analysis.multiplier
-        for item in results
-    } == {10, 100}
-
-    for item in results:
-        assert (
-            item.long_quote.contract.multiplier
-            == item.short_quote.contract.multiplier
-        )
+    strict = scan(chain, max_pair_evaluations=1, return_diagnostics=True)
+    assert len(strict.opportunities) == 1
+    assert strict.opportunities[0].analysis.multiplier == 100
+    assert strict.diagnostics.expiration_rejection_counts.unsupported_contract_count == 2
+    assert strict.diagnostics.filtered_contract_count == 2
+    assert strict.diagnostics.potential_pair_count == 1
+    assert strict.diagnostics.evaluated_pair_count == 1
+    assert strict.diagnostics.rejected_pair_count == 0
 
 
 def test_scanner_counts_only_selected_option_types():
@@ -620,13 +613,13 @@ def test_grouped_scan_matches_independent_group_scans():
             "B90",
             90,
             dte=45,
-            multiplier=10,
+            multiplier=100,
         ),
         make_quote(
             "B95",
             95,
             dte=45,
-            multiplier=10,
+            multiplier=100,
             bid=2.0,
             ask=2.1,
         ),

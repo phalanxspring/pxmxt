@@ -18,8 +18,17 @@ load_dotenv()
 # Alembic Config object.
 config = context.config
 
-# Configure Python logging.
-if config.config_file_name is not None:
+# Configure logging for CLI execution by default.
+# Programmatic callers retain ownership of process-wide logging.
+configure_logging = config.attributes.get(
+    "configure_logging",
+    config.cmd_opts is not None,
+)
+
+if not isinstance(configure_logging, bool):
+    raise TypeError("configure_logging must be a boolean.")
+
+if configure_logging and config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 # Register application database models.

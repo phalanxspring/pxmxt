@@ -32,7 +32,7 @@ from app.services.opportunity_limits import (
 
 
 NOW = datetime(
-    2026, 12, 6, 20, 0,
+    2026, 12, 7, 20, 0,
     tzinfo=timezone.utc,
 )
 
@@ -59,7 +59,7 @@ def make_chain(
         contracts.append(
             OptionQuote(
                 contract=OptionContract(
-                    underlying_symbol="TEST",
+                    underlying_symbol="SPY",
                     contract_symbol=f"P{index}",
                     option_type="put",
                     strike=80.0 + index,
@@ -68,7 +68,7 @@ def make_chain(
                         + timedelta(days=30)
                     ),
                     multiplier=100,
-                    metadata=standard_contract_metadata("TEST"),
+                    metadata=standard_contract_metadata("SPY"),
                 ),
                 bid=1.0 + index * 0.25,
                 ask=1.1 + index * 0.25,
@@ -86,14 +86,14 @@ def make_chain(
         )
 
     return OptionChain(
-        underlying_symbol="TEST",
+        underlying_symbol="SPY",
         underlying_price=100.0,
         as_of=NOW,
         contracts=contracts,
         metadata=valid_chain_metadata(),
         underlying_observations=(
             valid_underlying_observations(
-                "TEST",
+                "SPY",
                 100.0,
                 NOW,
             )
@@ -125,7 +125,7 @@ def make_service(chain, *, limits=None):
 
 def discover(service):
     return service.discover(
-        "TEST",
+        "SPY",
         config=CONFIG,
         now=NOW,
     )
@@ -348,7 +348,7 @@ def test_discovery_result_limit_does_not_bypass_pair_budget():
         OpportunityResourceLimitError
     ):
         service.discover(
-            "TEST",
+            "SPY",
             config=config,
             now=NOW,
         )
