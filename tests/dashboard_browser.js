@@ -1,0 +1,68 @@
+// Executed only by the isolated Firefox smoke harness.
+(async () => {
+  const original = window.fetch
+  const check = (value, label) => { if (!value) throw Error(label) }
+  const tick = () => new Promise(resolve => setTimeout(resolve,30))
+  const get = id => document.getElementById(id)
+  const nav = name => Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name).click()
+  let last, expired = false
+  window.fetch = async (url, options) => {
+    last = url
+    if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
+    check(options.headers.Authorization === 'Bearer synthetic','header')
+    if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (url.endsWith('/accounts/demo')) return Response.json({
+      inventory:{holdings:[{symbol:'XYZ',quantity:'5'}]},pending_review:[]})
+    if (url.endsWith('/context/SPY')) return Response.json({terms:[],events:null})
+    if (url.endsWith('/assessments/demo')) return Response.json({status:'fallback',evidence:[]})
+    if (url.endsWith('/replays/demo')) return Response.json({
+      overall:{trials:3,completed:2,exclusions:{missing_chain:1}},windows:[]})
+    if (url.startsWith('/api/v1/alerts')) {
+      const row = {metric:'price',category:'risk',message:'<img src=x>',position_id:'a & b',
+        observation:{is_current_verified:true,financial_evaluation_available:false}}
+      return Response.json(url.includes('history')?[row]:{items:[row],total:1})
+    }
+    return Response.json({symbol:'SPY',underlying_price:100,profile:'balanced',
+      candidate_count:3,eligible_count:1,opportunities:[{strategy:'long_put',contract_symbol:'test',
+        net_probability_of_profit:0.4,expiration:'2026-12-18',maximum_loss:50,expected_net_pnl:2}]})
+  }
+  let result = 'passed'
+  try {
+    get('token').value = 'synthetic'
+    get('login').requestSubmit()
+    await tick()
+    check(!get('desk').hidden && !get('token').value,'login')
+    const form = get('filters')
+    form.elements.strategies.value = 'long_put'
+    form.requestSubmit()
+    await tick()
+    check(last.startsWith('/api/v1/opportunities/standalone/SPY?'),'scan')
+    check(get('results').textContent.includes('40.00%'),'probability')
+    document.querySelector('summary').click()
+    check(document.querySelector('details').open,'details')
+    nav('Alerts')
+    await tick()
+    check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
+    check(get('results').textContent.includes('Verified in last stored cycle') &&
+      get('results').textContent.includes('Financial evaluation unavailable'),'cycle semantics')
+    get('results').querySelector('button').click()
+    await tick()
+    check(last.includes('history?') && last.includes('position_id=a+%26+b'),'identity')
+    for (const [view,expected] of [['Holdings','XYZ'],['Market context','Calendar coverage unavailable'],
+      ['Assessments','fallback'],['Replays','missing chain excluded'],['Health','API process']]) {
+      nav(view)
+      if (view !== 'Health') {
+        if (view !== 'Market context') form.elements.key.value = 'demo'
+        form.requestSubmit()
+      }
+      await tick()
+      check(get('results').textContent.includes(expected),view)
+    }
+    expired = true
+    nav('Alerts')
+    await tick()
+    check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
+  } catch (error) { result = error.message }
+  await original('/report/'+encodeURIComponent(result))
+})()

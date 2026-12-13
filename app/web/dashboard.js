@@ -1,0 +1,252 @@
+(() => {
+  'use strict'
+  const $ = id => document.getElementById(id)
+  const results = $('results'), filters = $('filters')
+  const views = ['Discovery','Holdings','Alerts','Market context','Assessments','Replays','Health']
+  let token = '', active, controller
+
+  function add(parent, tag, text, className) {
+    const element = document.createElement(tag)
+    if (text != null) element.textContent = text
+    if (className) element.className = className
+    parent.append(element)
+    return element
+  }
+  function button(parent, title, action) {
+    const b = add(parent,'button',title)
+    b.type = 'button'
+    b.onclick = action
+    return b
+  }
+  function message(text, error=false) {
+    $('status').textContent = text
+    $('status').className = error ? 'error' : ''
+  }
+  function reset() {
+    controller?.abort()
+    controller = null
+    results.replaceChildren()
+    message('')
+  }
+  function disconnect() {
+    reset()
+    token = ''
+    $('token').value = ''
+    filters.replaceChildren()
+    $('desk').hidden = $('disconnect').hidden = true
+    $('login').hidden = false
+  }
+  $('disconnect').onclick = disconnect
+  window.addEventListener('pagehide', disconnect)
+  async function load(path, render) {
+    reset()
+    const current = controller = new AbortController()
+    const timer = setTimeout(() => current.abort(), 30000)
+    message('Loading…')
+    try {
+      const response = await fetch(path, {
+        headers: path === '/health' ? {} : {Authorization:'Bearer '+token},
+        signal:current.signal, credentials:'omit', redirect:'error', cache:'no-store'
+      })
+      if (current !== controller) return
+      if (!response.ok) {
+        if (response.status === 401) {
+          disconnect()
+          message('Access token invalid or expired. Connect again.',true)
+        } else {
+          message(({403:'Access denied by server policy.',404:'No matching observation available.',
+            422:'Check the inputs and allowed scan size.',429:'Request limit reached. Try again later.'
+          })[response.status] || 'Data unavailable (HTTP '+response.status+').',true)
+        }
+        return
+      }
+      const body = response.status === 204 ? null : await response.json()
+      if (current !== controller) return
+      message('')
+      render(body)
+    } catch {
+      if (controller !== current) return
+      results.replaceChildren()
+      message(current.signal.aborted ? 'Request timed out.' : 'Unable to load or interpret data.',true)
+    } finally { clearTimeout(timer) }
+  }
+  $('login').onsubmit = event => {
+    event.preventDefault()
+    if (!window.isSecureContext) return message('Use HTTPS or localhost to connect.',true)
+    token = $('token').value.trim()
+    $('token').value = ''
+    load('/dashboard/session', () => {
+      $('login').hidden = true
+      $('desk').hidden = $('disconnect').hidden = false
+      show('Discovery')
+    })
+  }
+
+  const money = x => x == null ? '—' : Number(x).toLocaleString('en-US',{style:'currency',currency:'USD'})
+  const percent = x => x == null ? '—' : (100*x).toFixed(2)+'%'
+  const stamp = x => x ? new Date(x).toISOString().replace('T',' ').slice(0,19)+' UTC' : 'Unknown time'
+  const label = x => String(x).replaceAll('_',' ')
+  const note = text => add(results,'p',text)
+  function stats(values) {
+    const group = add(results,'div',null,'stats')
+    for (const [name,value] of Object.entries(values)) {
+      const card = add(group,'div')
+      add(card,'small',name)
+      add(card,'b',value ?? '—')
+    }
+  }
+  function table(headers, rows) {
+    if (!rows.length) return note('No records returned.')
+    const panel = add(results,'div',null,'panel')
+    panel.tabIndex = 0
+    const grid = add(panel,'table')
+    const head = grid.createTHead().insertRow()
+    headers.forEach(h => add(head,'th',h))
+    const body = grid.createTBody()
+    for (const row of rows) {
+      const tr = body.insertRow()
+      row.forEach(value => add(tr,'td',value ?? '—'))
+    }
+  }
+  function discovery(data) {
+    note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+' · Snapshot only')
+    stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
+      Eligible:data.eligible_count, Returned:data.opportunities.length})
+    note('Ranked by '+label(data.profile)+'. Probabilities and net P&L are model estimates. Portfolio review required.')
+    if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
+    data.opportunities.forEach((item,index) => {
+      const leg = item.opportunity || item
+      const details = add(results,'details')
+      add(details,'summary','#'+(index+1)+'  '+label(leg.strategy)+'  ·  '+leg.expiration+
+        '  ·  '+percent(leg.net_probability_of_profit)+' net POP  ·  '+money(leg.expected_net_pnl)+' expected')
+      add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
+        ' · Commission '+money(leg.commission_cost)+' · Expected return on risk '+percent(leg.expected_return_on_risk))
+      if (item.opportunity) {
+        for (const side of ['long','short']) {
+          const quote = leg[side+'_quote']
+          add(details,'p',side+' · '+quote.contract.contract_symbol+' · Bid '+money(quote.bid)+' / Ask '+money(quote.ask))
+        }
+      } else add(details,'p',leg.contract_symbol+' · Entry '+money(leg.entry_price)+' · Quote '+stamp(leg.quote_timestamp))
+    })
+  }
+  function alerts(page=0, identity=null) {
+    const args = new URLSearchParams({...identity,limit:20,offset:page*20})
+    load('/api/v1/alerts'+(identity?'/history':'')+'?'+args, data => {
+      const rows = identity ? data : data.items
+      if (identity) button(results,'Back to open alerts',()=>alerts())
+      note((identity?'Episode history, oldest first':data.total+' open alerts')+' · Page '+(page+1))
+      if (!rows.length) note('No episodes on this page. Monitoring coverage is unknown.')
+      for (const row of rows) {
+        const box = add(results,'article',null,'panel')
+        add(box,'small',row.severity+' · '+row.status+' · '+(row.underlying_symbol || 'Portfolio'))
+        add(box,'h3',label(row.metric))
+        add(box,'p',row.message)
+        const o = row.observation
+        add(box,'p','Observed '+stamp(o?.observed_at)+' · '+(o?.is_current_verified?'Verified in last stored cycle':'Unverified or historical')+
+          ' · Last verified '+stamp(o?.last_verified_at))
+        add(box,'p','Latest stored cycle '+stamp(o?.latest_cycle_at)+' · Financial evaluation '+
+          (o?.financial_evaluation_available == null ? 'unknown' : o.financial_evaluation_available ? 'available' : 'unavailable'))
+        if (!identity) button(box,'View history',()=>alerts(0,{
+          category:row.category,metric:row.metric,underlying_symbol:row.underlying_symbol??'',position_id:row.position_id??''
+        }))
+      }
+      if (page) button(results,'Previous',()=>alerts(page-1,identity))
+      if (identity ? rows.length===20 : (page+1)*20<data.total) button(results,'Next',()=>alerts(page+1,identity))
+    })
+  }
+  const research = {
+    Holdings:['accounts','Account alias',data=>{
+      const i = data.inventory
+      note('Imported '+stamp(i.observed_at)+' · Pending reviews '+data.pending_review.length)
+      stats({Liquidation:money(i.liquidation_value),Cash:money(i.cash),'Buying power':money(i.buying_power),Maintenance:money(i.maintenance_requirement)})
+      table(['Symbol','Type','Quantity','Average','Value','Unrealized'],i.holdings.map(h=>
+        [h.symbol,h.asset,h.quantity,money(h.average_price),money(h.market_value),money(h.unrealized_pnl)]))
+    }],
+    'Market context':['context','Symbol',data=>{
+      note(data.symbol+' · Archived '+stamp(data.as_of)+' · Last close '+stamp(data.last_close_at))
+      stats({Regime:data.regime,'Realized volatility':percent(data.annualized_realized_volatility),
+        'IV rank':percent(data.iv_rank),'IV percentile':percent(data.iv_percentile)})
+      table(['Expiry','DTE','ATM IV','Put − call skew','Contracts'],data.terms.map(t=>
+        [t.expiration,t.calendar_dte,percent(t.atm_iv),percent(t.put_minus_call_skew),t.contracts]))
+      if (data.events == null) note('Calendar coverage unavailable.')
+      else table(['Next 7 days','Time'],data.events.map(e=>[e.name,stamp(e.occurs_at)]))
+    }],
+    Assessments:['assessments','Run ID',data=>{
+      note(data.symbol+' · Archived '+stamp(data.as_of)+' · Model selection '+label(data.status))
+      note('Research only. Portfolio review required. Execution disabled.')
+      note(data.explanation)
+      table(['Rank','Strategy','Contracts','Net POP','Expected','Max loss'],data.evidence.map(e=>
+        [e.rank,label(e.strategy),e.contracts.join(' / '),percent(e.net_pop),money(e.expected_net_pnl),money(e.maximum_loss)]))
+    }],
+    Replays:['replays','Run ID',data=>{
+      note(data.symbol+' · Offline replay '+stamp(data.as_of)+' · Universe unverified')
+      const o = data.overall
+      stats({Trials:o.trials,Completed:o.completed,'Net result':money(o.realized_net),'Closed drawdown':money(o.closed_trade_drawdown)})
+      for (const [reason,count] of Object.entries(o.exclusions)) note(label(reason)+' excluded · '+count)
+      table(['Holdout start','Completed','Censored','Net result','Win rate'],data.windows.map(w=>
+        [stamp(w.start),w.test.completed,w.censored,money(w.test.realized_net),percent(w.test.win_rate)]))
+    }]
+  }
+  function field(title,name,value) {
+    const wrap = add(filters,'label',title)
+    const input = add(wrap,Array.isArray(value)?'select':'input')
+    input.name = name
+    input.required = true
+    if (Array.isArray(value)) {
+      for (const option of value) add(input,'option',label(option)).value = option
+    } else if (typeof value === 'number') {
+      Object.assign(input,{type:'number',min:0,max:365,value})
+    } else {
+      input.value = value
+      input.pattern = '[A-Za-z0-9_.\\-]{1,64}'
+    }
+  }
+  function show(view) {
+    reset()
+    active = view
+    $('title').textContent = view
+    for (const tab of document.querySelectorAll('nav button'))
+      tab.setAttribute('aria-current',String(tab.textContent === view))
+    filters.replaceChildren()
+    if (view === 'Discovery') {
+      field('Symbol','symbol','SPY')
+      field('Strategy','strategies',['bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
+      field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
+      field('Min DTE','min_dte',7)
+      field('Max DTE','max_dte',60)
+      note('Choose a strategy and expiration range. Short options require server permission. Unbounded losses are excluded.')
+    } else if (research[view]) {
+      field(research[view][1],'key',view==='Market context'?'SPY':'')
+    }
+    add(filters,'button',view==='Discovery'?'Scan':research[view]?'Load archive':'Refresh')
+    if (view==='Alerts') alerts()
+    if (view==='Health') health()
+  }
+  function health() {
+    load('/health',data=>note('API process · '+data.status+' · Checked '+stamp(Date.now())+
+      '. Database, broker and monitoring coverage are not tested here.'))
+  }
+  filters.onsubmit = event => {
+    event.preventDefault()
+    const args = new URLSearchParams(new FormData(filters))
+    if (active==='Alerts') return alerts()
+    if (active==='Health') return health()
+    if (active==='Discovery') {
+      const symbol = args.get('symbol').toUpperCase()
+      args.delete('symbol')
+      if (!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(symbol) || +args.get('min_dte') > +args.get('max_dte')) {
+        reset()
+        return message('Check symbol and DTE range.',true)
+      }
+      const single = /^(long|short)_/.test(args.get('strategies'))
+      load('/api/v1/opportunities/'+(single?'standalone/':'')+symbol+'?'+args, discovery)
+    } else {
+      const key = args.get('key')
+      if (key==='.' || key==='..') return message('Invalid archive key.',true)
+      const [path,,render] = research[active]
+      load('/api/v1/research/'+path+'/'+encodeURIComponent(key),render)
+    }
+  }
+  filters.oninput = reset
+  for (const view of views) button(document.querySelector('nav'),view,()=>show(view))
+})()

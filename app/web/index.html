@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Options desk · PXM XT</title>
+<link rel="stylesheet" href="/dashboard/dashboard.css">
+<script defer src="/dashboard/dashboard.js"></script>
+</head>
+<body>
+<header><strong><i aria-hidden="true">◩</i> PXM XT</strong> <span>Options desk</span>
+<button hidden id="disconnect">Disconnect</button></header>
+<main>
+<form id="login" autocomplete="off">
+<small>SECURE ACCESS &nbsp; / &nbsp; READ ONLY</small>
+<h1>Connect to your desk</h1>
+<p>Use an Authentik access token for this API. It stays in memory until you disconnect or leave the page.</p>
+<label>Access token<input required id="token" type="password" autocomplete="off" spellcheck="false"></label>
+<button>Connect</button>
+</form>
+<section hidden id="desk">
+<nav aria-label="Workspace"></nav>
+<h1 id="title"></h1>
+<form id="filters"></form>
+</section>
+<p role="status" id="status"></p>
+<section id="results" aria-label="Results"></section>
+</main>
+</body></html>

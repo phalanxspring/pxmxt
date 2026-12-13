@@ -1,0 +1,48 @@
+"""Run manually with python tests/dashboard_smoke.py using isolated local Firefox."""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Thread
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+web = root / "app/web"
+files = {
+    "/": ("text/html", (web / "index.html").read_text().replace(
+        "</head>", '<script defer src="/test.js"></script></head>')),
+    "/dashboard/dashboard.js": ("text/javascript", (web / "dashboard.js").read_text()),
+    "/dashboard/dashboard.css": ("text/css", (web / "dashboard.css").read_text()),
+    "/test.js": ("text/javascript", (root / "tests/dashboard_browser.js").read_text()),
+}
+done = Event()
+reports = []
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/report/"):
+            reports.append(self.path)
+            self.send_response(204)
+            self.end_headers()
+            done.set()
+            return
+        if self.path not in files:
+            self.send_error(404)
+            return
+        mime, body = files[self.path]
+        self.send_response(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as profile, HTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        with subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
+                               f"http://127.0.0.1:{server.server_port}/"]) as browser:
+            try:
+                assert done.wait(20) and reports == ["/report/passed"], reports
+            finally:
+                browser.terminate()
+                server.shutdown()

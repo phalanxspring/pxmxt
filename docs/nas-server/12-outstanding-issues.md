@@ -58,3 +58,7 @@ Older market data/scanner review items are historical; the E.6 checkpoint supers
 - Historical universe coverage and forecast creation times remain unverified. An availability cutoff cannot establish survivorship-free input. Acquire independently timestamped chains, corporate actions and forecasts before statistical validation. No fitted calibration, profitability evidence, intratrade marks or fill guarantees. The short ITM endpoint exclusion cannot model intervening early assignment, exercise or settlement.
 - Validate actual fee schedules, daily bar revisions, IV comparability and calendar coverage. External event feeds are absent. The regime heuristic needs independent evaluation.
 - Local inference tested with fakes only. Verify server compatibility, latency and comparison usefulness separately. Model agreement with the default is not a quality score. No trade recommendation is approved. Production migration, PostgreSQL concurrency and operational validation remain separate.
+
+## L.15 first slice
+
+The initial read-only dashboard supersedes the earlier inventory note that UI development had not started. Replace manual development token entry with an approved Authentik browser flow before rollout. Review shared monitoring scope for multi-user use. Add owner-scoped portfolio analytics, Greeks, limits and stress views, server-derived expiration countdowns and configuration. Verify accessibility, mobile layouts and end-to-end identity integration. Current smoke coverage is synthetic Firefox only.

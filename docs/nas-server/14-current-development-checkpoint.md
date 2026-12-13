@@ -72,3 +72,7 @@ L.10.8 published in a027861. Read-only account development passed 18,748 tests. 
 ## L.15 UI entry point | December 13, 2026
 
 L.11 published in a0d2fde. Offline replay, market context and research-only comparisons passed the 18,774-test regression in document 10. The next development slice is the authenticated web application. UI implementation has not begun. Use the authenticated API and synthetic fixtures, show observation time and unknown states, and preserve separate portfolio risk review. See documents 12, 13 and 16. The owner authorized tested commits and pushes through this handoff. No production, brokerage or live inference activity was performed.
+
+## L.15 first dashboard implementation | December 13, 2026
+
+Development now includes /dashboard with seven read-only views and a temporary in-memory bearer flow. The software regression passed 18,775 tests plus 25 subtests. See document 16 for use and document 12 for remaining UI and authentication work. No deployment performed.

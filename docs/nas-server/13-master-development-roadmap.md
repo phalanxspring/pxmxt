@@ -379,3 +379,7 @@ Recommended order (new organizational proposal): 1. Read-only repository and dep
 ## Development sequencing | December 13, 2026
 
 L.11–14 have a read-only software path for synthetic and imported observations. Document 12 tracks outstanding validation and modeling work. L.15 can begin against these contracts with test fixtures. Start with authenticated navigation, discovery and detail views, explicit freshness, access failures and unavailable data. Then add holdings and risk, alert history and expiry, contextual research, configuration and health. Keep brokerage execution and production deployment outside this UI work.
+
+### L.15 in progress
+
+The first dashboard slice covers discovery and detail, archived positions, alert history, research and process health. Next, surface owner-scoped portfolio risk and server-derived timing with explicit unavailable states. See document 12 for remaining work.
