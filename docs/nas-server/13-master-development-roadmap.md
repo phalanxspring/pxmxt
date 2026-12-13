@@ -1,0 +1,377 @@
+# Master development roadmap
+
+## Remaining L.10.8 Development
+
+### E.7 — Database and API Compatibility
+
+Current active development boundary.
+
+Proposed development sequence:
+
+#### E.7.1 — Database and API Contract Audit
+
+Perform a read-only inspection of:
+
+- Alert API routes.
+- Alert response schemas.
+- Lifecycle services.
+- Lifecycle repositories.
+- Historical observation repositories.
+- Monitoring snapshot repositories.
+- Alert change repositories.
+- Database models.
+- Database timestamp types.
+- Monitoring completeness models.
+- Monitoring orchestration.
+- Expiration alert generation.
+- Authentication dependencies.
+- Existing API tests.
+- Existing OpenAPI contracts.
+- Pagination behavior.
+- Query performance.
+
+#### E.7.2 — Exact Alert Identity and Historical Observation Retrieval
+
+Ensure correct handling of:
+
+- Portfolio-level identities.
+- Underlying-level identities.
+- Position-level identities.
+- Exact position identifiers.
+- Historical observation provenance.
+- Duplicate and ambiguous observation rejection.
+- Verified lifecycle observations.
+
+#### E.7.3 — UTC Timestamp Serialization and Response Integrity
+
+Ensure:
+
+- UTC normalization.
+- Microsecond preservation.
+- Consistent serialization.
+- Accurate observation timestamps.
+- Lifecycle timestamp integrity.
+- Backward-compatible API behavior.
+
+#### E.7.4 — Monitoring Completeness and Observation Freshness
+
+Distinguish:
+
+- Latest monitoring cycle.
+- Latest verified observation.
+- Historical observations.
+- Current evaluation availability.
+- Unavailable financial evaluations.
+- Explicit clearance evidence.
+- Unverified or incomplete observations.
+
+Do not present retained historical values as fresh financial measurements.
+
+#### E.7.5 — Expiration Alert API Compatibility
+
+Expose and validate:
+
+- Expiration proximity.
+- Imminent expiration.
+- Expiration reconciliation requirements.
+- Expiration timing unavailability.
+- Position-scoped expiration alerts.
+
+#### E.7.6 — Authentication, Pagination and Backward Compatibility
+
+Preserve:
+
+- Authentik authentication.
+- Existing API protection.
+- Existing endpoint functionality.
+- Deterministic pagination.
+- Resource limits.
+- Appropriate error responses.
+
+#### E.7.7 — Database Query Performance and Resource Limits
+
+Evaluate:
+
+- Query counts.
+- Historical observation retrieval.
+- Large lifecycle inventories.
+- Pagination efficiency.
+- Composite identity matching.
+- Database parameter limits.
+- Memory consumption.
+- SQLite behavior.
+- PostgreSQL compatibility.
+
+#### E.7.8 — Permanent API Integration Regression
+
+Develop permanent regression coverage for confirmed API requirements.
+
+#### E.7.9 — Integrated Acceptance Validation
+
+Perform:
+
+- Targeted regression.
+- Full platform regression.
+- Performance validation.
+- Migration graph validation.
+- Dependency validation.
+- Source integrity validation.
+- Git working-tree review.
+
+The E.7 subdivision is provisional. Refine it based on confirmed source findings rather than assuming every proposed phase requires implementation.
+
+### E.8 — Integrated Portfolio and Risk Validation
+
+Validate the complete portfolio, expiration, risk, monitoring, persistence, and API architecture.
+
+### F — Zero-DTE Opportunity Discovery API
+
+Complete same-day opportunity discovery through the authenticated API.
+
+Correct any remaining minimum-DTE restrictions that prevent valid 0DTE requests.
+
+Preserve market-session and remaining-time safeguards.
+
+### G — Standalone Options Opportunity Discovery
+
+Implement opportunity discovery and ranking for:
+
+- Long calls.
+- Long puts.
+- Short calls.
+- Short puts.
+
+Preserve the existing vertical spread architecture.
+
+Implement appropriate standalone economics, probability, risk, liquidity, and ranking policies.
+
+### H — Comprehensive 0–7 DTE Regression
+
+Validate all eight strategies across:
+
+- DTE 0 through 7.
+- Longer-duration compatibility.
+- Intraday valuation.
+- Expiration boundaries.
+- Market holidays.
+- Early closures.
+- DST transitions.
+- Numerical extremes.
+- Financial data failures.
+- Risk monitoring.
+- API serialization.
+- Resource limits.
+
+### I — Final L.10.8 Acceptance
+
+Complete the consolidated architecture review, permanent regression validation, documentation checkpoint, and explicitly authorized Git commit.
+
+## Proposed Longer-Term Development Roadmap
+
+The following milestone numbering is provisional and must be reconciled with the original master project roadmap.
+
+### L.11 — Brokerage and Portfolio Management
+
+- Schwab account integration.
+- Account balance retrieval.
+- Broker-reported buying power.
+- Brokerage position retrieval.
+- Position normalization.
+- Persistent portfolio holdings.
+- Transaction history.
+- Realized and unrealized P&L.
+- Brokerage margin requirements.
+- Position synchronization.
+- Exercise reconciliation.
+- Assignment reconciliation.
+- Expiration and settlement reconciliation.
+- Corporate action handling.
+- Portfolio-aware opportunity selection.
+
+### L.12 — Historical Data and Statistical Validation
+
+- Historical options chains.
+- Historical bid/ask data.
+- Intraday historical options data.
+- Historical implied volatility.
+- Realistic execution modeling.
+- Slippage modeling.
+- Commission and fee validation.
+- Early assignment and exercise modeling.
+- Backtesting.
+- Walk-forward testing.
+- Out-of-sample validation.
+- Probability-of-profit calibration.
+- Expected-value calibration.
+- Drawdown analysis.
+- Tail-risk analysis.
+- Market regime performance.
+- Look-ahead and survivorship bias prevention.
+
+Historical options data availability may require an additional provider or paid subscription.
+
+Passing software tests must not be interpreted as evidence of trading profitability.
+
+### L.13 — Market Intelligence
+
+- Market regime classification.
+- Realized volatility.
+- Implied volatility rank and percentile.
+- Volatility skew.
+- Volatility term structure.
+- Economic calendar.
+- Earnings calendar.
+- Technical indicators.
+- Intraday market conditions.
+- Market liquidity.
+- Correlation analysis.
+- Event-risk assessment.
+
+### L.14 — AI-Assisted Trading Intelligence
+
+Integrate the existing local LLM infrastructure with deterministic financial analytics.
+
+Develop:
+
+- Structured AI response schemas.
+- Financial evidence attribution.
+- Market context analysis.
+- Opportunity explanations.
+- Strategy comparison.
+- Recommendation persistence.
+- Hallucination safeguards.
+- Model evaluation.
+- Inference timeouts.
+- Deterministic fallback behavior.
+- Final deterministic risk gates.
+
+The LLM must never override a failed financial risk check.
+
+### L.15 — Authenticated Web Application and Dashboard
+
+Develop a usable interface providing:
+
+- Opportunity discovery.
+- Ranked opportunities.
+- Individual trade analysis.
+- Portfolio holdings.
+- Portfolio Greeks.
+- Risk exposure.
+- Stress testing.
+- Risk limits.
+- Alert monitoring.
+- Alert history.
+- Expiration countdowns.
+- AI assessments.
+- Historical performance.
+- Configuration.
+- System health.
+- Data freshness and availability indicators.
+
+### L.16 — Production Operations and Security
+
+- Background market data services.
+- Scheduled portfolio monitoring.
+- Market-session-aware scheduling.
+- Production database deployment.
+- PostgreSQL runtime validation.
+- Database concurrency validation.
+- Backup procedures.
+- Restore testing.
+- Service recovery.
+- Structured logging.
+- Health monitoring.
+- Resource monitoring.
+- Notifications.
+- Secret management.
+- Authorization review.
+- API rate limiting.
+- Deployment procedures.
+- Rollback procedures.
+- Security review.
+
+Review host memory and swap usage before enabling continuous production workloads.
+
+### L.17 — Live Observation-Only Operation
+
+Operate the platform against live market data without submitting orders.
+
+Validate:
+
+- Live Schwab connectivity.
+- Brokerage portfolio synchronization.
+- Live opportunity discovery.
+- Financial data quality.
+- Recommendation history.
+- Hypothetical fills.
+- Forward performance.
+- Probability calibration.
+- Monitoring during actual market sessions.
+- 0DTE expiration behavior.
+- OAuth recovery.
+- Market data outage handling.
+- Operational recovery.
+- Notification delivery.
+
+### L.18 — Paper Trading and Simulated Execution
+
+- Order construction.
+- Multi-leg order validation.
+- Simulated order submission.
+- Realistic fill simulation.
+- Partial fills.
+- Order cancellation.
+- Order replacement.
+- Duplicate-order prevention.
+- Position reconciliation.
+- Execution audit history.
+- Emergency shutdown.
+- Portfolio risk revalidation.
+
+Do not assume all simulated orders fill at theoretical midpoint prices.
+
+### L.19 — Separately Authorized Live Order Execution
+
+Only develop and enable live execution after explicit authorization and sufficient operational and statistical validation.
+
+Required safeguards include:
+
+- Broker order preview.
+- Broker buying-power verification.
+- Final quote freshness validation.
+- Order quantity restrictions.
+- Exposure limits.
+- Separate uncovered-option permissions.
+- Daily loss limits.
+- Duplicate submission protection.
+- Order-state reconciliation.
+- Execution audit history.
+- Emergency kill switch.
+- Automatic suspension during critical dependency failures.
+- Human approval during initial live execution.
+
+Fully autonomous trading is optional and requires separate consideration and authorization.
+
+## Practical Platform Readiness Objectives
+
+Do not treat full autonomous trading as a prerequisite for useful operation.
+
+Progressively establish the following readiness levels:
+
+1. Development analytics.
+2. Manual financial research assistant.
+3. Daily observation and portfolio monitoring.
+4. Statistically validated trading decision support.
+5. Human-approved live execution.
+6. Optional autonomous execution.
+
+The current platform has reached the development analytics stage.
+
+The next practical target is a reliable manual research assistant, followed by observation-only portfolio monitoring.
+
+Prioritize obtaining useful, safe functionality without prematurely enabling real-money execution.
+
+Earlier roadmap proposal (historical)
+
+# Master development roadmap
+Recommended order (new organizational proposal): 1. Read-only repository and deployment inventory. 2. Audit existing scanner, filters and ranking; add missing integration rather than duplicate. 3. End-to-end mocked provider-to-ranked-candidate workflow and authenticated API. 4. Position ingestion and persistence integrated with monitoring. 5. Historical options data and realistic simulation, calibration and outcome logging. 6. Market context and LLM structured assessment with deterministic risk gates. 7. Dashboard and human approval audit trail. 8. Live Schwab verification after approval; observation-only operation first. 9. Separately authorized execution design if desired. 10. Hardware migration after benchmarks. Infrastructure backup/security verification can proceed independently.

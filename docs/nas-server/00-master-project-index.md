@@ -1,0 +1,33 @@
+# NAS SERVER — Codex project context
+
+Repository: phalanxspring/pxmxt. Local NASDAQ checkout: /home/nodeadmin/trading-platform.
+
+Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 15-development-standards.md and 18-next-task-e7-1.md. Use 01 for requirements, 09 and 16 for architecture, 11 for decisions, 12 for backlog, 13 for roadmap and 17 for operational readiness. Files 02–08 and 10 retain historical source evidence and infrastructure context.
+
+## Source reconciliation
+- Latest master continuation directive supplies E.6 acceptance and next milestone. Older checkpoint 5197f78 is historical.
+- Duplicate encoded history and development evidence source files were byte-identical and consolidated.
+- Earlier numbered documents were preserved or combined with the late directive. This is a documentation handoff from available evidence, not an exhaustive reconstruction of missing transcripts.
+- Historical scripts and raw economic diagnostics were excluded from this documentation package. The committed repository is authoritative for code; original sources remain available for targeted history investigation.
+- No production credentials, token files, databases, or executable installation scripts are included. Historical links are references; do not assume access to them.
+- See 14 for what has and has not been verified. See 15 for continued documentation maintenance.
+
+## Document inventory
+- [01-original-objectives.md](01-original-objectives.md)
+- [02-project-history.md](02-project-history.md)
+- [03-hardware-architecture.md](03-hardware-architecture.md)
+- [04-proxmox-infrastructure.md](04-proxmox-infrastructure.md)
+- [05-network-architecture.md](05-network-architecture.md)
+- [06-storage-and-backup.md](06-storage-and-backup.md)
+- [07-security-architecture.md](07-security-architecture.md)
+- [08-ai-infrastructure.md](08-ai-infrastructure.md)
+- [09-trading-platform-architecture.md](09-trading-platform-architecture.md)
+- [10-development-evidence.md](10-development-evidence.md)
+- [11-architectural-decisions.md](11-architectural-decisions.md)
+- [12-outstanding-issues.md](12-outstanding-issues.md)
+- [13-master-development-roadmap.md](13-master-development-roadmap.md)
+- [14-current-development-checkpoint.md](14-current-development-checkpoint.md)
+- [15-development-standards.md](15-development-standards.md)
+- [16-trading-platform-technical-reference.md](16-trading-platform-technical-reference.md)
+- [17-production-readiness-criteria.md](17-production-readiness-criteria.md)
+- [18-next-task-e7-1.md](18-next-task-e7-1.md)

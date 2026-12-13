@@ -1,0 +1,51 @@
+# Outstanding issues
+
+## Known Outstanding Issues and Limitations
+
+At the current committed baseline:
+
+- Database and API compatibility integration remains incomplete.
+- API observation freshness representation requires inspection and integration.
+- Exact historical observation retrieval requires API-level validation.
+- Zero-DTE opportunity discovery API support remains incomplete.
+- Standalone option opportunity discovery remains incomplete.
+- Comprehensive final 0–7 DTE integration validation remains outstanding.
+- Live Schwab connectivity requires operational verification.
+- Brokerage portfolio synchronization remains outstanding.
+- Actual exercise, assignment, and settlement reconciliation remain outstanding.
+- Historical options data availability remains unresolved.
+- Statistical strategy validation remains outstanding.
+- Probability-of-profit calibration remains outstanding.
+- Expected-value calibration remains outstanding.
+- Realistic execution validation remains outstanding.
+- Live PostgreSQL runtime verification remains outstanding.
+- Production database migration has not been authorized.
+- Production API service remains inactive.
+- Two dependency deprecation warnings remain.
+- Production operational readiness remains incomplete.
+- User-facing dashboard development remains outstanding.
+- Paper trading remains outstanding.
+- Live execution remains unauthorized.
+- Existing project documentation requires reconstruction and reconciliation.
+
+The known dependency warnings concern:
+
+- `websockets.legacy` deprecation.
+- Future `schwab-py` version 2 interface changes.
+
+Do not unnecessarily modify validated dependencies merely to eliminate warnings.
+
+Evaluate dependency upgrades through a separately bounded compatibility review.
+
+## Infrastructure and historical review backlog
+
+- Missing transcripts 0,6,14 and unavailable embedded pasted attachments.
+- Verify full backup and restore, live storage health, network topology and greeter recovery.
+- Review exposed historical credential and rotate if active.
+- Schwab application submitted (74); live access/approval not established in archive.
+- Audit existing scanner/ranking/filter interfaces before any new generator.
+- Review quote freshness, retrieval vs source timestamps, expiration and multiplier compatibility, commission-adjusted outcomes, American assignment limitations.
+- Portfolio position ingestion/persistence, market regime, calibrated prediction, historical option data, AI workflow, approval and dashboard require inventory and implementation as appropriate.
+These are review items, not confirmed defects unless specifically documented.
+
+Older market data/scanner review items are historical; the E.6 checkpoint supersedes prior implementation-status claims. Reconcile against source before treating a review item as an active defect. Verify the remote commit, cloud or local Codex environment, and documentation installation.

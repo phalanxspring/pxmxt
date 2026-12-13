@@ -1,0 +1,4 @@
+# Security architecture
+21–24: PAM U2F PIN/touch and custom LightDM greeter development; 24 source shows greeter code changes, not final production acceptance. 25 remote SSH discussion. 66 user explicitly selects existing Authentik and HTTPS through existing tunnel. 67–73 OIDC/JWKS, device flow, origin firewall and Cloudflare API integration. Public API health/auth tests appear in historical work; verify current service configuration and authenticated/unauthenticated behavior. Historical transcript 68 contains apparent credential material: rotate if active; never reproduce it. Preserve recovery login and avoid exposing raw RDP or inference endpoints publicly.
+
+Historical source inventory, not current runtime verification. See the current checkpoint and outstanding issues for later developments.
