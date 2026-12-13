@@ -521,7 +521,11 @@ def test_provider_exception_details_not_exposed(
 def test_authentication_precedes_quality_evaluation(
     quality_api,
     headers,
+    monkeypatch,
 ):
+    monkeypatch.setenv("AUTHENTIK_ISSUER", "https://auth.invalid")
+    monkeypatch.setenv("AUTHENTIK_AUDIENCE", "test")
+    monkeypatch.setenv("AUTHENTIK_JWKS_URL", "https://auth.invalid/jwks")
     client, provider, factory = quality_api
 
     provider.get_option_chain.return_value = (

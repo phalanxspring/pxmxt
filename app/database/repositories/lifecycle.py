@@ -280,6 +280,9 @@ def get_alert_lifecycle(
 def get_alert_lifecycle_history(
     session: Session,
     alert_key: tuple[str, str, str, str],
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[PortfolioAlertLifecycle]:
     """Retrieve all lifecycle episodes for one stable alert identity."""
     if not isinstance(alert_key, tuple) or len(alert_key) != 4:
@@ -299,6 +302,8 @@ def get_alert_lifecycle_history(
             PortfolioAlertLifecycleRecord.first_seen_at,
             PortfolioAlertLifecycleRecord.id,
         )
+        .limit(limit)
+        .offset(offset)
     )
 
     records = session.execute(statement).scalars().all()

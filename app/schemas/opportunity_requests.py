@@ -50,13 +50,13 @@ class OpportunityDiscoveryRequest(BaseModel):
 
     min_dte: int = Field(
         default=7,
-        ge=1,
+        ge=0,
         le=365,
     )
 
     max_dte: int = Field(
         default=60,
-        ge=1,
+        ge=0,
         le=365,
     )
 
@@ -148,11 +148,11 @@ class OpportunityDiscoveryRequest(BaseModel):
         le=100,
     )
 
-    @field_validator("minimum_remaining_seconds", mode="before")
+    @field_validator("min_dte", "max_dte", "minimum_remaining_seconds", mode="before")
     @classmethod
-    def reject_boolean_remaining_time(cls, value):
+    def reject_boolean_time(cls, value):
         if isinstance(value, bool):
-            raise ValueError("Minimum remaining seconds must be numeric.")
+            raise ValueError("Time parameters must be numeric.")
         return value
 
     @model_validator(mode="after")

@@ -121,7 +121,7 @@ def test_request_supports_all_ranking_profiles(profile):
     [
         ("quantity", 0),
         ("quantity", 101),
-        ("min_dte", 0),
+        ("min_dte", -1),
         ("min_dte", 366),
         ("max_dte", 0),
         ("max_dte", 366),

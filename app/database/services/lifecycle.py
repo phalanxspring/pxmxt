@@ -160,10 +160,13 @@ def list_observed_alerts_page(
 def get_observed_alert_history(
     session: Session,
     alert_key: tuple[str, str, str, str],
+    *,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[ObservedEpisode]:
     _require_clean_session(session)
     with session.begin():
-        episodes = get_alert_lifecycle_history(session, alert_key)
+        episodes = get_alert_lifecycle_history(session, alert_key, limit=limit, offset=offset)
         return _observed_episodes(session, episodes)
 
 

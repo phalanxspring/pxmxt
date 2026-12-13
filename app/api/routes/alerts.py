@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
@@ -29,6 +29,11 @@ from app.schemas.alerts import (
 router = APIRouter(
     prefix="/api/v1/alerts",
     tags=["alerts"],
+    responses={
+        401: {"description": "Authentication required"},
+        503: {"description": "Authentication unavailable"},
+        500: {"description": "Observation integrity failure"},
+    },
     dependencies=[Depends(get_current_user)],
 )
 
@@ -102,7 +107,7 @@ def _present_alert(episode: ObservedEpisode) -> AlertResponse:
 def get_alerts(
     status: AlertLifecycleStatus | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     session: Session = Depends(get_db_session),
 ) -> AlertListResponse:
     """List open alerts, optionally filtered by lifecycle status."""
@@ -133,9 +138,11 @@ def get_alert_history(
     metric: str = Query(min_length=1, max_length=128),
     underlying_symbol: str = Query(default="", max_length=32),
     position_id: str = Query(default="", max_length=128),
+    limit: int | None = Query(default=None, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=2**63 - 1),
     session: Session = Depends(get_db_session),
 ) -> list[AlertResponse]:
-    """Retrieve all lifecycle episodes for one stable alert identity."""
+    """Retrieve episodes oldest first. Omit limit for legacy full history."""
 
     for name, value in (
         ("metric", metric),
@@ -147,13 +154,16 @@ def get_alert_history(
 
     alert_key = (category.value, metric, underlying_symbol, position_id)
     with _observation_errors():
-        episodes = get_observed_alert_history(session, alert_key)
+        episodes = get_observed_alert_history(session, alert_key, limit=limit, offset=offset)
     return [_present_alert(item) for item in episodes]
 
 
-@router.get("/{lifecycle_id:int}", response_model=AlertResponse)
+@router.get(
+    "/{lifecycle_id:int}", response_model=AlertResponse,
+    responses={404: {"description": "Alert lifecycle not found"}},
+)
 def get_alert(
-    lifecycle_id: int,
+    lifecycle_id: int = Path(le=2**63 - 1),
     session: Session = Depends(get_db_session),
 ) -> AlertResponse:
     """Retrieve one alert lifecycle episode."""

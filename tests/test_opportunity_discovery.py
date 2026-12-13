@@ -547,7 +547,7 @@ def test_discovery_rejects_mismatched_symbol(
         {"profile": "invalid"},
         {"quantity": 0},
         {"quantity": True},
-        {"min_dte": 0},
+        {"min_dte": -1},
         {"max_dte": 0},
         {"min_dte": 60, "max_dte": 7},
         {"limit": 0},

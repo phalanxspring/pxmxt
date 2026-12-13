@@ -546,7 +546,7 @@ def test_discovery_endpoint_applies_risk_filter(
         {"quantity": 0},
         {"quantity": 101},
         {"quantity": "invalid"},
-        {"min_dte": 0},
+        {"min_dte": -1},
         {"max_dte": 366},
         {"min_dte": 60, "max_dte": 30},
         {"strike_count": 0},

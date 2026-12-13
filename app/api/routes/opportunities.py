@@ -39,6 +39,7 @@ from app.services.opportunity_concurrency import (
 )
 from app.services.opportunity_discovery import (
     OpportunityDiscoveryService,
+    SameDaySessionClosed,
 )
 from app.services.opportunity_limits import (
     OpportunityResourceLimitError,
@@ -186,6 +187,11 @@ def discover_opportunities(
                         "discovery response."
                     ),
                 ) from exc
+
+    except SameDaySessionClosed as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": "same_day_session_closed"}
+        ) from exc
 
     except MarketCalendarError as exc:
         logger.exception("Market calendar resolution failed during discovery.")

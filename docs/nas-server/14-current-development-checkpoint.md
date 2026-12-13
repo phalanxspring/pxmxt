@@ -4,7 +4,7 @@ Assembled December 13, 2026 from the December 8 master continuation directive an
 
 ## E.7 handoff — December 13, 2026
 
-GitHub main and NASDAQ matched e5e252a96bbbad7cd8d549f210e6c0199bae2194, a documentation-only child of the E.6 baseline. The owner accepted E.7.1 and requested integration and continued development. The original NASDAQ checkout at /home/nodeadmin/trading-platform now contains the verified E.7.2 and E.7.3 patches and E.7.4 observation metadata. These changes await review. They have not been committed or deployed. See [validation evidence](10-development-evidence.md) and [remaining work](12-outstanding-issues.md). The seven backups remain unchanged. The NAS SERVER/pxmxt clone retains the pre-integration E.7.3 state. Continue from the original checkout.
+GitHub main and NASDAQ matched e5e252a96bbbad7cd8d549f210e6c0199bae2194, a documentation-only child of the E.6 baseline. The owner accepted E.7.1 and requested integration and continued development. The original NASDAQ checkout at /home/nodeadmin/trading-platform now contains the verified E.7.2 and E.7.3 patches and E.7.4 observation metadata. These changes were committed as 6d6464a and pushed to main. No deployment was performed. See [validation evidence](10-development-evidence.md) and [remaining work](12-outstanding-issues.md). The seven backups remain unchanged. The NAS SERVER/pxmxt clone retains the pre-integration E.7.3 state. Continue from the original checkout.
 
 ## Accepted E.6 software checkpoint
 

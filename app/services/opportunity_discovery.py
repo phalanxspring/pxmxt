@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 from app.market_time import exchange_date
+from app.market_calendar import MarketCalendar, is_market_open
 from app.analytics.ranking import (
     RankedOpportunity,
     RankingConfig,
@@ -100,6 +101,10 @@ class OpportunityDiscoveryResult:
         return len(self.opportunities)
 
 
+class SameDaySessionClosed(RuntimeError):
+    """No scheduled regular session for same-day discovery at this instant."""
+
+
 class OpportunityDiscoveryService:
     """Coordinate market data, scanning, and ranking."""
 
@@ -161,8 +166,8 @@ class OpportunityDiscoveryService:
 
         for name, value, minimum in (
             ("quantity", config.quantity, 1),
-            ("min_dte", config.min_dte, 1),
-            ("max_dte", config.max_dte, 1),
+            ("min_dte", config.min_dte, 0),
+            ("max_dte", config.max_dte, 0),
             ("limit", config.limit, 1),
         ):
             if (
@@ -347,6 +352,13 @@ class OpportunityDiscoveryService:
             prepared
         )
 
+        # Before the open or after the scheduled close, keep only later dates.
+        scan_min = config.min_dte
+        if scan_min == 0 and not is_market_open(MarketCalendar.NYSE, evaluated_at):
+            if config.max_dte == 0:
+                raise SameDaySessionClosed
+            scan_min = 1
+
         scan_result = scan_opportunities(
             analytical_chain,
             strategies=config.strategies,
@@ -356,7 +368,7 @@ class OpportunityDiscoveryService:
             commission_per_contract_per_leg=(
                 config.commission_per_contract_per_leg
             ),
-            min_dte=config.min_dte,
+            min_dte=scan_min,
             max_dte=config.max_dte,
             min_volume=config.ranking.minimum_volume,
             min_open_interest=(

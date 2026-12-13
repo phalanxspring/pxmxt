@@ -219,3 +219,9 @@ E.7.4 adds exact observation context on all alert reads. The E.7.3 resolution as
 OpenAPI changed only by the optional observation property and its two supporting definitions. All three unauthenticated reads returned 401. SQLite returned 100 items in three statements and 1,050 historical episodes in four, at most 389 parameters per query in these probes. Evidence joins use exact identity indexes. Production load, PostgreSQL concurrency, wall-clock freshness and client adoption remain unverified. Compilation, dependency check and Alembic head verification passed.
 
 Full isolated regression passed 18,621 tests and 25 subtests in 126.01 seconds with zero failures and the two known warnings (websockets.legacy and schwab-py v2). No changes were staged, committed, pushed or deployed.
+
+## L.10.8 E.7.5–F | December 13, 2026
+
+6d6464a was published and verified on GitHub. Follow-up changes cover expiration through portfolio monitoring and API reads for eight strategies, optional history limit/offset with full legacy default, oversized integer rejection, documented auth failures and same-day spread requests. Set both DTE bounds to zero for same-day only. Outside the scheduled NYSE session this returns 503. Mixed windows skip the closed day. Minimum remaining time, contract eligibility and live quote quality checks remain in force. Negative minimum DTE replaces zero in rejection cases. The malformed-token test now supplies isolated Authentik settings.
+
+914 focused tests and 18,653 full tests passed with 25 subtests and the same two warnings. Full suite 128.13 s. Alembic head f2a84c71d905 and pip check passed. SQLite history remains unbounded when clients omit limit. PostgreSQL load, production sessions, profitability and live data remain unverified. Terminal evidence for this and following development is in ~/Downloads/e7-5-through-ui.txt.
