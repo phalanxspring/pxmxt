@@ -89,3 +89,13 @@ Maintain the project documentation update requirement throughout future developm
 **Current development starting point: L.10.8 E.7.1.**
 
 **Current authoritative Git checkpoint: 280648a.**
+
+## E.7.4 alert observation contract (working tree)
+
+List items, detail and history episodes include an additive `observation` object. Clients reading older payloads must treat absent metadata as unknown. All times are UTC. The original observed_value and threshold_value belong to the source episode. Never infer current financial success from a value, lifecycle status, HTTP success or the absence of a diagnostic on a page.
+
+- `observed_at` is the source snapshot evaluation time. `alert_created_at` remains the original creation time. `source_state` describes the exact category, metric, symbol and position at that snapshot. `last_verified_at` is the source time only when that identity was evaluated. It can describe an evaluated diagnostic and does not certify the full portfolio.
+- `latest_cycle_at` is the latest persisted monitoring instant, ordered by evaluation time then snapshot ID. `is_latest_cycle` compares snapshot IDs. Equal timestamps alone cannot prove identity. `latest_state` describes the same exact key in that cycle. States are evaluated, unavailable, or not_evaluated. Missing evidence in a completeness-aware cycle maps to not_evaluated. Null denotes a legacy snapshot with no completeness contract.
+- `latest_condition_cleared` reports explicit clearance for that key in the newest cycle. `resolution_confirmed` reports matching explicit monitoring clearance at this episode's resolution, even following reopening. Legacy implicit resolution supplies no such proof. Neither flag confirms broker settlement.
+- `financial_evaluation_available` is true only when the latest portfolio-wide financial unavailability condition was evaluated and explicitly cleared. An evaluated but uncleared diagnostic yields false. Without affirmative evaluation evidence the value is null.
+- `is_current_verified` requires an open episode sourced from the latest cycle, evaluated evidence for its exact identity and positive portfolio financial availability for non-expiration alerts. Expiration checks are independent. Evaluating a timing-unavailable diagnostic verifies the diagnostic only. This field does not measure elapsed wall time, market quote age, broker state or execution readiness. Check the latest cycle time separately.

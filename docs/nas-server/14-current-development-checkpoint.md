@@ -2,7 +2,11 @@
 
 Assembled December 13, 2026 from the December 8 master continuation directive and December 13 terminal audits. This is the last recorded software baseline, subject to verifying the actual checkout.
 
-## Authoritative Development Checkpoint
+## E.7 handoff — December 13, 2026
+
+GitHub main and NASDAQ matched e5e252a96bbbad7cd8d549f210e6c0199bae2194, a documentation-only child of the E.6 baseline. The owner accepted E.7.1 and requested integration and continued development. The original NASDAQ checkout at /home/nodeadmin/trading-platform now contains the verified E.7.2 and E.7.3 patches and E.7.4 observation metadata. These changes await review. They have not been committed or deployed. See [validation evidence](10-development-evidence.md) and [remaining work](12-outstanding-issues.md). The seven backups remain unchanged. The NAS SERVER/pxmxt clone retains the pre-integration E.7.3 state. Continue from the original checkout.
+
+## Accepted E.6 software checkpoint
 
 The following checkpoint supersedes older development checkpoints contained in the existing project documentation.
 
@@ -50,9 +54,9 @@ No remote Git push, production database migration, or production service restart
 
 
 ## Repository handoff
-- GitHub: https://github.com/phalanxspring/pxmxt (user reported push complete; exact remote ref unverified).
+- GitHub: https://github.com/phalanxspring/pxmxt (verified during E.7.1).
 - NASDAQ checkout: /home/nodeadmin/trading-platform.
 - Documentation-only commits may follow 280648a. Verify ancestry and diff against that baseline, and record the new documentation commit separately from the software baseline.
 - No regression suite was rerun while preparing documentation. No current production service check was performed.
 - Historical 5197f78 / 414 tests is superseded by this baseline.
-- E.7.1 remains pending until an audit report is accepted. No implementation authorization for E.7.2 is inferred.
+- Development authorization does not cover commits, pushes, production activity or brokerage execution.

@@ -5,8 +5,10 @@
 At the current committed baseline:
 
 - Database and API compatibility integration remains incomplete.
-- API observation freshness representation requires inspection and integration.
-- Exact historical observation retrieval requires API-level validation.
+- E.7.4 working changes distinguish latest-cycle and historical evidence. Require consumer adoption and a separate maximum-age policy before live use.
+- E.7.2 working changes address exact historical retrieval, duplicate attribution and SQLite expression depth. Review before acceptance.
+- Legacy consumers reading only observed_value can still mistake retained observations for current values. An evaluated availability diagnostic does not verify its underlying financial checks.
+- E.7.3 working changes enforce UTC for the five alert response timestamps. Review before acceptance. Later work includes oversized IDs and offsets, history length and memory limits, error documentation, Authentik test configuration isolation and concurrent read consistency. Benchmark repeated metrics on SQLite and PostgreSQL before proposing index changes.
 - Zero-DTE opportunity discovery API support remains incomplete.
 - Standalone option opportunity discovery remains incomplete.
 - Comprehensive final 0–7 DTE integration validation remains outstanding.

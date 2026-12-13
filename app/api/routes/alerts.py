@@ -1,27 +1,27 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
 from app.api.dependencies import get_db_session
-from app.database.models import (
-    MonitoringSnapshotRecord,
-    PortfolioAlertRecord,
-)
+from app.database.repositories.observations import HistoricalObservationError
 from app.database.services.lifecycle import (
-    get_alert_lifecycle_details,
-    get_alert_lifecycle_history_for_key,
-    list_open_alerts_page,
+    ObservedEpisode,
+    get_observed_alert,
+    get_observed_alert_history,
+    list_observed_alerts_page,
 )
+from app.monitoring.completeness import EvaluationState
 from app.monitoring.models import (
     AlertCategory,
     AlertLifecycleStatus,
-    PortfolioAlertLifecycle,
 )
 from app.schemas.alerts import (
     AlertListResponse,
+    AlertObservationResponse,
     AlertResponse,
 )
 
@@ -33,105 +33,53 @@ router = APIRouter(
 )
 
 
-def _alert_records_for_lifecycles(
-    session: Session,
-    lifecycles: list[PortfolioAlertLifecycle],
-) -> dict[int, PortfolioAlertRecord]:
-    """
-    Retrieve matching snapshot alert records for multiple lifecycles.
-
-    Uses one query for the entire collection rather than issuing
-    one query per lifecycle.
-
-    If multiple snapshot records match the same lifecycle identity
-    and timestamp, the record with the highest ID is selected.
-    """
-    if not lifecycles:
-        return {}
-
-    conditions = []
-
-    for lifecycle in lifecycles:
-        category, metric, underlying_symbol, position_id = (
-            lifecycle.alert_key
-        )
-
-        conditions.append(
-            and_(
-                MonitoringSnapshotRecord.evaluated_at
-                == lifecycle.last_seen_at,
-                PortfolioAlertRecord.category == category,
-                PortfolioAlertRecord.metric == metric,
-                PortfolioAlertRecord.underlying_symbol
-                == (underlying_symbol or None),
-                PortfolioAlertRecord.position_id
-                == (position_id or None),
-            )
-        )
-
-    statement = (
-        select(
-            PortfolioAlertRecord,
-            MonitoringSnapshotRecord.evaluated_at,
-        )
-        .join(
-            MonitoringSnapshotRecord,
-            PortfolioAlertRecord.snapshot_id
-            == MonitoringSnapshotRecord.id,
-        )
-        .where(or_(*conditions))
-        .order_by(PortfolioAlertRecord.id.desc())
-    )
-
-    rows = session.execute(statement).all()
-
-    alerts_by_key = {}
-
-    for alert, evaluated_at in rows:
-        key = (
-            evaluated_at,
-            alert.category,
-            alert.metric,
-            alert.underlying_symbol or "",
-            alert.position_id or "",
-        )
-
-        # Results are ordered by descending alert ID, so the first
-        # matching record is the newest one for this identity.
-        alerts_by_key.setdefault(key, alert)
-
-    return {
-        lifecycle.id: alerts_by_key.get(
-            (
-                lifecycle.last_seen_at,
-                lifecycle.alert_key[0],
-                lifecycle.alert_key[1],
-                lifecycle.alert_key[2],
-                lifecycle.alert_key[3],
-            )
-        )
-        for lifecycle in lifecycles
-    }
-
-
-def _present_alert(
-    lifecycle: PortfolioAlertLifecycle,
-    alert: PortfolioAlertRecord | None,
-) -> AlertResponse:
-    """Combine persisted alert data with its lifecycle state."""
-
-    if alert is None:
+@contextmanager
+def _observation_errors():
+    try:
+        yield
+    except HistoricalObservationError as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                "Alert lifecycle data has no matching monitoring "
-                "snapshot record"
-            ),
-        )
+            detail="Alert lifecycle has missing or ambiguous observation data",
+        ) from exc
 
+
+def _present_observation(episode: ObservedEpisode) -> AlertObservationResponse:
+    lifecycle, source = episode
+    evidence = source.evidence
+    if evidence is None:
+        raise HTTPException(status_code=500, detail="Missing monitoring context")
+
+    verified = evidence.source_state is EvaluationState.EVALUATED
+    latest = source.snapshot_id == evidence.latest_snapshot_id
+    # Expiration monitoring is independent of portfolio financial availability.
+    # An evaluated unavailability diagnostic cannot verify a financial value.
+    available = (
+        source.alert.category is AlertCategory.EXPIRATION
+        or evidence.financial_evaluation_available is True
+    )
+    return AlertObservationResponse(
+        observed_at=source.evaluated_at,
+        source_state=evidence.source_state,
+        last_verified_at=source.evaluated_at if verified else None,
+        latest_cycle_at=evidence.latest_cycle_at,
+        latest_state=evidence.latest_state,
+        latest_condition_cleared=evidence.latest_condition_cleared,
+        resolution_confirmed=evidence.resolution_confirmed,
+        financial_evaluation_available=evidence.financial_evaluation_available,
+        is_latest_cycle=latest,
+        is_current_verified=(
+            latest and verified and available and lifecycle.resolved_at is None
+        ),
+    )
+
+
+def _present_alert(episode: ObservedEpisode) -> AlertResponse:
+    lifecycle, observation = episode
+    alert = observation.alert
     return AlertResponse(
         lifecycle_id=lifecycle.id,
-        category=AlertCategory(alert.category),
+        category=alert.category,
         metric=alert.metric,
         underlying_symbol=alert.underlying_symbol,
         position_id=alert.position_id,
@@ -146,6 +94,7 @@ def _present_alert(
         acknowledged_at=lifecycle.acknowledged_at,
         acknowledged_by=lifecycle.acknowledged_by,
         resolved_at=lifecycle.resolved_at,
+        observation=_present_observation(episode),
     )
 
 
@@ -167,29 +116,11 @@ def get_alerts(
             ),
         )
 
-    lifecycles, total = list_open_alerts_page(
-        session,
-        status=status,
-        limit=limit,
-        offset=offset,
-    )
-
-    with session.begin():
-        alert_records = _alert_records_for_lifecycles(
-            session,
-            lifecycles,
-        )
-
-        items = [
-            _present_alert(
-                lifecycle,
-                alert_records.get(lifecycle.id),
-            )
-            for lifecycle in lifecycles
-        ]
+    with _observation_errors():
+        episodes, total = list_observed_alerts_page(session, status, limit, offset)
 
     return AlertListResponse(
-        items=items,
+        items=[_present_alert(item) for item in episodes],
         total=total,
         limit=limit,
         offset=offset,
@@ -206,37 +137,18 @@ def get_alert_history(
 ) -> list[AlertResponse]:
     """Retrieve all lifecycle episodes for one stable alert identity."""
 
-    alert_key = (
-        category.value,
-        metric.strip(),
-        underlying_symbol.strip(),
-        position_id.strip(),
-    )
+    for name, value in (
+        ("metric", metric),
+        ("underlying_symbol", underlying_symbol),
+        ("position_id", position_id),
+    ):
+        if value and not value.strip():
+            raise HTTPException(status_code=422, detail=f"{name} cannot be empty")
 
-    if not alert_key[1]:
-        raise HTTPException(
-            status_code=422,
-            detail="metric cannot be empty",
-        )
-
-    lifecycles = get_alert_lifecycle_history_for_key(
-        session,
-        alert_key,
-    )
-
-    with session.begin():
-        alert_records = _alert_records_for_lifecycles(
-            session,
-            lifecycles,
-        )
-
-        return [
-            _present_alert(
-                lifecycle,
-                alert_records.get(lifecycle.id),
-            )
-            for lifecycle in lifecycles
-        ]
+    alert_key = (category.value, metric, underlying_symbol, position_id)
+    with _observation_errors():
+        episodes = get_observed_alert_history(session, alert_key)
+    return [_present_alert(item) for item in episodes]
 
 
 @router.get("/{lifecycle_id:int}", response_model=AlertResponse)
@@ -246,24 +158,8 @@ def get_alert(
 ) -> AlertResponse:
     """Retrieve one alert lifecycle episode."""
 
-    lifecycle = get_alert_lifecycle_details(
-        session,
-        lifecycle_id,
-    )
-
-    if lifecycle is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Alert lifecycle not found",
-        )
-
-    with session.begin():
-        alert_records = _alert_records_for_lifecycles(
-            session,
-            [lifecycle],
-        )
-
-    return _present_alert(
-        lifecycle,
-        alert_records.get(lifecycle.id),
-    )
+    with _observation_errors():
+        episode = get_observed_alert(session, lifecycle_id)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="Alert lifecycle not found")
+    return _present_alert(episode)

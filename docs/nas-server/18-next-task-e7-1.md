@@ -1,4 +1,6 @@
-# Next task — L.10.8 E.7.1
+# Archived task — L.10.8 E.7.1
+
+Audit accepted. The original directive below is retained for historical reference. See document 14 for the active handoff.
 
 ## Immediate Development Instruction
 

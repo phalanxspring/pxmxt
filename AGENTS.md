@@ -11,7 +11,7 @@ Repository: phalanxspring/pxmxt. The existing NASDAQ checkout is /home/nodeadmin
 Read relevant architecture, decisions and requirements before changing code. Verified source and runtime evidence determine implementation status; user objectives determine intended behavior. Check the current branch, commit, ancestry, diff and tests before work. Do not reset to an older baseline. A documentation-only commit may follow the accepted software baseline.
 
 ## Current handoff
-Last recorded accepted software baseline: 280648a (L.10.8 E.6); 18,578 passing tests, 25 passing subtests, 0 failures, 2 dependency warnings; Alembic head f2a84c71d905. The next milestone is E.7.1, a read-only database/API contract audit. Verify the checkpoint against the actual checkout; if later accepted work exists, use its evidence. Do not change application code in E.7.1. Review its audit before defining or implementing E.7.2.
+Last recorded accepted software baseline: 280648a (L.10.8 E.6); 18,578 passing tests, 25 passing subtests, 0 failures, 2 dependency warnings; Alembic head f2a84c71d905. The owner accepted E.7.1 and requested integration and continued development. The NASDAQ working tree contains E.7.2 through E.7.4 pending review. See documents 10 and 14 for working-tree evidence. Verify the actual checkout and any later acceptance before continuing.
 
 ## Engineering rules
 - Inspect actual code and tests; define bounded objectives and acceptance criteria, reuse established architecture, preserve legacy callers, and avoid unrelated refactors or duplicate implementations.

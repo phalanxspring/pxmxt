@@ -309,9 +309,9 @@ Do not claim the existing project source files have been replaced unless replace
 
 If direct project attachment replacement is unavailable, provide the updated files for manual replacement.
 
-### Immediate documentation checkpoint
+### Historical documentation checkpoint at E.6 (see document 14 for the current handoff)
 
-The current authoritative trading platform checkpoint is:
+The trading platform checkpoint at the original handoff was:
 
 - Git HEAD: `280648a`.
 - L.10.8 E.6 complete.

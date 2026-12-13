@@ -191,3 +191,31 @@ All development through L.10.8 E.6 has been committed.
 No remote Git push, production database migration, or production service restart was performed as part of this milestone.
 
 The December 13 local Git audit confirmed the abbreviated HEAD and tracked cleanliness. Regression counts and exact tree are reported by the December 8 continuation directive; they were not rerun in this documentation session. No E.7.1 audit or current remote hash has been supplied.
+
+## E.7.1 accepted audit and E.7.2 development — December 13, 2026
+
+The owner accepted the E.7.1 findings. GitHub e5e252a added only documentation to 280648a. An isolated rerun reproduced 18,578 passes and 25 passing subtests with the two known warnings. The first run without Authentik configuration had one failure (503 versus 401 for a malformed bearer token). Synthetic HTTPS settings resolved the environment dependency. A temporary SQLite upgrade reached f2a84c71d905 with no model drift. Terminal evidence is in ~/Downloads/e7-database-api-contract-audit.txt on NASDAQ.
+
+E.7.2 working changes preserve exact history inputs including significant whitespace, reject whitespace-only components, and treat NULL and empty scope as absent. Missing or ambiguous source rows now fail the full request with a sanitized 500. Unknown lifecycle IDs remain 404. Open recovery and selected API reads share one attribution check against the four identity fields and last_seen_at. Each service read includes source retrieval in its transaction. No write policy or public response fields changed. Provenance alone does not certify freshness.
+
+Ten new test cases passed. The combined targeted run passed 2,855 tests. A synthetic 1,050-episode SQLite history went from an expression-depth failure to HTTP 200 with four statements and at most 402 binds each. A 100-item list used three statements and 102 observation binds. Batches limit statement size, while the full history response still grows with episode count. SQLite used the metric index in the join, so repeated metrics may still be expensive. No live PostgreSQL, concurrency or production performance claims.
+
+Full isolated regression with synthetic Authentik settings passed 18,588 tests and 25 subtests in 124.91 seconds with zero failures and the same two warnings. Compilation, pip check, seven dependency pins, git diff --check and single Alembic head f2a84c71d905 passed. Sorted OpenAPI JSON matched E.6 byte for byte. Terminal evidence is in ~/Downloads/e7-2-exact-alert-identity.txt. These results describe uncommitted development work awaiting review.
+
+## E.7.3 UTC alert responses — December 13, 2026
+
+The alert schema now applies the shared monitoring UTC normalizer after parsing alert_created_at, first_seen_at, last_seen_at, acknowledged_at and resolved_at. Null acknowledgement and resolution times remain valid. Pydantic emits UTC with Z, preserves six-digit microseconds when present and omits the fraction at whole seconds. The lifecycle domain retains chronology checks. The original alert creation time can differ from the last snapshot evaluation. UTC representation alone cannot establish freshness.
+
+Before the change 19 of 21 new cases failed. All 21 passed afterward, including naive inputs, UTC overflow, fractional offsets crossing midnight, both folds of the New York DST fallback and a persisted refresh, acknowledgement and resolution across list, history and detail. The targeted suite passed 6,124 cases. Sorted OpenAPI matched 280648a byte for byte. Compilation, pip check and single Alembic head f2a84c71d905 passed. No migration or dependency changes. See ~/Downloads/e7-3-utc-response-integrity.txt for development evidence.
+
+Full isolated regression with synthetic Authentik settings passed 18,609 tests and 25 subtests in 123.79 seconds, with zero failures and the two known dependency warnings. E.7.3 remains uncommitted and pending review.
+
+## E.7.4 integration and monitoring freshness — December 13, 2026
+
+Applied the E.7.2 and E.7.3 patches to the clean tracked NASDAQ tree at e5e252a. All integrated files matched the tested clone before E.7.4 work. The seven backup files retained the same aggregate checksum. The working tree is uncommitted. Evidence is in ~/Downloads/e7-4-monitoring-freshness.txt.
+
+E.7.4 adds exact observation context on all alert reads. The E.7.3 resolution assertion now also checks the changing latest-cycle metadata while retaining the original field checks. Twelve new cases cover unavailable, missing, legacy, partial and recovered evidence, scope, off-page diagnostics, reopening and tied timestamps. The focused alert suite passed 59 cases and the broader targeted run passed 2,880. Validation used temporary source copies without local configuration or backups, synthetic Authentik settings and SQLite. Source and tests were compared against the working tree.
+
+OpenAPI changed only by the optional observation property and its two supporting definitions. All three unauthenticated reads returned 401. SQLite returned 100 items in three statements and 1,050 historical episodes in four, at most 389 parameters per query in these probes. Evidence joins use exact identity indexes. Production load, PostgreSQL concurrency, wall-clock freshness and client adoption remain unverified. Compilation, dependency check and Alembic head verification passed.
+
+Full isolated regression passed 18,621 tests and 25 subtests in 126.01 seconds with zero failures and the two known warnings (websockets.legacy and schwab-py v2). No changes were staged, committed, pushed or deployed.

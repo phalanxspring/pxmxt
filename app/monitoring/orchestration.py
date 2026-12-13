@@ -14,6 +14,7 @@ from app.analytics.portfolio_risk_report import (
     RiskObservationState,
 )
 from app.monitoring.completeness import (
+    FINANCIAL_AVAILABILITY_KEY,
     AlertEvaluationEvidence,
     EvaluationState,
     MonitoringCompleteness,
@@ -389,12 +390,7 @@ def build_unified_monitoring_result(
         alerts.extend(financial_result.alerts)
         evidence.extend(_financial_evidence(risk_report))
 
-    availability_key = (
-        AlertCategory.RISK_LIMIT.value,
-        "Financial evaluation unavailable",
-        "",
-        "",
-    )
+    availability_key = FINANCIAL_AVAILABILITY_KEY
 
     financial_available = (
         risk_report is not None

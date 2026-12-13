@@ -10,7 +10,7 @@ Proposed development sequence:
 
 #### E.7.1 — Database and API Contract Audit
 
-Perform a read-only inspection of:
+Audit accepted. The read-only review covered the following areas.
 
 - Alert API routes.
 - Alert response schemas.
@@ -32,7 +32,7 @@ Perform a read-only inspection of:
 
 #### E.7.2 — Exact Alert Identity and Historical Observation Retrieval
 
-Ensure correct handling of:
+Bounded development authorized. Working changes await review. Verify the following requirements.
 
 - Portfolio-level identities.
 - Underlying-level identities.
@@ -44,7 +44,7 @@ Ensure correct handling of:
 
 #### E.7.3 — UTC Timestamp Serialization and Response Integrity
 
-Ensure:
+Working changes await review. Preserve the following guarantees.
 
 - UTC normalization.
 - Microsecond preservation.
@@ -55,7 +55,7 @@ Ensure:
 
 #### E.7.4 — Monitoring Completeness and Observation Freshness
 
-Distinguish:
+Integrated in the NASDAQ working tree for review. See the [observation contract](16-trading-platform-technical-reference.md). Distinguish the following cases.
 
 - Latest monitoring cycle.
 - Latest verified observation.

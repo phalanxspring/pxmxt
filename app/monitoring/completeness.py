@@ -11,6 +11,14 @@ from app.monitoring.models import AlertCategory
 AlertIdentity = tuple[str, str, str, str]
 
 
+FINANCIAL_AVAILABILITY_KEY: AlertIdentity = (
+    AlertCategory.RISK_LIMIT.value,
+    "Financial evaluation unavailable",
+    "",
+    "",
+)
+
+
 class EvaluationState(str, Enum):
     """Availability of evaluation evidence for an alert identity."""
 

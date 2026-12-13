@@ -1,14 +1,43 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from app.monitoring.completeness import EvaluationState
 from app.monitoring.models import (
     AlertCategory,
     AlertLifecycleStatus,
     AlertSeverity,
 )
+from app.monitoring.time import normalize_utc_timestamp
+
+
+# Normalize after parsing so aware ISO strings and datetime objects agree.
+AlertTimestamp = Annotated[datetime, AfterValidator(normalize_utc_timestamp)]
+
+
+class AlertObservationResponse(BaseModel):
+    """Evidence for the displayed value and the newest persisted cycle.
+
+    A null state denotes legacy monitoring. Financial availability is null
+    without an evaluated portfolio availability check. Current means verified
+    in the latest persisted cycle, with no wall-clock freshness guarantee.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    observed_at: AlertTimestamp
+    source_state: EvaluationState | None
+    last_verified_at: AlertTimestamp | None
+    latest_cycle_at: AlertTimestamp
+    latest_state: EvaluationState | None
+    latest_condition_cleared: bool
+    resolution_confirmed: bool
+    financial_evaluation_available: bool | None
+    is_latest_cycle: bool
+    is_current_verified: bool
 
 
 class AlertResponse(BaseModel):
@@ -26,14 +55,15 @@ class AlertResponse(BaseModel):
     message: str
     observed_value: float | None
     threshold_value: float | None
-    alert_created_at: datetime
+    alert_created_at: AlertTimestamp
 
     status: AlertLifecycleStatus
-    first_seen_at: datetime
-    last_seen_at: datetime
-    acknowledged_at: datetime | None
+    first_seen_at: AlertTimestamp
+    last_seen_at: AlertTimestamp
+    acknowledged_at: AlertTimestamp | None
     acknowledged_by: str | None
-    resolved_at: datetime | None
+    resolved_at: AlertTimestamp | None
+    observation: AlertObservationResponse | None = None
 
 
 class AlertListResponse(BaseModel):

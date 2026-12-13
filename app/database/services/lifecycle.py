@@ -12,10 +12,16 @@ from app.database.repositories.lifecycle import (
     list_open_alert_lifecycles,
     list_open_alert_lifecycles_page,
 )
+from app.database.repositories.observations import (
+    HistoricalAlertObservation,
+    get_lifecycle_observations,
+)
 from app.monitoring.models import (
     AlertLifecycleStatus,
     PortfolioAlertLifecycle,
 )
+
+ObservedEpisode = tuple[PortfolioAlertLifecycle, HistoricalAlertObservation]
 
 
 def _require_clean_session(session: Session) -> None:
@@ -126,3 +132,48 @@ def acknowledge_portfolio_alert(
             username,
             acknowledged_at,
         )
+
+
+def _observed_episodes(
+    session: Session,
+    episodes: list[PortfolioAlertLifecycle],
+) -> list[ObservedEpisode]:
+    observations = get_lifecycle_observations(session, episodes)
+    return list(zip(episodes, observations, strict=True))
+
+
+def list_observed_alerts_page(
+    session: Session,
+    status: AlertLifecycleStatus | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[ObservedEpisode], int]:
+    """Read the page and its original observations in one transaction."""
+    _require_clean_session(session)
+    with session.begin():
+        episodes, total = list_open_alert_lifecycles_page(
+            session, status=status, limit=limit, offset=offset
+        )
+        return _observed_episodes(session, episodes), total
+
+
+def get_observed_alert_history(
+    session: Session,
+    alert_key: tuple[str, str, str, str],
+) -> list[ObservedEpisode]:
+    _require_clean_session(session)
+    with session.begin():
+        episodes = get_alert_lifecycle_history(session, alert_key)
+        return _observed_episodes(session, episodes)
+
+
+def get_observed_alert(
+    session: Session,
+    lifecycle_id: int,
+) -> ObservedEpisode | None:
+    _require_clean_session(session)
+    with session.begin():
+        episode = get_alert_lifecycle(session, lifecycle_id)
+        if episode is None:
+            return None
+        return _observed_episodes(session, [episode])[0]
