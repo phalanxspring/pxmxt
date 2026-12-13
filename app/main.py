@@ -2,6 +2,7 @@
 from fastapi import FastAPI
 
 from app.api.routes.alerts import router as alerts_router
+from app.api.routes.research import router as research_router
 from app.api.routes.market_data import router as market_data_router
 from app.api.routes.opportunities import router as opportunities_router
 
@@ -16,6 +17,7 @@ app = FastAPI(
 )
 
 app.include_router(alerts_router)
+app.include_router(research_router)
 app.include_router(market_data_router)
 app.include_router(opportunities_router)
 

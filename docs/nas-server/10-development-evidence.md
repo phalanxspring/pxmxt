@@ -229,3 +229,7 @@ Full isolated regression passed 18,621 tests and 25 subtests in 126.01 seconds w
 ## L.10.8 G–I | December 13, 2026
 
 Authenticated single-leg research shares vertical discovery's provider limits, input quality, calendar, concurrency and cost policy. See document 16 for exclusions. 929 focused cases passed. The 80 single-leg tests include a 72-case API matrix across eight strategies, DTE 0–7 and 30, negative controls for unauthorized short research and tests for commission, liquidity, missing size and nonfinite IV. The complete suite including existing holiday, early close, DST, stress and numerical regressions passed 18,733 tests and 25 subtests with two known warnings in 126.05 s. The matrix uses synthetic chains and does not prove availability for every exchange date. No live execution, profit validation, deployment or real account verification.
+
+## L.11 read-only portfolio integration | December 13, 2026
+
+L.10.8 through a027861 published. L.11 adds versioned snapshot storage in bf913c2a8e71, owner-scoped reads and injected broker ingestion. Temporary SQLite upgrade and metadata check passed. The first single-symbol portfolio test correctly generated concentration WARNING. Added a rejection regression and verified a diversified passing fixture. 196 targeted and 18,748 full tests passed, plus 25 subtests, two known warnings, 128.07 s. Authenticated users can read only their own imported inventory. No live requests or production migration performed.

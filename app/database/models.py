@@ -449,3 +449,19 @@ class PortfolioAlertLifecycleRecord(Base):
         UTCDateTime(),
         nullable=True,
     )
+
+
+class ResearchSnapshot(Base):
+    """Versioned normalized observations. Never store raw provider responses."""
+
+    __tablename__ = "research_snapshots"
+    __table_args__ = (
+        UniqueConstraint("owner", "kind", "series", "observed_at",
+                         name="uq_research_series_instant"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32))
+    series: Mapped[str] = mapped_column(String(100))
+    observed_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    payload: Mapped[dict] = mapped_column(JSON)
