@@ -14,11 +14,13 @@ from app.analytics.ranking import (
     RankingProfile,
 )
 from app.analytics.spreads import Strategy
+from app.analytics.standalone import SingleStrategy
 from app.data.resource_limits import (
     DEFAULT_MAX_OPTION_STRIKES,
 )
 from app.services.opportunity_discovery import (
     OpportunityDiscoveryConfig,
+    SingleDiscoveryConfig,
 )
 
 
@@ -192,7 +194,7 @@ class OpportunityDiscoveryRequest(BaseModel):
             ),
         )
 
-        return OpportunityDiscoveryConfig(
+        return self._config_type()(
             strategies=self.strategies,
             profile=self.profile,
             ranking=ranking,
@@ -211,3 +213,19 @@ class OpportunityDiscoveryRequest(BaseModel):
             strike_count=self.strike_count,
             limit=self.limit,
         )
+
+    @staticmethod
+    def _config_type():
+        return OpportunityDiscoveryConfig
+
+
+class SingleDiscoveryRequest(OpportunityDiscoveryRequest):
+    """Standalone screening under the same bounded filters as verticals."""
+
+    strategies: tuple[SingleStrategy, ...] = Field(
+        default=("long_call", "long_put"), min_length=1, max_length=4,
+    )
+
+    @staticmethod
+    def _config_type():
+        return SingleDiscoveryConfig

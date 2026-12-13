@@ -1,6 +1,11 @@
 """Provider-independent option opportunity discovery."""
 
+from collections import Counter
 from dataclasses import dataclass
+from typing import get_args
+
+from app.analytics.standalone import SingleStrategy, evaluate_leg, rejection, sort_key
+from app.data.filters import filter_chain_by_expiration
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
@@ -71,6 +76,11 @@ class OpportunityDiscoveryConfig:
     strike_count: int | None = None
     limit: int = 25
     minimum_remaining_seconds: float = 0.0
+
+
+@dataclass(frozen=True)
+class SingleDiscoveryConfig(OpportunityDiscoveryConfig):
+    strategies: tuple[SingleStrategy, ...] = ("long_call", "long_put")
 
 
 @dataclass(frozen=True)
@@ -147,8 +157,10 @@ class OpportunityDiscoveryService:
                 "At least one strategy must be selected."
             )
 
+        supported = (get_args(SingleStrategy) if isinstance(config, SingleDiscoveryConfig)
+                     else SUPPORTED_STRATEGIES)
         if any(
-            strategy not in SUPPORTED_STRATEGIES
+            strategy not in supported
             for strategy in config.strategies
         ):
             raise ValueError(
@@ -246,7 +258,74 @@ class OpportunityDiscoveryService:
         """Retrieve, evaluate, and rank spread candidates."""
 
         self._validate_config(config)
+        if isinstance(config, SingleDiscoveryConfig):
+            raise ValueError("Use standalone discovery for single legs")
+        prepared, evaluated_at, scan_min = self._prepare(symbol, config, now)
+        analytical_chain = prepared.chain
+        quality_config = prepared.quality_config
+        quality = summarize_opportunity_quality(prepared)
+        contract_count = prepared.original_contract_count
+        scan_result = scan_opportunities(
+            analytical_chain,
+            strategies=config.strategies,
+            quantity=config.quantity,
+            risk_free_rate=config.risk_free_rate,
+            dividend_yield=config.dividend_yield,
+            commission_per_contract_per_leg=(
+                config.commission_per_contract_per_leg
+            ),
+            min_dte=scan_min,
+            max_dte=config.max_dte,
+            min_volume=config.ranking.minimum_volume,
+            min_open_interest=(
+                config.ranking.minimum_open_interest
+            ),
+            max_spread_pct=(
+                config.ranking.maximum_leg_spread_pct
+            ),
+            max_quote_age_seconds=(
+                quality_config.max_option_quote_age_seconds
+            ),
+            now=evaluated_at,
+            minimum_remaining_seconds=config.minimum_remaining_seconds,
+            max_pair_evaluations=(
+                self._limits.max_pair_evaluations
+            ),
+            return_diagnostics=True,
+        )
 
+        if not isinstance(scan_result, ScanResult):
+            raise RuntimeError("Scanner did not return diagnostics.")
+
+        candidates = list(scan_result.opportunities)
+        ranking_result = rank_opportunities(
+            candidates,
+            profile=config.profile,
+            config=config.ranking,
+            return_diagnostics=True,
+        )
+        if not isinstance(ranking_result, RankingResult):
+            raise RuntimeError("Ranker did not return diagnostics.")
+        ranked = ranking_result.opportunities
+
+        return OpportunityDiscoveryResult(
+            symbol=analytical_chain.underlying_symbol,
+            underlying_price=analytical_chain.underlying_price,
+            chain_as_of=analytical_chain.as_of,
+            evaluated_at=evaluated_at,
+            profile=RankingProfile(config.profile),
+            contract_count=contract_count,
+            candidate_count=len(candidates),
+            eligible_count=len(ranked),
+            opportunities=tuple(ranked[:config.limit]),
+            quality=quality,
+            scan_diagnostics=scan_result.diagnostics,
+            ranking_diagnostics=ranking_result.diagnostics,
+            applied_policy=config.ranking,
+        )
+
+    def _prepare(self, symbol, config, now):
+        """Shared market snapshot, provider budgets and same-day session policy."""
         reference_time = (
             now
             if now is not None
@@ -267,7 +346,7 @@ class OpportunityDiscoveryService:
 
         option_types = {
             "put"
-            if strategy in ("bull_put", "bear_put")
+            if strategy.endswith("_put")
             else "call"
             for strategy in config.strategies
         }
@@ -346,11 +425,6 @@ class OpportunityDiscoveryService:
             config=quality_config,
         )
 
-        analytical_chain = prepared.chain
-
-        quality = summarize_opportunity_quality(
-            prepared
-        )
 
         # Before the open or after the scheduled close, keep only later dates.
         scan_min = config.min_dte
@@ -359,61 +433,61 @@ class OpportunityDiscoveryService:
                 raise SameDaySessionClosed
             scan_min = 1
 
-        scan_result = scan_opportunities(
-            analytical_chain,
-            strategies=config.strategies,
-            quantity=config.quantity,
-            risk_free_rate=config.risk_free_rate,
-            dividend_yield=config.dividend_yield,
-            commission_per_contract_per_leg=(
-                config.commission_per_contract_per_leg
-            ),
-            min_dte=scan_min,
-            max_dte=config.max_dte,
-            min_volume=config.ranking.minimum_volume,
-            min_open_interest=(
-                config.ranking.minimum_open_interest
-            ),
-            max_spread_pct=(
-                config.ranking.maximum_leg_spread_pct
-            ),
-            max_quote_age_seconds=(
-                quality_config.max_option_quote_age_seconds
-            ),
-            now=evaluated_at,
+        return prepared, evaluated_at, scan_min
+
+    def discover_standalone(
+        self, symbol: str, *, config: SingleDiscoveryConfig,
+        allow_short: bool = False, now: datetime | None = None,
+    ) -> dict:
+        if not isinstance(config, SingleDiscoveryConfig):
+            raise ValueError("Invalid standalone configuration")
+        self._validate_config(config)
+        if allow_short is not True and any(s.startswith("short_") for s in config.strategies):
+            raise PermissionError("Short research is disabled")
+        prepared, at, minimum = self._prepare(symbol, config, now)
+        chain = prepared.chain
+        policy = config.ranking
+        filtered = filter_chain_by_expiration(
+            chain, now=at, min_dte=minimum, max_dte=config.max_dte,
+            min_volume=policy.minimum_volume, min_open_interest=policy.minimum_open_interest,
+            max_spread_pct=policy.maximum_leg_spread_pct,
+            max_quote_age_seconds=prepared.quality_config.max_option_quote_age_seconds,
             minimum_remaining_seconds=config.minimum_remaining_seconds,
-            max_pair_evaluations=(
-                self._limits.max_pair_evaluations
-            ),
-            return_diagnostics=True,
         )
-
-        if not isinstance(scan_result, ScanResult):
-            raise RuntimeError("Scanner did not return diagnostics.")
-
-        candidates = list(scan_result.opportunities)
-        ranking_result = rank_opportunities(
-            candidates,
-            profile=config.profile,
-            config=config.ranking,
-            return_diagnostics=True,
-        )
-        if not isinstance(ranking_result, RankingResult):
-            raise RuntimeError("Ranker did not return diagnostics.")
-        ranked = ranking_result.opportunities
-
-        return OpportunityDiscoveryResult(
-            symbol=chain.underlying_symbol,
-            underlying_price=analytical_chain.underlying_price,
-            chain_as_of=chain.as_of,
-            evaluated_at=evaluated_at,
-            profile=RankingProfile(config.profile),
-            contract_count=contract_count,
-            candidate_count=len(candidates),
-            eligible_count=len(ranked),
-            opportunities=tuple(ranked[:config.limit]),
-            quality=quality,
-            scan_diagnostics=scan_result.diagnostics,
-            ranking_diagnostics=ranking_result.diagnostics,
-            applied_policy=config.ranking,
+        accepted = []
+        rejected = Counter()
+        comparisons = []
+        count = 0
+        for item in filtered.eligible:
+            for strategy in config.strategies:
+                if not strategy.endswith("_" + item.quote.contract.option_type):
+                    continue
+                count += 1
+                if count > self._limits.max_pair_evaluations:
+                    raise OpportunityResourceLimitError("Standalone budget exceeded")
+                try:
+                    leg = evaluate_leg(
+                        item, strategy, spot=chain.underlying_price, quantity=config.quantity,
+                        commission=config.commission_per_contract_per_leg,
+                        rate=config.risk_free_rate, dividend=config.dividend_yield,
+                    )
+                except (ArithmeticError, ValueError):
+                    rejected["invalid_economics_or_size"] += 1
+                    continue
+                reason = rejection(leg, policy)
+                if reason:
+                    rejected[reason] += 1
+                    if reason == "unbounded_loss" and policy.research_mode:
+                        comparisons.append(leg)
+                else:
+                    accepted.append(leg)
+        accepted.sort(key=lambda leg: sort_key(leg, config.profile))
+        comparisons.sort(key=lambda leg: (-leg.net_probability_of_profit, leg.contract_symbol))
+        return dict(
+            symbol=chain.underlying_symbol, evaluated_at=at, chain_as_of=chain.as_of,
+            underlying_price=chain.underlying_price, quality=summarize_opportunity_quality(prepared),
+            applied_policy=policy, profile=config.profile, candidate_count=count,
+            rejected=dict(rejected), eligible_count=len(accepted),
+            opportunities=accepted[:config.limit],
+            excluded_unbounded_research=comparisons[:config.limit],
         )

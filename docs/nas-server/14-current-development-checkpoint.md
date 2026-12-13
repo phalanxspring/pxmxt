@@ -60,3 +60,7 @@ No remote Git push, production database migration, or production service restart
 - No regression suite was rerun while preparing documentation. No current production service check was performed.
 - Historical 5197f78 / 414 tests is superseded by this baseline.
 - Development authorization does not cover commits, pushes, production activity or brokerage execution.
+
+## L.10.8 implementation handoff
+
+E.7.5 through F published in d30b33e. G through I software validation passed with 18,733 tests and 25 subtests. See document 10. L.11 starts with read-only, synthetic account integration. No deployment authorization.

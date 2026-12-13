@@ -2,6 +2,8 @@
 """Authenticated API endpoints for option opportunity discovery."""
 
 import logging
+import os
+from contextlib import contextmanager
 from collections.abc import Callable
 from typing import Annotated
 
@@ -29,9 +31,11 @@ from app.market_calendar import MarketCalendarError
 from app.schemas.opportunities import (
     AppliedRankingPolicyResponse,
     OpportunityDiscoveryResponse,
+    SingleDiscoveryResponse,
 )
 from app.schemas.opportunity_requests import (
     OpportunityDiscoveryRequest,
+    SingleDiscoveryRequest,
 )
 from app.services.opportunity_concurrency import (
     DEFAULT_OPPORTUNITY_CONTROLLER,
@@ -150,6 +154,46 @@ def discover_opportunities(
 
     config = request.to_config()
 
+    with _discovery_slot(service_factory) as service:
+        result = service.discover(symbol, config=config)
+        return _validated(result, config, OpportunityDiscoveryResponse)
+
+
+@router.get("/standalone/{symbol}", response_model=SingleDiscoveryResponse)
+def discover_single_legs(
+    symbol: Annotated[str, Path(min_length=1, max_length=32)],
+    request: Annotated[SingleDiscoveryRequest, Query()],
+    service_factory: Annotated[
+        Callable[[], OpportunityDiscoveryService], Depends(get_opportunity_discovery_factory)
+    ],
+) -> SingleDiscoveryResponse:
+    """Risk-neutral research only. Unlimited loss is excluded from eligibility."""
+    if not symbol.strip():
+        raise HTTPException(status_code=422, detail="Invalid symbol")
+    config = request.to_config()
+    allow_short = os.getenv("ALLOW_SHORT_OPTION_RESEARCH") == "true"
+    if not allow_short and any(s.startswith("short_") for s in config.strategies):
+        raise HTTPException(status_code=403, detail="Short option research disabled")
+    with _discovery_slot(service_factory) as service:
+        result = service.discover_standalone(symbol, config=config, allow_short=allow_short)
+        return _validated(result, config, SingleDiscoveryResponse)
+
+
+def _validated(result, config, response_type):
+    try:
+        response = response_type.model_validate(result)
+        expected_policy = AppliedRankingPolicyResponse.model_validate(config.ranking)
+        if response.applied_policy != expected_policy or response.profile != config.profile:
+            raise HTTPException(status_code=500, detail="Discovery response policy differs from request.")
+        return response
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=500, detail="Unable to construct opportunity discovery response."
+        ) from exc
+
+
+@contextmanager
+def _discovery_slot(service_factory):
     try:
         with DEFAULT_OPPORTUNITY_CONTROLLER.acquire():
             try:
@@ -164,30 +208,7 @@ def discover_opportunities(
                     ),
                 ) from exc
 
-            result = service.discover(
-                symbol,
-                config=config,
-            )
-
-            try:
-                response = OpportunityDiscoveryResponse.model_validate(result)
-                expected_policy = AppliedRankingPolicyResponse.model_validate(config.ranking)
-                if response.applied_policy != expected_policy or response.profile != config.profile:
-                    raise HTTPException(
-                        status_code=500,
-                        detail="Discovery response policy differs from request.",
-                    )
-                return response
-
-            except ValidationError as exc:
-                raise HTTPException(
-                    status_code=500,
-                    detail=(
-                        "Unable to construct opportunity "
-                        "discovery response."
-                    ),
-                ) from exc
-
+            yield service
     except SameDaySessionClosed as exc:
         raise HTTPException(
             status_code=503, detail={"code": "same_day_session_closed"}

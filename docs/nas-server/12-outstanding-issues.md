@@ -9,9 +9,9 @@ At the current committed baseline:
 - E.7.2 working changes address exact historical retrieval, duplicate attribution and SQLite expression depth. Review before acceptance.
 - Legacy consumers reading only observed_value can still mistake retained observations for current values. An evaluated availability diagnostic does not verify its underlying financial checks.
 - E.7.3 working changes enforce UTC for the five alert response timestamps. Review before acceptance. Later work includes oversized IDs and offsets, history length and memory limits, error documentation, Authentik test configuration isolation and concurrent read consistency. Benchmark repeated metrics on SQLite and PostgreSQL before proposing index changes.
-- Zero-DTE opportunity discovery API support remains incomplete.
-- Standalone option opportunity discovery remains incomplete.
-- Comprehensive final 0–7 DTE integration validation remains outstanding.
+- Same-day API implemented. Live session data and fill assumptions remain unverified.
+- Standalone research implemented. Unlimited loss remains excluded from eligible results.
+- Synthetic 0–7 DTE matrix passed. Live availability and empirical calibration remain outstanding.
 - Live Schwab connectivity requires operational verification.
 - Brokerage portfolio synchronization remains outstanding.
 - Actual exercise, assignment, and settlement reconciliation remain outstanding.

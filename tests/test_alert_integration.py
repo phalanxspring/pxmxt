@@ -52,7 +52,7 @@ def test_unavailable_expiration_round_trip(api_client, db_session):
     from app.monitoring.orchestration import build_unified_monitoring_result
     from tests.test_portfolio_expiration_models import make_portfolio, make_position, STATUS
 
-    assessment = make_portfolio(make_position(list(STATUS)[-1]))
+    assessment = make_portfolio(make_position(STATUS.TIMING_UNAVAILABLE))
     result = build_unified_monitoring_result(
         evaluated_at=assessment.evaluated_at, expiration_assessment=assessment
     )

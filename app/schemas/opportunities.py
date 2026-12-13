@@ -12,6 +12,7 @@ from pydantic import (
 )
 
 from app.analytics.economics import validate_opportunity_economics
+from app.analytics.standalone import SingleLeg
 from app.analytics.ranking import (
     RankingConfig, RankingProfile, RankingRejectionReason,
     opportunity_rejection_reason,
@@ -464,4 +465,39 @@ class OpportunityDiscoveryResponse(BaseModel):
                 "Discovery and observation prices differ."
             )
 
+        return self
+
+class SingleDiscoveryResponse(BaseModel):
+    """Only bounded legs may qualify. Unbounded comparisons are always excluded."""
+
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+    symbol: str
+    evaluated_at: datetime
+    chain_as_of: datetime
+    underlying_price: float = Field(gt=0)
+    profile: RankingProfile
+    quality: OpportunityQualitySummaryResponse
+    applied_policy: AppliedRankingPolicyResponse
+    candidate_count: int = Field(ge=0)
+    eligible_count: int = Field(ge=0)
+    rejected: dict[str, int]
+    opportunities: tuple[SingleLeg, ...]
+    excluded_unbounded_research: tuple[SingleLeg, ...]
+
+    @model_validator(mode="after")
+    def validate_inclusion(self):
+        from app.analytics.standalone import rejection
+        if self.eligible_count + sum(self.rejected.values()) != self.candidate_count:
+            raise ValueError("Standalone accounting mismatch")
+        if len(self.opportunities) > self.eligible_count or any(
+            rejection(item, self.applied_policy) for item in self.opportunities
+        ):
+            raise ValueError("Invalid standalone inclusion")
+        if self.excluded_unbounded_research and (
+            not self.applied_policy.research_mode or any(
+                x.strategy != "short_call" or x.maximum_loss is not None
+                for x in self.excluded_unbounded_research
+            )
+        ):
+            raise ValueError("Invalid comparison")
         return self
