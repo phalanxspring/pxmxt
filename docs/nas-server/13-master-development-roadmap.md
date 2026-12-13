@@ -375,3 +375,7 @@ Earlier roadmap proposal (historical)
 
 # Master development roadmap
 Recommended order (new organizational proposal): 1. Read-only repository and deployment inventory. 2. Audit existing scanner, filters and ranking; add missing integration rather than duplicate. 3. End-to-end mocked provider-to-ranked-candidate workflow and authenticated API. 4. Position ingestion and persistence integrated with monitoring. 5. Historical options data and realistic simulation, calibration and outcome logging. 6. Market context and LLM structured assessment with deterministic risk gates. 7. Dashboard and human approval audit trail. 8. Live Schwab verification after approval; observation-only operation first. 9. Separately authorized execution design if desired. 10. Hardware migration after benchmarks. Infrastructure backup/security verification can proceed independently.
+
+## Development sequencing | December 13, 2026
+
+L.11–14 have a read-only software path for synthetic and imported observations. Document 12 tracks outstanding validation and modeling work. L.15 can begin against these contracts with test fixtures. Start with authenticated navigation, discovery and detail views, explicit freshness, access failures and unavailable data. Then add holdings and risk, alert history and expiry, contextual research, configuration and health. Keep brokerage execution and production deployment outside this UI work.

@@ -233,3 +233,7 @@ Authenticated single-leg research shares vertical discovery's provider limits, i
 ## L.11 read-only portfolio integration | December 13, 2026
 
 L.10.8 through a027861 published. L.11 adds versioned snapshot storage in bf913c2a8e71, owner-scoped reads and injected broker ingestion. Temporary SQLite upgrade and metadata check passed. The first single-symbol portfolio test correctly generated concentration WARNING. Added a rejection regression and verified a diversified passing fixture. 196 targeted and 18,748 full tests passed, plus 25 subtests, two known warnings, 128.07 s. Authenticated users can read only their own imported inventory. No live requests or production migration performed.
+
+## L.12–14 offline research and UI handoff | December 13, 2026
+
+L.11 published in a0d2fde. Ran the project virtual environment against an isolated source copy with temporary HOME, SQLite, synthetic Authentik settings and mocked providers. The four focused suites for account research, history replay, context and assessments passed all 41 tests. Full regression passed 18,774 tests and 25 subtests in 128.87 seconds, zero failures. Two existing warnings concern websockets.legacy and schwab-py 2.0. Command and evidence writer exited zero. Verified all eight changed Python files against the tested copy. pip check passed, Alembic returned a single head bf913c2a8e71, and OpenAPI included all four research reads. Terminal evidence on NASDAQ in ~/Downloads/e7-5-through-ui.txt. Limits and unresolved validation are in documents 12 and 16.

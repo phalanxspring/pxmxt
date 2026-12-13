@@ -11,6 +11,8 @@ Repository: phalanxspring/pxmxt. The existing NASDAQ checkout is /home/nodeadmin
 Read relevant architecture, decisions and requirements before changing code. Verified source and runtime evidence determine implementation status; user objectives determine intended behavior. Check the current branch, commit, ancestry, diff and tests before work. Do not reset to an older baseline. A documentation-only commit may follow the accepted software baseline.
 
 ## Current handoff
+Latest development work reached the L.15 UI boundary with offline research contracts. See documents 10, 12, 14 and 16 for tests, limitations and next steps.
+
 Last recorded accepted software baseline: 280648a (L.10.8 E.6); 18,578 passing tests, 25 passing subtests, 0 failures, 2 dependency warnings; Alembic head f2a84c71d905. The owner accepted E.7.1 and requested integration and continued development. E.7.2 through E.7.4 were published in 6d6464a. Consult document 10 for later milestones. See documents 10 and 14 for working-tree evidence. Verify the actual checkout and any later acceptance before continuing.
 
 ## Engineering rules

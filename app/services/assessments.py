@@ -1,0 +1,136 @@
+"""Offline, research-only annotations of trusted discovery results."""
+
+import asyncio
+import json
+from datetime import datetime, timedelta
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.analytics.context import MarketContext
+from app.database.repositories.research import record, snapshots
+from app.market_calendar import MarketCalendar, get_market_session
+from app.monitoring.time import normalize_utc_timestamp
+from app.schemas.opportunities import OpportunityDiscoveryResponse, SingleDiscoveryResponse
+
+
+class Evidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+    rank: int = Field(gt=0)
+    strategy: str
+    contracts: tuple[str, ...]
+    net_pop: float = Field(ge=0, le=1)
+    expected_net_pnl: float
+    maximum_loss: float = Field(gt=0)
+
+
+class Selection(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    highlight: Literal["net_pop", "expected_net_pnl", "maximum_loss"]
+
+
+class Assessment(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    symbol: str
+    as_of: datetime
+    chain_as_of: datetime
+    evidence: tuple[Evidence, ...]
+    regime: str | None
+    event_count: int | None
+    research_mode: bool
+    status: Literal["disabled", "fallback", "selected", "insufficient_evidence"]
+    model: str | None
+    highlight: str | None
+    explanation: str
+    agrees_with_default: bool | None
+    portfolio_review: Literal["required"] = "required"
+    execution_allowed: Literal[False] = False
+
+
+async def _select(model, evidence, regime):
+    # Only enums and numeric observations leave this process. No free-form input.
+    request = dict(model=model, temperature=0, max_tokens=40, messages=[
+        dict(role="system", content="Choose one comparison. Return JSON with only key "
+             "highlight and value net_pop, maximum_loss or expected_net_pnl."),
+        dict(role="user", content=json.dumps((regime, [
+            e.model_dump(exclude={"contracts"}) for e in evidence
+        ]))),
+    ])
+    async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
+        async with client.stream("POST", "http://127.0.0.1:1234/v1/chat/completions",
+                                 json=request, headers={"Accept-Encoding": "identity"}) as reply:
+            reply.raise_for_status()
+            data = bytearray()
+            async for chunk in reply.aiter_raw():
+                if len(data) + len(chunk) > 16384:
+                    raise ValueError("Oversized inference")
+                data.extend(chunk)
+    return json.loads(data)["choices"][0]["message"]["content"]
+
+
+def _evidence(rank, item):
+    spread = getattr(item, "opportunity", None)
+    leg = spread or item
+    contracts = ((spread.long_quote.contract.contract_symbol,
+                  spread.short_quote.contract.contract_symbol)
+                 if spread else (leg.contract_symbol,))
+    return Evidence(rank=rank, strategy=leg.strategy, contracts=contracts,
+                    net_pop=leg.net_probability_of_profit,
+                    expected_net_pnl=leg.expected_net_pnl,
+                    maximum_loss=spread.economics.net_max_loss if spread else leg.maximum_loss)
+
+
+async def assess(session, owner, run, discovery, *, at, model=None):
+    """Trusted offline caller supplies discovery and owns the transaction."""
+    if type(discovery) not in (OpportunityDiscoveryResponse, SingleDiscoveryResponse):
+        raise ValueError("Expected server discovery")
+    result = type(discovery).model_validate(discovery.model_dump(mode="json"))
+    at = normalize_utc_timestamp(at)
+    stamp = normalize_utc_timestamp(result.chain_as_of)
+    evaluated = normalize_utc_timestamp(result.evaluated_at)
+    market = get_market_session(MarketCalendar.NYSE, at.date())
+    if not (stamp <= evaluated <= at <= stamp + timedelta(seconds=60)
+            and market and market.market_open <= stamp and at < market.market_close):
+        raise ValueError("Outside assessment window")
+    if result.symbol != result.quality.underlying_observation.symbol:
+        raise ValueError("Inconsistent underlying")
+    items = result.opportunities[:10]
+    if any(getattr(x, "opportunity", x).expiration < at.date() for x in items):
+        raise ValueError("Expired evidence")
+    evidence = tuple(_evidence(i, x) for i, x in enumerate(items, 1))
+    row = session.scalar(snapshots(owner, "context", result.symbol, at).limit(1))
+    context = MarketContext.model_validate(row.payload) if row else None
+    if context and (context.symbol != result.symbol or not stamp <= context.as_of <= at):
+        context = None
+    regime = context.regime if context else None
+    metric = "maximum_loss"
+    status = "disabled"
+    agreement = None
+    if not evidence:
+        status = "insufficient_evidence"
+        metric = None
+        explanation = "No eligible candidates returned."
+    else:
+        if model:
+            try:
+                output = await asyncio.wait_for(_select(model, evidence, regime), timeout=5)
+                metric = Selection.model_validate_json(output).highlight
+                agreement = metric == "maximum_loss"
+                status = "selected"
+            except (httpx.HTTPError, TimeoutError, ValueError, TypeError, LookupError, RecursionError):
+                status = "fallback"
+        label = {"net_pop": "modeled net probability of profit",
+                 "maximum_loss": "modeled maximum loss",
+                 "expected_net_pnl": "expected net P&L"}[metric]
+        explanation = f"Discovery order by {result.profile.value}, comparing {label}. " + ", ".join(
+            f"#{e.rank} {e.strategy} {getattr(e, metric):.6g}" for e in evidence
+        )
+    report = Assessment(symbol=result.symbol, as_of=at, chain_as_of=stamp,
+                        evidence=evidence, regime=regime, model=model,
+                        event_count=len(context.events) if context and context.events is not None else None,
+                        research_mode=result.applied_policy.research_mode,
+                        status=status, highlight=metric, explanation=explanation,
+                        agrees_with_default=agreement)
+    record(session, owner, "assessment", run, at, report.model_dump(mode="json"))
+    return report

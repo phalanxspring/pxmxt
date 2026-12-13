@@ -68,3 +68,7 @@ E.7.5 through F published in d30b33e. G through I software validation passed wit
 ## L.11 working checkpoint
 
 L.10.8 published in a027861. Read-only account development passed 18,748 tests. Repository Alembic head bf913c2a8e71, production state unknown. See documents 10 and 16 for limits.
+
+## L.15 UI entry point | December 13, 2026
+
+L.11 published in a0d2fde. Offline replay, market context and research-only comparisons passed the 18,774-test regression in document 10. The next development slice is the authenticated web application. UI implementation has not begun. Use the authenticated API and synthetic fixtures, show observation time and unknown states, and preserve separate portfolio risk review. See documents 12, 13 and 16. The owner authorized tested commits and pushes through this handoff. No production, brokerage or live inference activity was performed.
