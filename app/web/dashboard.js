@@ -45,6 +45,7 @@
       add(section,'small',group)
       for (const view of items) {
         const tab = button(section,view,()=>show(view))
+        if (view==='Paper orders' || view==='Fills') tab.classList.add('paperOnly')
         const icon = document.createElementNS(ns,'svg')
         icon.setAttribute('viewBox','0 0 24 24')
         icon.setAttribute('aria-hidden','true')
@@ -68,11 +69,28 @@
     }
   })
   function workspace(visible) {
-    for (const id of ['desk','disconnect','health','sidebar','menu']) $(id).hidden = !visible
+    for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode']) $(id).hidden = !visible
     $('login').hidden = visible
     menu(false)
     document.body.classList.toggle('signed',visible)
   }
+  let liveView = false, paperScreen = false
+  function selectMode(live) {
+    if (liveView===live) return
+    liveView = live
+    $('liveMode').setAttribute('aria-pressed',String(live))
+    $('paperMode').setAttribute('aria-pressed',String(!live))
+    $('liveNotice').hidden = !live
+    for (const item of document.querySelectorAll('.paperOnly')) item.hidden = live
+    if (live && paperScreen) {
+      if (active==='Discovery') {
+        reset()
+        emptyDiscovery()
+      } else show('Discovery')
+    }
+  }
+  $('liveMode').onclick = ()=>selectMode(true)
+  $('paperMode').onclick = ()=>selectMode(false)
   function updateClock() {
     updateAges()
     if (token) $('utc').textContent = new Date().toISOString().slice(11,19)+' UTC'
@@ -119,6 +137,7 @@
   }
   let ticker
   function reset() {
+    paperScreen = false
     stopFeed()
     clearInterval(ticker)
     controller?.abort()
@@ -129,6 +148,7 @@
   function disconnect() {
     stopSchedule()
     reset()
+    selectMode(false)
     token = ''
     $('token').value = ''
     filters.replaceChildren()
@@ -182,8 +202,11 @@
     return parts.join(' ')
   }
   async function load(path, render, payload) {
+    const paper = path.startsWith(paperPath+'/')
+    if (liveView && (paper || payload)) return
     const fromResults = results.contains(document.activeElement)
     reset()
+    paperScreen = paper
     const current = controller = new AbortController()
     const timer = setTimeout(() => current.abort(), 30000)
     message('Loading…')
@@ -409,6 +432,121 @@
       resumeVisible = true
     } else if (!document.hidden && resumeVisible && active==='Discovery' && token) queueFeed()
   })
+  function renderContext(detail,info,review) {
+    const box = detail.querySelector('.explanation')
+    if (!box || !info) return
+    const value = x=>x==null?'unavailable':x.toLocaleString('en-US')
+    const pair = xs=>xs ? xs.map(value).join(' / ') : 'unavailable'
+    const emphasis = {volume:'contract volume',open_interest:'open interest',pressure:'displayed size imbalance',
+      depth:'book depth',flow:'classified trades',news:'headline risk'}
+    if (review.context_used) {
+      add(box,'p',emphasis[review.emphasis]?'Qwen highlighted '+emphasis[review.emphasis]+' for its overall comparison.':
+        'Qwen reviewed the available market context. No secondary factor was highlighted.')
+    } else add(box,'p','Market data shown for reference. Qwen did not confirm a contextual review.')
+    for (const leg of info.legs) {
+      add(box,'strong',(leg.side>0?'Long':'Short')+' · '+money(leg.strike)+' strike')
+      add(box,'div','Volume '+value(leg.volume)+' · Open interest '+value(leg.oi))
+      const pressure = leg.pressure==null?'unavailable':leg.pressure===0?'balanced':
+        Math.abs(leg.pressure)+'% '+(leg.pressure>0?'bid-heavy':'ask-heavy')
+      add(box,'div','Bid / ask size '+pair([leg.bid,leg.ask])+' · Imbalance '+pressure)
+      add(box,'div','Book depth · Top 5 bid / ask sizes '+pair(leg.depth))
+      add(box,'div','Executed contracts · Last minute buy / sell '+pair(leg.flow))
+    }
+    add(box,'p','Displayed size measures resting interest. Only classified trades show executed buying and selling.')
+    add(box,'strong','Sampled chain · '+info.expiry)
+    for (const kind of ['call','put']) {
+      const [vol,oi] = info.totals[kind]
+      add(box,'div',label(kind)+'s · Volume '+value(vol)+' · Open interest '+value(oi))
+    }
+    add(box,'strong','Yahoo Finance · Ticker headlines')
+    if (!review.news?.length) add(box,'div','No recent headlines available.')
+    for (const item of review.news || []) add(box,'p',stamp(item.time)+' · '+item.title)
+    if (review.news?.length) add(box,'small','Headlines may be newer than quotes. Model probabilities are unchanged.')
+  }
+  function chart(container,series,from,to) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
+    container.append(svg)
+    const width = Math.max(215,container.clientWidth || 540), height = 202
+    svg.setAttribute('viewBox','0 0 '+width+' '+height)
+    svg.setAttribute('role','img')
+    svg.setAttribute('aria-label','P/L in USD by time in UTC')
+    function draw(tag,attrs,caption) {
+      const el = document.createElementNS(svg.namespaceURI,tag)
+      for (const [key,v] of Object.entries(attrs)) el.setAttribute(key,String(v))
+      if (caption!=null) el.textContent = caption
+      svg.append(el)
+      return el
+    }
+    const values = series.flatMap(s=>s.points.map(p=>p[1]))
+    let low=Math.min(0,...values), high=Math.max(0,...values)
+    if (low===high) {low--;high++}
+    const x = t=>80+(width-94)*(to===from ? 0.5 : (t-from)/(to-from))
+    const y = v=>16+146*(high-v)/(high-low)
+    const number = v=>Math.abs(v)>=10000?(v/1000).toFixed(1)+'k':v.toFixed(2)
+    for (const v of new Set([low,high,0])) {
+      draw('line',{x1:80,x2:width-14,y1:y(v),y2:y(v),stroke:v===0?'#b77070':'#55262b'})
+      if (v===0 || Math.abs(y(v)-y(0))>13)
+        draw('text',{x:74,y:y(v)+4,'text-anchor':'end'},'$'+number(v))
+    }
+    draw('line',{x1:80,x2:80,y1:16,y2:162,stroke:'#874347'})
+    for (const s of series) {
+      const coords=s.points.map(([t,v])=>[x(t),y(v)].join(',')).join(' ')
+      draw('polyline',{points:coords,fill:'none',stroke:s.color,'stroke-width':2,'stroke-dasharray':s.dash})
+      for (const [t,v] of s.points) {
+        const dot=draw('circle',{cx:x(t),cy:y(v),r:s.points.length===1?4:2,fill:s.color})
+        const title=document.createElementNS(svg.namespaceURI,'title')
+        title.textContent=s.name+' · '+stamp(t)+' · '+money(v)
+        dot.append(title)
+      }
+    }
+    const fmt = t=>stamp(t).slice(5,to-from<86400000?19:16)
+    draw('text',{x:2,y:188},fmt(from))
+    if (to!==from) draw('text',{x:width-2,y:188,'text-anchor':'end'},fmt(to))
+    for (const s of series) add(container,'div',s.name+' · '+money(s.points.at(-1)[1]),'legend '+s.style)
+  }
+  function plotRow(detail,info,run,data,preview) {
+    const graph=add(detail,'details',null,'plGraph')
+    add(graph,'summary','P/L graph')
+    const plot=info?.plot
+    if (!plot) return add(graph,'p','Pricing inputs unavailable for this snapshot.')
+    const id=detail.dataset.key
+    const history=run.history ??= new Map()
+    let track=history.get(id)
+    if (!track || track.stale!==!!preview) {
+      track={entry:plot.entry,stale:!!preview,points:[]}
+      if (history.size>=250) history.delete(history.keys().next().value)
+      history.set(id,track)
+    }
+    const t=Date.parse(plot.observed)
+    if (Number.isFinite(t) && (!track.points.length || track.points.at(-1)[0]<t)) {
+      track.points.push([t,plot.mark-track.entry])
+      if (track.points.length>240) track.points.splice(1,1)
+    }
+    const drawGraphs=()=>{
+      if (!graph.open || !detail.open) return
+      graph.querySelector('.plots')?.remove()
+      const plots=add(graph,'div',null,'plots')
+      if (preview) add(plots,'strong','Stale quotes · View only')
+      add(plots,'h3','Observed P/L · USD over time (UTC)')
+      chart(plots,[{points:track.points,color:'#ff7777',name:'Latest midpoint P/L',dash:'none',style:'base'}],
+        track.points[0][0],track.points.at(-1)[0])
+      add(plots,'p','Midpoint marks vs first displayed entry including modeled opening fees. No fills assumed. '+
+        (track.points.length===1?'Waiting for a newer quote.':'Distinct quote times in this scan.'))
+      add(plots,'h3','Modeled P/L · USD through expiration (UTC)')
+      if (!plot.curves.length) return add(plots,'p','Volatility input unavailable.')
+      const from=Date.parse(data.evaluated_at),to=Date.parse(plot.expiry)
+      const labels=['−5%','Flat','+5%']
+      const lines=plot.curves.map((curve,i)=>({
+        points:curve.map((v,j)=>[from+(to-from)*j/(curve.length-1),v+plot.entry-track.entry]),
+        color:['#de7176','#ffb6ad','#ff444d'][i],dash:['3 4','none','10 4'][i],
+        name:labels[i]+' at expiry',style:['down','base','up'][i]}))
+      chart(plots,lines,from,to)
+      add(plots,'p','Illustrative paths from '+money(data.underlying_price)+' with constant implied volatility. '+
+        'Black–Scholes before expiry, intrinsic value at expiry. Excludes closing costs and slippage.')
+    }
+    graph.ontoggle=drawGraphs
+    detail.ontoggle=drawGraphs
+  }
   function explainPreference(panel,all,rows,keys) {
     const [pick,other] = rows
     if (!other) return add(panel,'p','Only one result qualifies. There is no alternative to compare.')
@@ -439,12 +577,13 @@
     for (const row of all) {
       const detail = results.querySelector('details[data-rank="'+row.rank+'"]')
       if (!detail) continue
+      const explanation = detail.querySelector('.explanation')
       if (row===pick) {
         add(detail.querySelector('summary'),'span','Qwen pick','movement')
-        add(detail,'p','Compared with #'+other.rank+', '+keys.map(k=>difference(row,other,k)).filter(Boolean).join(', ')+'.','comparison')
+        add(explanation,'p','Compared with #'+other.rank+', '+keys.map(k=>difference(row,other,k)).filter(Boolean).join(', ')+'.','comparison')
       } else {
         const differences = keys.map(k=>difference(row,pick,k)).filter(Boolean)
-        add(detail,'p','Compared with Qwen’s #'+pick.rank+', '+
+        add(explanation,'p','Compared with Qwen’s #'+pick.rank+', '+
           (differences.join(', ') || 'all three displayed metrics match')+'.','comparison')
       }
     }
@@ -487,6 +626,14 @@
       const [title,format] = metrics[key]
       const values = rows.map(row=>'#'+row.rank+'  '+format(row[key]))
       add(panel,'div',title+'   '+values.join('   vs   '),key===review.focus?'focusMetric':'')
+    }
+    for (const detail of results.querySelectorAll('details[data-rank]')) {
+      const index=Number(detail.dataset.rank)-1
+      const box=detail.querySelector('.explanation')
+      if (!box) continue
+      box.querySelector('.pending')?.remove()
+      if (!box.querySelector('.comparison')) add(box,'p','No verified preference for this snapshot.')
+      renderContext(detail,current.details?.[index],review)
     }
     const old = review.previous
     const changes = []
@@ -568,10 +715,10 @@
       results.replaceChildren()
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
-    const previous = new Map(Array.from(results.querySelectorAll('details'),row=>[row.dataset.key,row]))
+    const previous = new Map(Array.from(results.querySelectorAll('details[data-key]'),row=>[row.dataset.key,row]))
     const opened = new Set(Array.from(previous.values()).filter(row=>row.open).map(row=>row.dataset.key))
     const focused = document.activeElement
-    const key = focused?.closest('details')?.dataset.key
+    const key = focused?.closest('details[data-key]')?.dataset.key
     results.replaceChildren()
     const preview = frame.session_preview
     if (preview) {
@@ -579,7 +726,7 @@
       if (run.qwen && !data.opportunities.length)
         note('Qwen needs at least one ranked opportunity. Individual quotes are for viewing only.')
     }
-    discovery(data,preview)
+    discovery(data,preview,frame.details)
     sessionQuotes(run,preview?.quotes || frame.older_quotes)
     updateAges()
     run.review = null
@@ -588,9 +735,9 @@
         'Analysis unavailable for this snapshot.','panel liveReview')
       results.querySelector('.stats').after(panel)
       if (frame.snapshot_id && frame.analyzing)
-        run.review = {panel,data,preview,id:frame.snapshot_id,deadline:Date.now()+remaining}
+        run.review = {panel,data,preview,details:frame.details,id:frame.snapshot_id,deadline:Date.now()+remaining}
     }
-    for (const row of results.querySelectorAll('details')) {
+    for (const row of results.querySelectorAll('details[data-key]')) {
       const old = previous.get(row.dataset.key)
       if (old) {
         const difference = Math.round((Number(row.dataset.pop)-Number(old.dataset.pop))*10000)/100
@@ -601,6 +748,9 @@
         if (changes.length) add(row.querySelector('summary'),'span',changes.join(' · '),'movement')
       } else if (previous.size) add(row.querySelector('summary'),'span','New','movement')
       if (opened.has(row.dataset.key)) row.open = true
+      for (const sub of ['.plGraph','.explanation']) {
+        if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
+      }
       if (key === row.dataset.key) row.querySelector(focused.tagName)?.focus({preventScroll:true})
     }
     if (preview) {
@@ -649,7 +799,7 @@
     }
     arm()
     try {
-      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include',
+      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include','X-Discovery-Details':'include',
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
       if (feed !== run) return
@@ -688,7 +838,7 @@
       request.abort()
     }
   }
-  function discovery(data,preview=null) {
+  function discovery(data,preview=null,context=null) {
     if (!preview) remember(data)
     note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+ (feed?'':' · Snapshot only'))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
@@ -723,6 +873,12 @@
         }
         add(summary,'span',prices,'legPrices')
       }
+      if (feed?.qwen) {
+        const box = add(details,'details',null,'explanation')
+        add(box,'summary','Qwen explanation')
+        add(box,'p','Waiting for this snapshot’s review…','pending')
+      }
+      if (feed) plotRow(details,context?.[index],feed,data,preview)
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
         ' · Commission '+money(leg.commission_cost)+' · Expected return on risk '+percent(leg.expected_return_on_risk))
       if (item.opportunity) {
@@ -732,12 +888,14 @@
         }
         const quantity = Number(filters.elements.quantity.value)
         if (!preview && marketState==='open' && quantity<=10 && policy?.research_mode===false) {
-          button(details,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
+          const actions = add(details,'div',null,'paperOnly')
+          actions.hidden = liveView
+          button(actions,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
             symbol:data.symbol,strategy:leg.strategy,expiration:leg.expiration,quantity,
             long_contract:leg.long_quote.contract.contract_symbol,
             short_contract:leg.short_quote.contract.contract_symbol
           }))
-          add(details,'p','Paper policy uses default eligibility filters, $0.65 per contract per leg and fresh quotes.')
+          add(actions,'p','Paper policy uses default eligibility filters, $0.65 per contract per leg and fresh quotes.')
         }
       } else add(details,'p',leg.contract_symbol+' · Entry '+money(leg.entry_price)+' · Quote '+stamp(leg.quote_timestamp))
     })

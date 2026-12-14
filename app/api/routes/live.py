@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.services import live_analysis
+from app.services import live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
@@ -45,10 +45,11 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
+    depth = option_depth.Depth()
     try:
         previous = ()
         was_preview = False
@@ -100,6 +101,30 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             loop = asyncio.get_running_loop()
             started = loop.time()
             deadline = min(expires, result.evaluated_at.timestamp()+lifetime)
+            if preview is not None or not result.opportunities:
+                await depth.close()
+            context = None
+            if include_context and preview_service and result.opportunities:
+                try:
+                    details = await run_in_threadpool(discovery_context.describe,
+                        preview_service.review_chain, result, params)
+                    if with_analysis:
+                        candidates = live_analysis.evidence(result)
+                        names = {name for row in candidates for name in row.contracts}
+                        books = {} if preview is not None else depth.sample(names, result.evaluated_at)
+                        trades = {}
+                        if preview is None:
+                            try:
+                                trades = await asyncio.to_thread(option_depth.signed_trades,names,result.evaluated_at)
+                            except (OSError,ValueError,KeyError,TypeError,AttributeError):
+                                pass
+                        context = discovery_context.enrich(details,candidates,books,trades,[])
+                    frame["details"] = details
+                except Exception:
+                    context = None
+            if include_context and time.time() >= expires:
+                yield _event({"status":401})
+                return
             if with_analysis:
                 frame.update(snapshot_id=uuid4().hex,
                              analyzing=bool(result.opportunities and deadline > time.time()))
@@ -109,16 +134,24 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 # Spend only the idle time between scans. Optional inference must
                 # never turn a valid market-data refresh into a stream failure.
                 review = None
+                news = []
                 try:
                     rows = live_analysis.evidence(result)
-                    budget = min(4.5, deadline-time.time())
+                    if context is not None and min(refresh,deadline-time.time())>2:
+                        news = await discovery_news.headlines(symbol,result.evaluated_at)
+                        context["headlines"] = [x["title"] for x in news]
+                    budget = min(5 if context else 4.5, deadline-time.time())
                     if preview and preview["next_open"]:
-                        budget = min(budget, refresh)
+                        budget = min(budget, refresh-(loop.time()-started))
                     if budget > 0:
-                        review = await asyncio.wait_for(live_analysis.analyze(rows, previous, stale=was_preview), budget)
+                        review = await asyncio.wait_for(live_analysis.analyze(
+                            rows, previous, stale=was_preview, context=context), budget)
                 except Exception:
                     if rows:
                         review = live_analysis.summary(rows, previous, reason="unavailable")
+                if context is not None and review:
+                    review["news"] = news
+                    review["context_used"] = review["source"]=="qwen"
                 if await connection.is_disconnected():
                     return
                 if time.time() < deadline:
@@ -135,6 +168,7 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
         yield _event(end)
     finally:
         _slots.release()
+        await depth.close()
 
 
 def _stream(connection, user, scan, symbol, params, factory):
@@ -144,7 +178,8 @@ def _stream(connection, user, scan, symbol, params, factory):
     return StreamingResponse(
         _events(connection, expiry, scan, symbol, params, factory,
                 connection.headers.get("x-discovery-analysis") == "qwen",
-                connection.headers.get("x-session-preview") == "include"),
+                connection.headers.get("x-session-preview") == "include",
+                connection.headers.get("x-discovery-details") == "include"),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

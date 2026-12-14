@@ -18,8 +18,7 @@ button:disabled{opacity:.6;cursor:wait}
 header{height:72px;padding:0 30px;border-bottom:1px solid var(--edge);display:flex;align-items:center;gap:20px;background:#0c090a}
 .brand{display:inline-flex;align-items:center;gap:10px;letter-spacing:.075em;font-size:21px;font-weight:850;color:var(--bright)}
 .brand svg{width:34px;height:32px}
-.paper,small,th,time,.connections strong{font:600 12px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase}
-.paper{border:1px solid #723035;color:var(--ink);font-size:11px;padding:4px 9px;border-radius:4px}
+small,th,time,.connections strong{font:600 12px/1.4 var(--mono);letter-spacing:.09em;text-transform:uppercase}
 header button,nav button{background:transparent;border-color:transparent}
 header button{font-size:13px;text-transform:uppercase;letter-spacing:.055em}
 #health{margin-left:auto}
@@ -102,7 +101,6 @@ summary::marker{color:var(--bright)}
   nav:not(.expanded){display:none}
   nav.expanded{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--edge);padding:0 10px 10px}
   .signed #viewport{min-height:calc(100dvh - 100px)}
-  .paper{display:none}
   #filters:not(:empty){padding:14px;gap:12px}
   nav button{overflow-wrap:anywhere}
 }
@@ -113,7 +111,6 @@ summary::marker{color:var(--bright)}
   .brand{font-size:16px;letter-spacing:0}
   .signed #viewport{margin:8px;padding:13px;min-height:calc(100dvh - 78px)}
   .viewHead{margin:4px 0 16px}
-  .viewHead::after{content:'Paper only';font:11px var(--mono);text-transform:uppercase;margin-bottom:3px}
   nav.expanded{grid-template-columns:1fr}
   nav.expanded>div{display:grid;grid-template-columns:1fr 1fr}
   nav small{grid-column:1/-1;margin-top:12px}
@@ -143,3 +140,23 @@ summary .quoteAge{margin:4px 8px}
 #sessionPreset{flex-basis:100%;color:var(--soft)}
 .liveReview p{margin:3px 0}
 .comparison{border-left:3px solid var(--bright);padding-left:12px;color:var(--soft)}
+
+#tradingMode{display:flex;border:1px solid #743337;border-radius:7px;padding:3px;gap:3px}
+#tradingMode button{flex:1;white-space:nowrap;min-height:38px;font:600 12px var(--mono);padding:7px 12px}
+#tradingMode button[aria-pressed=true]{background:var(--ink);color:#180506}
+#tradingMode button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#liveNotice{border-left:3px solid var(--bright);padding:10px 14px;background:var(--active);margin-bottom:18px;font-weight:600}
+@media(max-width:900px){
+  .signed header{flex-wrap:wrap;height:auto;gap:4px;padding-block:7px}
+  #tradingMode{order:5;flex-basis:100%}
+  #tradingMode button{min-height:44px;padding-inline:5px}
+}
+#results details :is(.plGraph,.explanation){margin:8px 0;padding:0 14px;background:var(--surface);border:1px solid var(--edge);border-radius:6px;overflow-wrap:anywhere}
+.explanation strong{display:block;margin:12px 0 4px}
+.explanation small{display:block;margin:12px 0}
+.plots{padding-bottom:10px}
+.plots svg{display:block;width:100%;height:auto;max-height:260px;background:#090708;stroke:none;fill:var(--ink);font:11px var(--mono)}
+.legend{display:inline-block;margin:6px 15px 0 0;font:13px var(--mono)}
+.legend::before{content:'';display:inline-block;width:20px;border-top:2px solid #ffb6ad;vertical-align:middle;margin-right:6px}
+.legend.down::before{border-top:2px dotted #de7176}
+.legend.up::before{border-top:2px dashed #ff444d}

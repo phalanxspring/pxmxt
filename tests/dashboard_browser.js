@@ -138,6 +138,29 @@
     form.requestSubmit(activeSubmit(form))
     await tick()
     get('results').querySelector('summary').click()
+    check(get('paperMode').getAttribute('aria-pressed')==='true','paper default')
+    const ticket = get('results').querySelector('.paperOnly button')
+    press('Live Trading')
+    check(get('liveMode').getAttribute('aria-pressed')==='true' && !get('liveNotice').hidden &&
+      !ticket.getBoundingClientRect().width && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
+    const lastRead = last
+    ticket.click()
+    await tick()
+    check(last===lastRead && !preview,'live blocks paper post')
+    layout('live trading')
+    press('Paper Trading')
+    press('Preview paper order')
+    await tick()
+    const confirm = [...get('results').querySelectorAll('button')].find(b=>b.textContent==='Confirm paper execution')
+    press('Live Trading')
+    check(!confirm.isConnected && form.elements.strategies.value==='bull_put','preview discarded')
+    confirm.click()
+    await tick()
+    check(last.endsWith('/paper/preview'),'confirmation blocked')
+    press('Paper Trading')
+    form.requestSubmit(activeSubmit(form))
+    await tick()
+    get('results').querySelector('summary').click()
     press('Preview paper order')
     await tick()
     layout('preview')
@@ -288,8 +311,13 @@
     function send(frame) {
       streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(frame)+'\n\n'))
     }
+    stale.details=Array.from({length:25},()=>({
+      expiry:'2026-12-18',legs:[{strike:100,side:1,volume:80,oi:501,bid:30,ask:10,pressure:50}],
+      totals:{call:[900,1000],put:[300,360]},plot:{entry:100,mark:96,observed:prior,
+      expiry:'2027-01-15T21:00:00Z',curves:[[0,10,20],[0,0,-10],[0,-15,-40]]}}))
     send(stale)
-    send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss'}})
+    send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss',
+      context_used:true,emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
     await tick()
     const full = desk.querySelector('.liveReview').textContent
     check(full.includes('Qwen favors #25') && full.includes('maximum loss is $240.00 lower') &&
@@ -298,11 +326,28 @@
     check(desk.querySelectorAll('.comparison').length===25 &&
       desk.querySelector('details[data-rank="25"] summary').textContent.includes('Qwen pick') &&
       desk.querySelector('details[data-rank="12"] .comparison').textContent.includes('$130.00 higher'),'row explanations')
+    press('Live Trading')
+    check(!streams[0].signal.aborted && !desk.querySelector('button') && !get('liveNotice').hidden,'live stale')
+    const topRow = desk.querySelector('details[data-rank="1"]')
+    topRow.open=true
+    topRow.querySelector('.plGraph').open=true
+    topRow.querySelector('.explanation').open=true
+    await tick()
+    check(topRow.querySelectorAll('svg').length===2 && topRow.querySelectorAll('polyline').length===4,'both plots')
+    check(topRow.textContent.includes('50% bid-heavy') && topRow.textContent.includes('Sample <img> headline') &&
+      !topRow.querySelector('img') && topRow.textContent.includes('buy / sell unavailable'),'context')
     layout('full review')
+    press('Paper Trading')
+    check(!streams[0].signal.aborted && !desk.querySelector('button'),'paper stale')
+    stale.details[0].plot.observed=now
+    stale.details[0].plot.mark=108
+    stale.details[0].plot.entry=110
     stale.snapshot_id = 'unsupported'
     send(stale)
     send({status:200,snapshot_id:'unsupported',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'net_pop'}})
     await tick()
+    check(desk.querySelector('.plGraph[open] svg')?.querySelectorAll('circle').length===2 &&
+      desk.querySelector('.plGraph[open]').textContent.includes('$8.00') && desk.querySelector('.explanation[open]'),'observed marks')
     check(desk.textContent.includes('comparison only') && !desk.textContent.includes('Qwen pick'),'unsupported reason')
     get('qwenLive').click()
     type('SPY')
@@ -345,10 +390,12 @@
     check(fields.symbol.value==='IWM' && fields.strategies.value==='all_strategies' &&
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').hidden,'paused close preserves ticker')
+    press('Live Trading')
     expired = true
     nav('Notifications')
     await tick()
     check(document.activeElement===get('signin'),'expired focus')
+    check(get('paperMode').getAttribute('aria-pressed')==='true' && get('tradingMode').hidden,'mode cleared')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
   } catch (error) { result = error.message }
   await original('/report/'+window.testWidth+'/'+encodeURIComponent(result))

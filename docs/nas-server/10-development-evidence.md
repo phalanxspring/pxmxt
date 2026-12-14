@@ -301,3 +301,9 @@ Isolated backend regression passed 18,851 tests and 25 subtests with two depende
 ## Full displayed Qwen review
 
 Isolated regression passed 18,852 tests and 25 subtests with two dependency warnings. Focused checks passed 38 tests. Synthetic 25-row input to the configured local Qwen returned ranks 1 and 25 in 1.57 seconds. Node syntax checks and Firefox tests passed at 320, 768 and 1280 pixels including a non-leading selection, 25 row comparisons, unsupported reason suppression, historical timers and absent order controls. Verified sources against tested copies. No Schwab requests, accounts or order calls. Evidence in Downloads/l22-qwen-review.txt.
+
+## Full QQQ review and market detail views
+
+On 75429dd the first provider initialization stopped at exclusive token ownership. The user approved a brief pause. After one 0–60 DTE QQQ retrieval the hosted service restarted successfully. All 25 displayed results matched the real model input. Isolated Firefox with deployed assets and simulated login verified the Qwen rank 1 versus 13 explanation, 25 comparisons, stale timers and absent order controls. No brokerage execution or account calls. Sanitized evidence in Downloads/l23-qqq-25.txt.
+
+Subsequent UI and context work passed 18,857 Python tests plus 25 subtests, two dependency warnings, 37 focused tests, Node syntax and isolated Firefox at 320, 768 and 1280 pixels. Checked mode switching, disabled paper actions, graph update against original entry, retained expansion, pressure, missing trades, escaped news and stale controls. Public RSS and local model probe with a synthetic chain returned 25 graphs, three headlines and a context-aware comparison in 3.63 seconds. Depth tested with mocked login and book messages only. No live signed-trade source, open-session entitlement verification or real-data test of the new graphs. Source files matched tested copies. See Downloads/l24-trading-view.txt.

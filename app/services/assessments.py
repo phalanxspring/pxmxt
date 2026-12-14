@@ -74,7 +74,7 @@ async def _completion(endpoint, request):
             "127.0.0.0/8", "10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12"))
             or endpoint != f"http://{host}:1234/v1"):
         raise ValueError("Expected private inference endpoint")
-    # Only enums and numeric observations leave this process. No free-form input.
+    # Live comparisons can also include bounded public headlines as untrusted data.
     async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
         async with client.stream("POST", endpoint + "/chat/completions",
                                  json=request, headers={"Accept-Encoding": "identity"}) as reply:

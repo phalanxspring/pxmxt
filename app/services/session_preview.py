@@ -41,6 +41,11 @@ class SessionPreviewService(OpportunityDiscoveryService):
         self.preview = None
         self.older_quotes = []
 
+    def _prepare(self, symbol, config, now):
+        snapshot = super()._prepare(symbol, config, now)
+        self.review_chain = snapshot[0].chain
+        return snapshot
+
     def _prepare_snapshot(self, chain, evaluated_at, config, quality_config):
         start, upcoming = session_window(evaluated_at)
         current = None

@@ -12,7 +12,10 @@
 <button id="menu" hidden aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
 <strong class="brand"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M1 26 12 6h6L7 26zm10 0L22 6h6L17 26zm10 0 8-14 4 7-4 7z" fill="currentColor" stroke="none"/></svg>PXMX-T</strong>
-<span class="paper">Paper trading</span>
+<div id="tradingMode" role="group" aria-label="Trading mode" hidden>
+<button type="button" id="paperMode" aria-pressed="true">Paper Trading</button>
+<button type="button" id="liveMode" aria-pressed="false" aria-describedby="liveNotice">Live Trading</button>
+</div>
 <button id="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 5 18 3-9h5"/></svg>System health</button>
 <button hidden id="disconnect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Disconnect</button>
 </header>
@@ -20,9 +23,9 @@
 <nav id="sidebar" hidden aria-label="Workspace"></nav>
 <div id="viewport">
 <form id="login" autocomplete="off">
-<small>SECURE ACCESS &nbsp; / &nbsp; PAPER TRADING ONLY</small>
+<small>SECURE ACCESS &nbsp; / &nbsp; PAPER TRADING &amp; READ-ONLY LIVE DATA</small>
 <h1>Connect to your desk</h1>
-<p>Sign in with your NASDAQ account to open the paper trading dashboard.</p>
+<p>Sign in with your NASDAQ account to open the dashboard.</p>
 <button type="button" id="signin">Sign in with Authentik</button>
 <details id="manual"><summary>Use an API access token</summary>
 <p>Your access token stays in memory until you disconnect or leave this page.</p>
@@ -30,6 +33,7 @@
 <button>Connect with token</button></details>
 </form>
 <section hidden id="desk">
+<div id="liveNotice" role="status" hidden>Live Trading · Read-only market data · Order execution disabled</div>
 <div class="viewHead">
 <div><small id="category"></small><h1 id="title" tabindex="-1"></h1></div>
 <time id="utc"></time>

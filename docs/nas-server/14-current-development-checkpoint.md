@@ -136,3 +136,7 @@ Both session presets now default to All strategies. The previous QQQ long put an
 ## Full displayed Qwen review
 
 Live Discovery sends up to all 25 displayed results in a single local inference. The model selects two ranks and a reason. The dashboard calculates the explanatory figures from the same snapshot. Stale previews remain view-only. See documents 10 and 16.
+
+## Discovery details and read-only Live Trading view
+
+The header switches between paper simulation and read-only market viewing. Live rankings have per-result Qwen context and observed and modeled P/L. Schwab depth awaits live entitlement verification. No local signed-trade file was found. See documents 10 and 16 for validation scope and data handling.
