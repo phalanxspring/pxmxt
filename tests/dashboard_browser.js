@@ -33,10 +33,27 @@
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
+  let watching=true
   let denied=true
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url.startsWith('/dashboard/holdings')) {
+      if (options.method==='POST') {
+        const change=JSON.parse(options.body)
+        check(change.handle==='mask'||typeof change.running==='boolean','owner choice')
+        watching=change.running??true
+      }
+      const now=Date.now()/1000
+      const row={symbol:'QQQ   261218P00500000',asset:'OPTION',root:'QQQ',quantity:-1,average:2,
+        value:-110,pnl:90,strike:500,signal:'roll',ai:'close',why:'Short option near strike.',until:now+30,
+        metrics:{spread:5,move:-.08,return_pct:45,dte:4,distance:.4,related:false,profit_window:true},
+        prices:[[now-15,501],[now,502]],profits:[[now-15,75],[now,90]],contract:{mark:1.1}}
+      return Response.json({state:watching?'open':'paused',running:watching,server_time:now,at:now,
+        suffix:'1234',selected:'persist',count:watching?1:0,rows:watching?[row]:undefined,
+        events:[{symbol:row.symbol,kind:'profit_window',signal:'roll',ai:'close',at:now,pnl:90,price:1.12,side:'ask'},
+          {symbol:row.symbol,kind:'declining',signal:'close',at:now-120,pnl:-2,previous:5,price:2.04,side:'ask'}]})
+    }
     if (url==='/dashboard/schwab') {
       check(options.method==='POST' && options.headers.Authorization==='Bearer synthetic','broker auth')
       if (denied) return Response.json({detail:'schwab_account_access_denied'},{status:502})
@@ -189,6 +206,8 @@
     nav('Notifications')
     await tick()
     layout('alerts')
+    check(get('watchBox').textContent.includes('Profit window') && get('watchBox').textContent.includes('P/L declining'),'exit alerts')
+    check(!get('exitAlerts').hidden && get('ownerButton').textContent.includes('1234'),'header account')
     check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
     check(get('results').textContent.includes('Verified in last stored cycle') &&
       get('results').textContent.includes('Financial evaluation unavailable'),'cycle semantics')
@@ -216,6 +235,16 @@
         check(table.getAttribute('aria-label') && table.querySelector('th[scope=col]'),'table name')
         table.parentElement.focus()
         check(document.activeElement===table.parentElement,'scroll focus')
+      }
+      if (view==='Holdings') {
+        check(get('watchBox').querySelectorAll('.holdingPlots svg').length===2,'paired charts')
+        check(get('watchBox').textContent.includes('Review rolling'),'position advice')
+        press('Pause monitoring')
+        await tick()
+        check(get('watchBox').textContent.includes('monitoring paused'),'pause watch')
+        press('Resume monitoring')
+        await tick()
+        check(get('watchBox').querySelectorAll('.holdingPlots svg').length===2,'resume watch')
       }
       if (view==='Risk') {
         for (const text of ['Cutoff passed','0d 0h','Incomplete check coverage','-$20.00','Unbounded'])
@@ -303,6 +332,10 @@
     check(limit.value==='0.64','midpoint')
     press('Use natural')
     check(limit.value==='0.69','natural')
+    check(draft.querySelector('.fillOutlook').textContent.includes('Limited'),'size limits fill')
+    qty.value='1'
+    qty.dispatchEvent(new Event('input'))
+    check(draft.querySelector('.fillOutlook').textContent.includes('Favorable'),'natural fill outlook')
     qty.value='0'
     qty.dispatchEvent(new Event('input'))
     check(draft.textContent.includes('Check quantity'),'invalid quantity')
@@ -500,11 +533,17 @@
     check(desk.textContent.includes('Latest <img>') && desk.textContent.includes('50%') && !desk.querySelector('img'),'intelligence')
     layout('intelligence')
     press('Pause live')
+    get('ownerButton').click()
+    await tick()
+    document.querySelector('.accountChooser .ticketBody button').click()
+    await tick()
+    check(!document.querySelector('.accountChooser[open]') && get('ownerButton').textContent.includes('1234'),'masked choice')
     expired = true
     nav('Notifications')
     await tick()
     check(document.activeElement===get('signin'),'expired focus')
     check(get('paperMode').getAttribute('aria-pressed')==='true' && get('tradingMode').hidden,'mode cleared')
+    check(get('ownerButton').hidden && !get('watchBox').textContent,'clear private data')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
   } catch (error) { result = error.message }
   await original('/report/'+window.testWidth+'/'+encodeURIComponent(result))

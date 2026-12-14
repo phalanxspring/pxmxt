@@ -16,6 +16,8 @@
 <button type="button" id="paperMode" aria-pressed="true">Paper Trading</button>
 <button type="button" id="liveMode" aria-pressed="false" aria-describedby="liveNotice">Live Trading</button>
 </div>
+<button hidden id="ownerButton" aria-haspopup="dialog" aria-label="Choose monitored Schwab account">Select account</button>
+<button hidden id="exitAlerts"></button>
 <span id="executionLock" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>Execution disabled</span>
 <button id="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 5 18 3-9h5"/></svg>System health</button>
 <button hidden id="disconnect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Disconnect</button>
@@ -45,6 +47,7 @@
 <form id="filters" aria-labelledby="title"></form>
 </section>
 <p role="status" aria-atomic="true" id="status"></p>
+<section hidden id="watchBox" aria-label="Position monitor"></section>
 <section id="results" tabindex="-1" aria-label="Results"></section>
 </div>
 </main>

@@ -333,3 +333,7 @@ The approved second account-list check returned HTTP 200 and passed masked-list 
 ## L.29 Discovery action
 
 The expanded opportunity starts with a bright red Place order button and a draft-only notice. Synthetic Firefox tests passed at 320, 768 and 1280 pixels including button prominence, full mobile width, draft opening and the execution lock. Desktop rendering inspected. JavaScript syntax, source comparisons and whitespace checks passed. UI only. Evidence in ~/Downloads/l29-discovery-action.txt.
+
+## L.30 Holdings and ticket liquidity
+
+Isolated Python regression on the final backend passed 18,879 tests and 25 subtests with two warnings in 131.44 seconds. Initial Decimal conversion failures and a JS name collision were corrected. Node syntax and synthetic Firefox at 320, 768 and 1280 passed including masked selection, chart rendering, notifications, pause/resume, sign-out and quantity-sensitive fill outlook. No real account or model verification in this run. Terminal evidence in ~/Downloads/l30-holdings.txt.

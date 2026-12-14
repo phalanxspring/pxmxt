@@ -102,3 +102,7 @@ Live balances and preview field coverage require owner pairing and verification.
 ## L.28.1 Account list restored
 
 After the initial 401 the owner enabled both Schwab products. The approved retry succeeded and yielded masked account choices. Balance and draft preview coverage still require verification with a selected account.
+
+## L.30
+
+Verify paired read-only monitoring after owner selection. Charts and alerts start with observations and reset on process restart or account change. Related positions are not reconstructed into spreads. A numeric 60-second fill forecast requires separately authorized representative order outcomes including unfilled orders and out-of-sample calibration. No execution history requested.

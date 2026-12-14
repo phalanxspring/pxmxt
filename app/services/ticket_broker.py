@@ -141,31 +141,42 @@ def projection(raw):
                 margin=amount(balance.get("projectedMarginRequirement")))
 
 
-def read(client, owner, account=None, draft=None):
-    """Caller holds the shared OAuth lock. Do not return broker identifiers."""
+def fetch(client, method, *args, **kwargs):
     from app.data.providers.schwab_auth_state import require_usable_client
 
-    def fetch(method, *args):
-        require_usable_client(client)
-        response = method(*args)
-        if getattr(response, "status_code", None) in (401, 403):
-            raise AccountAccessDenied()
-        response.raise_for_status()
-        return response.json()
+    require_usable_client(client)
+    response = method(*args, **kwargs)
+    if getattr(response, "status_code", None) in (401, 403):
+        raise AccountAccessDenied()
+    response.raise_for_status()
+    return response.json()
 
+
+def binding(owner, key):
+    return hashlib.sha256((owner + ":" + key).encode()).hexdigest()
+
+
+def mapped_accounts(client, owner):
     accounts = {}
-    for row in fetch(client.get_account_numbers):
+    for row in fetch(client, client.get_account_numbers):
         number, key = row["accountNumber"], row["hashValue"]
         if not re.fullmatch(r"[0-9]{5,24}", number) or not re.fullmatch("[A-Za-z0-9]{8,128}", key):
             raise ValueError()
         handle = hmac.new(_SECRET, (owner+":"+key).encode(), hashlib.sha256).hexdigest()
         accounts[handle] = (number, key)
+    return accounts
+
+
+def read(client, owner, account=None, draft=None):
+    """Caller holds the shared OAuth lock. Do not return broker identifiers."""
+    accounts = mapped_accounts(client, owner)
     if account is None:
-        return {"accounts": [{"id": handle, "suffix": pair[0][-4:]} for handle, pair in accounts.items()]}
+        return {"accounts": [{"id": handle, "suffix": pair[0][-4:],
+                             "choice": binding(owner, binding(owner, pair[1]))} for handle, pair in accounts.items()]}
     if account not in accounts:
         raise Expired()
     number, key = accounts[account]
-    data = fetch(client.get_account, key)["securitiesAccount"]
+    data = fetch(client, client.get_account, key)["securitiesAccount"]
     if str(data["accountNumber"]) != number:
         raise ValueError()
     balances = data["currentBalances"]
@@ -177,7 +188,7 @@ def read(client, owner, account=None, draft=None):
     if draft:
         spec = build_preview(owner, draft)
         try:
-            raw = fetch(client.preview_order, key, spec)
+            raw = fetch(client, client.preview_order, key, spec)
             if str((raw.get("orderStrategy") or {}).get("accountNumber", number)) != number:
                 raise ValueError()
             result["preview"] = projection(raw)

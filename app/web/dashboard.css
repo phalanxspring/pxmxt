@@ -2,14 +2,14 @@
   color-scheme:dark;
   --ink:#e6e6e6; --bright:#ff4545; --soft:#b5b5b5; --muted:#999;
   --green:#32d583; --amber:#ffb020; --cyan:#38bdf8; --blue:#65aaff;
-  --edge:#393033; --line:#302729; --surface:#141414; --active:#341317;
+  --edge:#514347; --line:#413438; --surface:#141414; --active:#341317;
   --mono:ui-monospace,"Liberation Mono",monospace;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:#080808;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
-button,input,select{font:inherit;color:inherit;border:1px solid #653236;background:#0b0809;border-radius:6px;min-height:44px;padding:9px 15px}
+button,input,select{font:inherit;color:inherit;border:1px solid #653236;background:#0b0809;min-height:44px;padding:9px 15px}
 button,summary{font-weight:600;cursor:pointer}
 button{display:inline-flex;align-items:center;justify-content:center;gap:9px}
 button:hover,button[aria-current=true]{background:var(--active);border-color:#a64248;color:#ff9292}
@@ -30,7 +30,7 @@ nav{padding:12px 13px 30px;background:#0b0809;border-right:1px solid var(--line)
 nav small{display:block;color:var(--muted);margin:22px 14px 9px;font-size:11px;letter-spacing:.15em}
 nav button{width:100%;justify-content:flex-start;gap:12px;padding:9px 13px;font-size:14px;margin-bottom:3px;color:var(--soft)}
 nav button[aria-current=true]{border-color:#652328;box-shadow:inset 3px 0 var(--bright);color:var(--ink)}
-.signed #viewport{margin:22px;min-width:0;border:1px solid var(--edge);border-radius:10px;background:#0b090a;padding:clamp(18px,2.3vw,42px)}
+.signed #viewport{margin:22px;min-width:0;border:1px solid var(--edge);background:#0b090a;padding:clamp(18px,2.3vw,42px)}
 .viewHead{display:flex;align-items:end;justify-content:space-between;margin-bottom:24px;gap:10px;flex-wrap:wrap}
 h1,h2,h3,p,summary,small,.warning{overflow-wrap:anywhere}
 h1,h2,h3{line-height:1.2;margin:0;color:var(--bright);letter-spacing:-.03em}
@@ -40,12 +40,12 @@ h3{font-size:18px;margin:12px 0}
 small,time{color:var(--muted)}
 time{padding-bottom:4px}
 p{color:var(--soft);margin:12px 0;font-size:16px}
-#login{max-width:min(440px,92%);margin:11vh auto 16px;padding:clamp(20px,4vw,36px);background:var(--surface);border:1px solid var(--edge);border-top:3px solid var(--bright);border-radius:10px}
+#login{max-width:min(440px,92%);margin:11vh auto 16px;padding:clamp(20px,4vw,36px);background:var(--surface);border:1px solid var(--edge);border-top:3px solid var(--bright);}
 #login h1{font-size:30px;margin:12px 0}
 #login button{width:100%;margin-top:16px}
 #login #signin{margin:8px 0 24px}
 #login:not([hidden])~#status{text-align:center;margin-inline:auto;width:min(440px,92%)}
-#filters:not(:empty),.panel,.stats>div,.connections article{padding:20px;border-radius:8px;border:1px solid var(--edge);background:var(--surface)}
+#filters:not(:empty),.panel,.stats>div,.connections article{padding:20px;border:1px solid var(--edge);background:var(--surface)}
 #filters{display:flex;align-items:end;gap:14px;flex-wrap:wrap}
 label{color:var(--soft);font-size:13px;font-weight:600;min-width:0}
 input,select{display:block;margin-top:7px;width:100%;padding-inline:11px;color:var(--ink);font-size:15px;font-weight:500}
@@ -65,7 +65,7 @@ input[name=symbol]{text-transform:uppercase;font-weight:700;letter-spacing:.04em
 #status.error,.warning{color:#ff9090;border-color:var(--bright)}
 #status.streaming{font:14px/1.6 var(--mono)}
 #status.streaming::before{content:'●';margin-right:10px;color:var(--bright)}
-.empty{margin:24px 0 0;min-height:clamp(235px,34vh,480px);border:1px dashed #482326;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px;background:radial-gradient(ellipse at center,#1c0d10,transparent 72%)}
+.empty{margin:24px 0 0;min-height:clamp(235px,34vh,480px);border:1px dashed #482326;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px;background:radial-gradient(ellipse at center,#1c0d10,transparent 72%)}
 .empty svg{width:42px;height:42px;stroke-width:1.2;color:var(--bright)}
 .empty h2{margin:18px 0 0}
 .empty p{margin:8px 0 20px}
@@ -89,7 +89,7 @@ summary::marker{color:var(--bright)}
 #results details[open]{background:var(--surface)}
 #results button{margin:4px 8px 4px 0}
 .legPrices{display:block;color:var(--soft);font:13px/1.6 var(--mono);margin:5px 0 0 18px}
-.movement{display:inline-block;background:var(--active);color:#ff9999;font-size:13px;padding:4px 10px;border-radius:4px;margin:5px 0 0 18px}
+.movement{display:inline-block;background:var(--active);color:#ff9999;font-size:13px;padding:4px 10px;margin:5px 0 0 18px}
 @media(max-width:1050px){
   .signed main{grid-template-columns:194px minmax(0,1fr)}
   .signed #viewport{margin:14px}
@@ -134,7 +134,7 @@ summary::marker{color:var(--bright)}
 .liveReview small{color:var(--muted)}
 .sessionNotice{border-left:4px solid var(--bright);background:#200e11}
 .sessionNotice p{margin:5px 0}
-.quoteAge{display:inline-block;font:600 13px var(--mono);padding:4px 8px;border:1px solid #ad4949;border-radius:4px;color:#ffa3a3;background:#340f14;white-space:nowrap}
+.quoteAge{display:inline-block;font:600 13px var(--mono);padding:4px 8px;border:1px solid #ad4949;color:#ffa3a3;background:#340f14;white-space:nowrap}
 summary .quoteAge{margin:4px 8px}
 .sessionQuotes select{max-width:250px}
 .sessionQuotes .panel{max-height:420px}
@@ -143,7 +143,7 @@ summary .quoteAge{margin:4px 8px}
 .liveReview p{margin:3px 0}
 .comparison{border-left:3px solid var(--bright);padding-left:12px;color:var(--soft)}
 
-#tradingMode{display:flex;border:1px solid #743337;border-radius:7px;padding:3px;gap:3px}
+#tradingMode{display:flex;border:1px solid #743337;padding:3px;gap:3px}
 #tradingMode button{flex:1;white-space:nowrap;min-height:38px;font:600 12px var(--mono);padding:7px 12px}
 #paperMode{color:var(--blue)}
 #liveMode{color:var(--bright)}
@@ -156,7 +156,7 @@ summary .quoteAge{margin:4px 8px}
   #tradingMode{order:5;flex-basis:100%}
   #tradingMode button{min-height:44px;padding-inline:5px}
 }
-#results details :is(.plGraph,.explanation){margin:8px 0;padding:0 14px;background:var(--surface);border:1px solid var(--edge);border-radius:6px;overflow-wrap:anywhere}
+#results details :is(.plGraph,.explanation){margin:8px 0;padding:0 14px;background:var(--surface);border:1px solid var(--edge);overflow-wrap:anywhere}
 .explanation strong{display:block;margin:12px 0 4px}
 .explanation small{display:block;margin:12px 0}
 .plots{padding-bottom:10px}
@@ -199,7 +199,7 @@ td{font-variant-numeric:tabular-nums}
 .rankIntro{margin:18px 0 10px;color:var(--soft);font-size:13px}
 .rankIntro h2{margin:0}
 .rankIntro span:last-child,.reviewTitle span:last-child{margin-left:auto}
-.rankRegion{overflow:auto;max-height:65vh;border:1px solid var(--edge);border-radius:8px;scrollbar-color:#763036 #141414}
+.rankRegion{overflow:auto;max-height:65vh;border:1px solid var(--edge);scrollbar-color:#763036 #141414}
 .rankGrid{border-collapse:separate;border-spacing:0;white-space:nowrap}
 .rankGrid th,.rankGrid td{padding:8px 10px;text-align:right}
 .rankGrid th{background:#251113;padding-block:0;box-shadow:0 1px #613033}
@@ -247,10 +247,10 @@ td{font-variant-numeric:tabular-nums}
   .rankLine.updated{animation:rowUpdate 1.3s ease-out}
   @keyframes rowUpdate{from{background-color:#5a2225}}
 }
-.signed #viewport:has(.discoveryControls,.researchControls){margin:12px;padding:16px 20px}
-#desk:has(.discoveryControls,.researchControls) .viewHead{margin-bottom:12px}
-#desk:has(.discoveryControls,.researchControls) #category{display:none}
-#desk:has(.discoveryControls,.researchControls) h1{display:flex;align-items:center;gap:16px;margin:0;font-size:30px;flex-wrap:wrap}
+.signed #viewport:has(.discoveryControls,.researchControls,.holdingControls){margin:12px;padding:16px 20px}
+#desk:has(.discoveryControls,.researchControls,.holdingControls) .viewHead{margin-bottom:12px}
+#desk:has(.discoveryControls,.researchControls,.holdingControls) #category{display:none}
+#desk:has(.discoveryControls,.researchControls,.holdingControls) h1{display:flex;align-items:center;gap:16px;margin:0;font-size:30px;flex-wrap:wrap}
 #sessionPreset{flex-basis:auto;font-size:11px;color:var(--soft);letter-spacing:.07em}
 #filters.discoveryControls{gap:8px 12px;padding:10px 14px}
 .discoveryControls summary{min-height:26px;padding-top:6px}
@@ -275,8 +275,8 @@ td{font-variant-numeric:tabular-nums}
   .rankRegion{max-height:72vh}
 }
 @media(max-width:600px){
-  .signed #viewport:has(.discoveryControls,.researchControls){margin:6px;padding:10px}
-  #desk:has(.discoveryControls,.researchControls) h1{font-size:24px;gap:10px}
+  .signed #viewport:has(.discoveryControls,.researchControls,.holdingControls){margin:6px;padding:10px}
+  #desk:has(.discoveryControls,.researchControls,.holdingControls) h1{font-size:24px;gap:10px}
   .reviewTitle span:last-child{margin-left:0}
   .reviewNumbers{grid-template-columns:1fr}
   .reviewNumbers>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:3px}
@@ -326,7 +326,7 @@ nav button{text-align:left;line-height:1.3}
   #results .rankGrid .placeOrder{width:100%}
 }
 body:has(.orderTicket[open]){overflow:hidden}
-.orderTicket{color:var(--ink);background:#0b090a;border:1px solid #743039;border-radius:12px;width:min(980px,96vw);max-width:96vw;max-height:92dvh;padding:0;overscroll-behavior:contain;overflow:auto}
+.orderTicket{color:var(--ink);background:#0b090a;border:1px solid #743039;width:min(980px,96vw);max-width:96vw;max-height:92dvh;padding:0;overscroll-behavior:contain;overflow:auto}
 .orderTicket::backdrop{background:#000c}
 .ticketHead,.ticketActions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ticketHead{position:sticky;top:0;background:#150d0e;border-bottom:1px solid #743039;padding:14px 20px;z-index:1}
@@ -335,7 +335,7 @@ body:has(.orderTicket[open]){overflow:hidden}
 .ticketBody>strong{font:600 14px var(--mono)}
 .ticketActions h3{margin-right:auto}
 .ticketNumbers,.ticketInputs{display:grid;gap:8px;margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr))}
-.ticketNumbers>div{padding:10px 12px;border-radius:6px;border:1px solid var(--edge);background:var(--surface)}
+.ticketNumbers>div{padding:10px 12px;border:1px solid var(--edge);background:var(--surface)}
 .ticketNumbers small{letter-spacing:.04em;font-size:11px}
 .ticketNumbers b{display:block;font:600 16px var(--mono);margin-top:4px}
 .ticketBody section{border-top:1px solid var(--edge);padding:14px 0 0;margin-top:14px}
@@ -360,11 +360,11 @@ body:has(.orderTicket[open]){overflow:hidden}
 .orderTicket .quoteAge{margin-left:10px}
 .marketTimes,#marketClock{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .marketTimes time{display:block;font:600 13px var(--mono);letter-spacing:.02em;color:var(--soft);padding:0}
-#marketClock{gap:6px;font-size:13px;font-weight:600;color:var(--amber);background:#201706;border:1px solid #664512;border-radius:6px;padding:6px 9px}
+#marketClock{gap:6px;font-size:13px;font-weight:600;color:var(--amber);background:#201706;border:1px solid #664512;padding:6px 9px}
 #marketClock b{font:600 14px var(--mono)}
 #marketClock.isOpen{color:var(--green);background:#071c12;border-color:#245c42}
 #marketClock svg{width:16px;height:16px}
-.brokerPanel{background:#151112;padding:14px;border:1px solid #723137;border-radius:8px}
+.brokerPanel{background:#151112;padding:14px;border:1px solid #723137;}
 .brokerPanel .ticketActions{justify-content:flex-start;align-items:end;margin-bottom:10px}
 .brokerPanel h3{align-self:center}
 .brokerPanel .ticketActions label{flex:1 1 180px}
@@ -377,7 +377,7 @@ body:has(.orderTicket[open]){overflow:hidden}
 /* Ticket sections */
 .orderTicket{width:min(820px,96vw)}
 .ticketSwitch{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;border-bottom:1px solid var(--edge);margin:12px 0 20px}
-.ticketSwitch button{border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--soft);padding:8px}
+.ticketSwitch button{border:0;background:transparent;color:var(--soft);padding:8px}
 .ticketSwitch button[aria-pressed=true]{background:var(--active);color:#ff8585;box-shadow:inset 0 -2px var(--bright)}
 .ticketSwitch button:hover{background:#301a1b}
 .ticketPage .ticketInputs,.ticketPage .ticketNumbers{gap:12px;margin:16px 0}
@@ -407,3 +407,58 @@ body:has(.orderTicket[open]){overflow:hidden}
   .ticketPage .ticketActions button{flex:auto}
   .ticketHead h2{font-size:16px}
 }
+
+/* Monitored account and open positions */
+#ownerButton,#exitAlerts{border:1px solid #703239;color:var(--ink);background:#1b0e10;text-transform:none;font:600 14px var(--mono)}
+#exitAlerts{color:var(--amber);border-color:#805018}
+.signed header{flex-wrap:wrap;height:auto;min-height:72px;gap:8px 12px;padding-block:8px}
+.accountChooser{max-width:min(96vw,520px)}
+.accountChooser .ticketBody button{width:100%;margin:4px 0}
+.accountChooser [aria-pressed=true],.holdingList [aria-pressed=true]{background:var(--active);border-color:var(--bright)}
+#watchBox{margin:16px 0;overflow-wrap:anywhere;container-type:inline-size}
+.watchHead,.holdingList button{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.holdingList,.noticeList{max-height:300px;overflow:auto;scrollbar-color:#733136 #111;margin:14px 0}
+.holdingList button{width:100%;margin:3px 0;text-align:left;font:14px var(--mono)}
+.holdingList button span{color:var(--soft)}
+.watchAdvice,.holdingPlots>section{padding:14px;background:var(--surface);border:1px solid var(--edge);}
+.watchAdvice{border-left:3px solid var(--cyan)}
+.watchAdvice p{margin:6px 0}
+.holdingPlots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.holdingPlots h3{margin-bottom:10px}
+.legend.spot::before{border-color:var(--cyan)}
+#watchBox details{padding:12px;background:var(--surface)}
+@container(max-width:720px){.holdingPlots{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){
+  #ownerButton,#exitAlerts{min-height:36px;padding:6px 10px;font-size:12px}
+  .signed header{gap:4px}
+  #ownerButton,#exitAlerts{order:4}
+  .holdingPlots>section{padding:7px}
+}
+
+
+/* Shared section boundaries */
+button,input,select,dialog,details,fieldset{border-radius:0}
+header{box-shadow:inset 0 -1px #743137}
+nav>div+div{border-top:1px solid var(--edge);margin-top:14px}
+nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
+.viewHead{border-bottom:1px solid #77383a;padding-bottom:12px}
+#filters:not(:empty),.ticketSwitch{border-top:2px solid #954045}
+.rankIntro,.watchHead{border-block:1px solid var(--edge);border-left:3px solid var(--bright);padding:10px 12px;background:#191213}
+#watchBox>h3,#results>h2,.holdingPlots h3{border-bottom:1px solid var(--edge);padding-bottom:9px}
+#results>.panel,#watchBox .noticeList .panel{border-left:3px solid #9c3e42}
+.ticketHead{border-bottom:2px solid #9c3e42}
+.ticketBody .ticketSwitch{border-top:none;border-bottom:1px solid #803338}
+#watchBox .ticketNumbers{grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+#watchBox .ticketNumbers b{font-variant-numeric:tabular-nums}
+#watchBox .noticeList:empty{display:none}
+@media(max-width:600px){
+  nav>div+div{margin-top:4px}
+  #watchBox .ticketNumbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+#filters.holdingControls:not(:empty){padding:6px 12px}
+.holdingControls details{padding:0;border:0}
+.holdingControls summary{padding:8px}
+.fillOutlook{border:1px solid #853436;padding:10px 12px;margin:10px 0}
+.fillOutlook p{margin:4px 0 0}
+@media(min-width:1000px){#watchBox>.ticketNumbers{grid-template-columns:repeat(5,minmax(0,1fr))}}

@@ -64,3 +64,44 @@ async def lookup(request: Request, claims: dict = Depends(get_current_user)):
         raise HTTPException(503, "Schwab information unavailable") from None
     finally:
         _slot.release()
+
+
+@router.get("/holdings")
+async def holdings(full: bool = False, claims: dict = Depends(get_current_user)):
+    from app.services.position_watch import monitor
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    return JSONResponse(monitor.status(owner, full), headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/holdings")
+async def select(request: Request, claims: dict = Depends(get_current_user)):
+    from app.services.position_watch import monitor
+    import re
+    if (not os.getenv("DASHBOARD_ORIGIN") or request.headers.get("origin") != os.environ["DASHBOARD_ORIGIN"]
+            or request.headers.get("x-dashboard") != "holdings"
+            or request.headers.get("content-type") != "application/json"):
+        raise HTTPException(403)
+    try:
+        owner = owner_key(claims)
+        body = await request.json()
+        if not isinstance(body, dict) or not (
+            (set(body)=={"handle"} and isinstance(body["handle"],str) and re.fullmatch("[a-f0-9]{64}",body["handle"]))
+            or (set(body)=={"running"} and type(body["running"]) is bool)
+        ):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Invalid selection") from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    try:
+        result = await monitor.configure(owner, **body)
+        return JSONResponse(result, headers={"Cache-Control":"private, no-store"})
+    except broker.Expired:
+        raise HTTPException(409) from None
+    except Exception:
+        raise HTTPException(503, "Account selection unavailable") from None

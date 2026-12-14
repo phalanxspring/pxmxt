@@ -1,4 +1,6 @@
 """Public paper dashboard boundary. Run with Uvicorn proxy parsing disabled."""
+import asyncio
+from contextlib import suppress
 import os
 from ipaddress import ip_address
 from urllib.parse import urlsplit
@@ -11,7 +13,14 @@ from app.main import app
 
 async def hosted(scope, receive, send):
     if scope["type"] == "lifespan":
-        return await app(scope, receive, send)
+        from app.services.position_watch import monitor
+        worker = asyncio.create_task(monitor.run())
+        try:
+            return await app(scope, receive, send)
+        finally:
+            worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await worker
     if scope["type"] != "http":
         await send({"type": "websocket.close", "code": 1008})
         return
@@ -25,7 +34,7 @@ async def hosted(scope, receive, send):
         return await Response(status_code=403)(scope, receive, send)
     path = scope["path"]
     if scope["method"] == "POST":
-        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab"}:
+        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings"}:
             return await Response(status_code=405, headers={"Allow":"GET"})(scope, receive, send)
         if headers.getlist("origin") != [origin]:
             return await Response(status_code=403)(scope, receive, send)
@@ -37,7 +46,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

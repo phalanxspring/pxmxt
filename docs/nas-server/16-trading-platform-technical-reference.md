@@ -281,3 +281,9 @@ The dashboard displays UTC, America/New_York time with seasonal abbreviation and
 ## L.28.1 Account diagnostics
 
 Order holds prices, quantity, limit and expiration estimates. Schwab contains owner pairing, masked selection and projections. Legs shows per-contract observations. Risk & fees contains editable local fee and buying power, modeled impact and Greeks. Draft state is shared across the four views. Broker HTTP 401 or 403 during account lookup maps to a sanitized HTTP 502 with schwab_account_access_denied. Dashboard 401 still ends the login and dashboard 403 is distinct from broker denial. Preview denial leaves retrieved balances intact. No raw broker message is forwarded.
+
+## L.30
+
+Hosted single-worker monitor uses paired owner GET/POST /dashboard/holdings. The private holding-watch file retains account binding, masked suffix and monitoring preference. Server polling targets 15s in session and 120s closed plus request time. Up to 100 positions, 240 chart observations per position and 100 recent exit transitions are held in memory. Qwen receives anonymous metrics in rotating batches of up to 12. Closed or stale observations cannot produce current recommendations. Profit windows check favorable displayed exit price, size and positive open P/L before costs. Two consecutive P/L declines or crossing from profit to nonpositive can trigger a review. In-app alerts only.
+
+Ticket full-fill outlook uses a 60-second target chosen for display. Fresh live quotes only. Insufficient displayed size or a limit beyond midpoint is Limited. A spread or need for improvement otherwise yields Uncertain. A single leg meeting natural price and size is Favorable. This heuristic has no measured time-to-fill distribution. Neither this indicator nor AI changes any order gate.

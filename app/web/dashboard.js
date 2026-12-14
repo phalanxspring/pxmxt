@@ -69,8 +69,245 @@
       $('menu').focus()
     }
   })
+  const watchBox=$('watchBox'), ownerButton=$('ownerButton')
+  let selection=null, watchTimer, watchJob, chooser, currentHolding, watchReport, watchDeadline
+  const watchLabels={monitor:'Monitor',close:'Review closing',roll:'Review rolling',unavailable:'Review paused'}
+  const watchTime=t=>stamp(t*1000)
+  function clearWatch() {
+    clearTimeout(watchTimer)
+    clearTimeout(watchDeadline)
+    watchJob?.abort()
+    chooser?.remove()
+    chooser=watchJob=selection=watchReport=currentHolding=null
+    ownerButton.textContent='Select account'
+    watchBox.replaceChildren()
+    watchBox.hidden=true
+    $('exitAlerts').hidden=true
+  }
+  async function privateRead(path,body,signal) {
+    const headers={Authorization:'Bearer '+token}
+    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':'holdings'})
+    const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
+      credentials:'omit',redirect:'error',cache:'no-store',signal})
+    if (!response.ok) throw response.status
+    return response.json()
+  }
+  async function saveChoice(body) {
+    const login=token
+    const data=await privateRead('holdings',body,AbortSignal.timeout(15000))
+    if (!token || login!==token) return
+    currentHolding=null
+    watchBox.replaceChildren()
+    selection=data.selected
+    ownerButton.textContent='•••• '+data.suffix
+    pollWatch()
+  }
+  ownerButton.onclick=async()=>{
+    if (chooser) return
+    const modal=chooser=add(document.body,'dialog',null,'orderTicket accountChooser')
+    modal.setAttribute('aria-labelledby','chooseTitle')
+    modal.onclose=()=>{ modal.remove(); if (chooser===modal) chooser=null }
+    const head=add(modal,'div',null,'ticketHead')
+    add(head,'h2','Schwab account').id='chooseTitle'
+    button(head,'Close',()=>modal.close())
+    const body=add(modal,'div',null,'ticketBody')
+    add(body,'p','Selecting an account starts read-only Holdings monitoring on the server. It continues after sign-out until paused in Holdings. The selection follows your login across tabs.')
+    const status=add(body,'p','Loading masked accounts…','amber')
+    modal.showModal()
+    try {
+      const data=await privateRead('schwab',{},AbortSignal.timeout(15000))
+      if (chooser!==modal) return
+      status.textContent=data.accounts.length?'Select an account':'No linked accounts returned.'
+      for (const [i,a] of data.accounts.entries()) {
+        const pick=button(body,'Account '+(i+1)+' · •••• '+a.suffix,async()=>{
+          for (const b of body.querySelectorAll('button')) b.disabled=true
+          status.textContent='Saving selection…'
+          try {
+            await saveChoice({handle:a.id})
+            modal.close()
+          } catch (e) {
+            if (chooser!==modal) return
+            if (e===401) return disconnect()
+            status.textContent='Could not save this account. Reopen the list to retry.'
+            for (const b of body.querySelectorAll('button')) b.disabled=false
+          }
+        })
+        pick.setAttribute('aria-pressed',String(a.choice===selection))
+      }
+    } catch (e) {
+      if (chooser!==modal) return
+      if (e===401) return disconnect()
+      status.textContent=e===403?'Pair your login in the order ticket’s Schwab tab first.':'Schwab accounts unavailable. Check your connection and permissions.'
+    }
+  }
+  $('exitAlerts').onclick=()=>show('Notifications')
+  function watchMessage(data) {
+    return ({starting:'Waiting for the first position snapshot…', paused:'Server monitoring paused.',
+      denied:'Schwab access unavailable. Check the selected account and permissions.',
+      unavailable:'Position check failed. Retrying automatically. No current guidance.',
+      unselected:'Select a masked account above to start monitoring.',
+      closed:'Market closed · Historical quotes only',open:'Market open · Monitoring positions'})[data.state]
+  }
+  async function pollWatch() {
+    clearTimeout(watchTimer)
+    watchJob?.abort()
+    if (!token) return
+    const job=watchJob=new AbortController()
+    const full=active==='Holdings'||active==='Notifications'
+    const timeout=setTimeout(()=>job.abort(),8000)
+    try {
+      const data=await privateRead('holdings'+(full?'?full=true':''),null,job.signal)
+      if (watchJob!==job) return
+      if (selection!== (data.selected || null)) {
+        currentHolding=null
+        if (ticket) ticket.resetAccount()
+      }
+      selection=data.selected || null
+      ownerButton.textContent=selection?'•••• '+data.suffix:'Select account'
+      $('exitAlerts').hidden=!data.count
+      $('exitAlerts').textContent=data.count+' exit alert'+(data.count===1?'':'s')
+      if (full) {
+        data.received=Date.now()
+        watchReport=data
+        drawWatch()
+      }
+    } catch (e) {
+      if (watchJob!==job) return
+      if (e===401) return disconnect()
+      $('exitAlerts').hidden=true
+      if (e===403) {
+        selection=null
+        ownerButton.textContent='Select account'
+      }
+      if (full) {
+        watchReport=null
+        watchBox.hidden=false
+        watchBox.textContent=e===403?'Paired owner access required for Schwab monitoring.':'Monitor unavailable. Retrying…'
+      }
+    } finally {
+      clearTimeout(timeout)
+      if (watchJob===job && token) watchTimer=setTimeout(pollWatch,5000)
+    }
+  }
+  function drawWatch() {
+    clearTimeout(watchDeadline)
+    const data=watchReport
+    if (!data || !['Holdings','Notifications'].includes(active)) return
+    const listSelector='.noticeList,.holdingList'
+    const scroll=watchBox.querySelector(listSelector)?.scrollTop
+    const expanded=watchBox.querySelector('details')?.open
+    const focused=watchBox.contains(document.activeElement)?document.activeElement.dataset.focus:null
+    watchBox.hidden=false
+    watchBox.replaceChildren()
+    const heading=add(watchBox,'div',null,'watchHead')
+    add(heading,'h2',active==='Holdings'?'Open positions':'Exit opportunities')
+    if (data.selected) {
+      const toggle=button(heading,data.running?'Pause monitoring':'Resume monitoring',async()=>{
+        toggle.disabled=true
+        try { await saveChoice({running:!data.running}) }
+        catch(e) {
+          if (e===401) return disconnect()
+          message('Unable to change monitoring. Retry.',true)
+          toggle.disabled=false
+        }
+      })
+      toggle.dataset.focus='pause'
+    }
+    add(watchBox,'p',watchMessage(data)+(data.at?' · '+watchTime(data.at):''),'ticketHint')
+    if (data.skipped) add(watchBox,'p',data.skipped+' unverified positions. Coverage incomplete.','amber')
+    if (data.running) add(watchBox,'small','Server active after sign-out · Execution disabled')
+    if (active==='Notifications') drawNotices(data)
+    else if (data.rows) drawPositions(data)
+    const list=watchBox.querySelector(listSelector)
+    if (list && scroll) list.scrollTop=scroll
+    if (expanded && watchBox.querySelector('details')) watchBox.querySelector('details').open=true
+    if (focused) Array.from(watchBox.querySelectorAll('button')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
+    if (!data.rows) return
+    const expiry=Math.min(...data.rows.filter(r=>r.signal!=='unavailable').map(r=>r.until))
+    if (Number.isFinite(expiry)) {
+      watchDeadline=setTimeout(()=>{
+        if (watchReport!==data) return
+        for (const row of data.rows) if (row.until<=expiry) {
+          row.signal='unavailable'
+          row.why='Quote expired. Waiting for another observation.'
+          row.ai=null
+        }
+        data.received+=1000*(expiry-data.server_time)
+        data.server_time=expiry
+        $('exitAlerts').hidden=true
+        drawWatch()
+      },Math.max(1,1000*(expiry-data.server_time)-(Date.now()-data.received)))
+    }
+  }
+  function drawNotices(data) {
+    const events=data.events || []
+    if (!events.length) add(watchBox,'p','No recorded exit windows for this account in this server session.')
+    else add(watchBox,'p','Latest 100 observations. Prices can change. Profit windows use displayed bid or ask size before fees. A fill is not guaranteed.','ticketHint')
+    const list=add(watchBox,'div',null,'noticeList')
+    for (const [i,e] of events.entries()) {
+      const row=data.rows?.find(r=>r.symbol===e.symbol)
+      const current=row && row.signal!=='unavailable' && row.metrics[e.kind] &&
+        !events.slice(0,i).some(old=>old.kind===e.kind && old.symbol===e.symbol)
+      const card=add(list,'article',null,'panel')
+      const gain=e.kind==='profit_window'
+      add(card,'strong',gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
+      add(card,'p',e.symbol+' · '+watchTime(e.at)+' · '+(current?'Still detected':'Historical'))
+      add(card,'p','Open P/L '+(e.previous==null?'':money(e.previous)+' → ')+money(e.pnl)+' · '+e.side+' '+money(e.price))
+      if (!gain) add(card,'p','P/L fell twice in succession or crossed from profit to zero or loss. Further losses are uncertain.')
+      if (e.related) add(card,'p','Individual leg only. Review all related positions together.','amber')
+      add(card,'p','Python · '+watchLabels[e.signal]+'   /   Qwen · '+(watchLabels[e.ai] || 'Unavailable'))
+      if (row) button(card,'View holding',()=>{currentHolding=e.symbol;show('Holdings')}).dataset.focus='event'+i
+    }
+    add(watchBox,'h2','Monitoring alerts')
+  }
+  function drawPositions(data) {
+    if (!data.rows.length) return add(watchBox,'p',data.skipped?'No verified positions.':'Schwab returned no open positions. Drafts and unfilled orders are excluded.')
+    const list=add(watchBox,'div',null,'holdingList')
+    const row=data.rows.find(r=>r.symbol===currentHolding)||data.rows[0]
+    currentHolding=row.symbol
+    for (const r of data.rows) {
+      const pick=button(list,'',()=>{currentHolding=r.symbol;drawWatch()})
+      pick.dataset.focus=r.symbol
+      pick.setAttribute('aria-pressed',String(r===row))
+      add(pick,'strong',r.symbol)
+      add(pick,'span',r.quantity+' · '+watchLabels[r.signal])
+      add(pick,'b',money(r.pnl),r.pnl>0?'gain':r.pnl<0?'loss':'')
+    }
+    const m=row.metrics
+    add(watchBox,'h3',row.symbol+' · '+row.asset)
+    const tiles=add(watchBox,'div',null,'ticketNumbers')
+    const pct=n=>n==null?'—':n+'%'
+    for (const [name,value] of Object.entries({'Open P/L':money(row.pnl),'Average':money(row.average),
+      'Market value':money(row.value),'Midpoint':money(row.contract?.mark),'Spread':pct(m.spread),
+      'Underlying move':pct(m.move),'Mark vs entry':pct(m.return_pct),'DTE':m.dte??'—',
+      'Strike':money(row.strike),'From strike':pct(m.distance)})) ticketMetric(tiles,name,value)
+    const advice=add(watchBox,'div',null,'watchAdvice')
+    add(advice,'strong','Python · '+watchLabels[row.signal])
+    add(advice,'p',row.why)
+    add(advice,'strong','Qwen · '+(watchLabels[row.ai] || (row.signal==='unavailable'?'Paused':'Unavailable for this sample')),'aiCell')
+    if (m.related) add(advice,'p','Related holdings detected. A leg’s result does not establish profit for a spread.','amber')
+    const graphs=add(watchBox,'div',null,'holdingPlots')
+    for (const [name,series,spot] of [[row.root+' midpoint',row.prices,true],['Open P/L',row.profits,false]]) {
+      const graph=add(graphs,'section',null,'plots')
+      add(graph,'h3',name+' · USD')
+      const points=series.map(([time,value])=>[time*1000,value])
+      if (!points.length) add(graph,'p','No verified observations available.')
+      else {
+        chart(graph,[{points,name,color:spot?'#61ceff':'#ff666e',style:spot?'spot':'base',dash:'none'}],
+          points[0][0],points.at(-1)[0],spot)
+        if (points.length===1) add(graph,'p','Waiting for the next observation.')
+      }
+    }
+    watchBox.insertBefore(advice,tiles)
+    watchBox.insertBefore(graphs,tiles)
+    add(watchBox,'p','Underlying quotes use market timestamps. P/L uses Schwab observations at retrieval. Up to 240 points in UTC. Quantity or cost changes reset the series.','ticketHint')
+    const guide=add(watchBox,'details')
+    add(guide,'summary','How reviews work')
+    add(guide,'p','Illustrative review triggers include expiry today, a long option within two days, a short option near or in the money within seven days, and consecutive P/L declines. Standalone mark changes of −25% or +50% also trigger review. Mark change uses average price, not account equity. Qwen reviews anonymous metrics when available. No replacement contract, fill or roll is assumed.')
+  }
+
   function workspace(visible) {
-    for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode','executionLock']) $(id).hidden = !visible
+    for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode','executionLock','ownerButton']) $(id).hidden = !visible
     $('login').hidden = visible
     menu(false)
     document.body.classList.toggle('signed',visible)
@@ -159,6 +396,7 @@
     message('')
   }
   function disconnect() {
+    clearWatch()
     stopSchedule()
     reset()
     selectMode(false)
@@ -454,13 +692,13 @@
     for (const item of review.news || []) add(box,'p',stamp(item.time)+' · '+item.title)
     if (review.news?.length) add(box,'small','Headlines may be newer than quotes. Model probabilities are unchanged.')
   }
-  function chart(container,series,from,to) {
+  function chart(container,series,from,to,spot=false) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg')
     container.append(svg)
     const width = Math.max(215,container.clientWidth || 540), height = 202
     svg.setAttribute('viewBox','0 0 '+width+' '+height)
     svg.setAttribute('role','img')
-    svg.setAttribute('aria-label','P/L in USD by time in UTC')
+    svg.setAttribute('aria-label',spot?'Underlying midpoint in USD by time in UTC':'P/L in USD by time in UTC')
     function draw(tag,attrs,caption) {
       const el = document.createElementNS(svg.namespaceURI,tag)
       for (const [key,v] of Object.entries(attrs)) el.setAttribute(key,String(v))
@@ -469,12 +707,12 @@
       return el
     }
     const values = series.flatMap(s=>s.points.map(p=>p[1]))
-    let low=Math.min(0,...values), high=Math.max(0,...values)
+    let low=spot?Math.min(...values):Math.min(0,...values), high=Math.max(0,...values)
     if (low===high) {low--;high++}
     const x = t=>80+(width-94)*(to===from ? 0.5 : (t-from)/(to-from))
     const y = v=>16+146*(high-v)/(high-low)
     const number = v=>Math.abs(v)>=10000?(v/1000).toFixed(1)+'k':v.toFixed(2)
-    for (const v of new Set([low,high,0])) {
+    for (const v of new Set(spot?[low,high]:[low,high,0])) {
       draw('line',{x1:80,x2:width-14,y1:y(v),y2:y(v),stroke:v===0?'#b77070':'#55262b'})
       if (v===0 || Math.abs(y(v)-y(0))>13)
         draw('text',{x:74,y:y(v)+4,'text-anchor':'end'},'$'+number(v))
@@ -872,6 +1110,7 @@
   }
   function closeTicket() {
     if (!ticket) return
+    clearTimeout(ticket.fillTimer)
     ticket.dispose()
     const {dialog,key}=ticket
     ticket=null
@@ -886,6 +1125,8 @@
     ticket.status.textContent=reason+' · Stale · Last snapshot only · '+stamp(ticket.asOf)
     ticket.status.className='amber'
     ticket.mid.disabled=ticket.natural.disabled=true
+    ticket.liveQuotes=false
+    fillOutlook(ticket)
     ticket.ref=null
     ticket.brokerUpdate(true)
   }
@@ -965,6 +1206,16 @@
       clearTimeout(expiry)
       secret.value=''
     }
+    t.resetAccount=()=>{
+      pending?.controller.abort()
+      pending=null
+      clearTimeout(expiry)
+      balances.replaceChildren()
+      select.replaceChildren()
+      tools.hidden=true
+      clearDraft()
+      state.textContent='Account changed. Reload Schwab accounts.'
+    }
     t.brokerUpdate=changed=>{
       if (changed || !t.ref) clearDraft()
       else enable()
@@ -972,7 +1223,19 @@
     select.onchange=()=>{
       balances.replaceChildren()
       clearDraft()
-      if (select.value) request({account:select.value})
+      if (select.value) {
+        const handle=select.value
+        select.disabled=true
+        state.textContent='Updating monitored account…'
+        saveChoice({handle}).then(()=>{
+          if (ticket===t && select.value===handle) request({account:handle})
+        }).catch(()=>{
+          if (ticket!==t) return
+          select.value=''
+          state.textContent='Account change failed. Reload accounts.'
+          enable()
+        })
+      }
       else state.textContent='Choose an account.'
     }
     function display(data) {
@@ -1051,8 +1314,13 @@
           select.replaceChildren()
           add(select,'option','Select account').value=''
           data.accounts.forEach((a,i)=>{add(select,'option','Account '+(i+1)+' · •••• '+a.suffix).value=a.id})
+          const chosen=data.accounts.find(a=>a.choice && a.choice===selection)
+          if (chosen) {
+            select.value=chosen.id
+            queueMicrotask(()=>{if (ticket===t && select.value===chosen.id) request({account:chosen.id})})
+          }
           tools.hidden=!data.accounts.length
-          state.textContent=tools.hidden?'No linked accounts returned.':'Choose an account to retrieve balances.'
+          state.textContent=tools.hidden?'No linked accounts returned.':'Selecting an account starts server monitoring. It continues after sign-out until paused in Holdings.'
           connect.textContent='Reload accounts'
         } else {
           display(data)
@@ -1148,6 +1416,7 @@
     const tif=add(add(inputs,'label','Time in force'),'select')
     for (const term of ['Day','Good till canceled']) add(tif,'option',term)
     tif.onchange=calculateTicket
+    const outlook=add(order,'section',null,'fillOutlook')
     const impact=add(order,'section')
     add(order,'p','Local estimates at your limit. Live prices update without changing it.','ticketHint')
     add(risk,'h3','Cost assumptions')
@@ -1158,7 +1427,7 @@
     add(risk,'p','Estimates exclude slippage, exercise fees and early assignment. Short legs can be assigned independently.','ticketHint')
     const summary=add(broker,'p',null,'ticketHint')
     ticket={dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
-      mid,natural,market,status,impact,legs,detail,summary}
+      mid,natural,market,status,outlook,impact,legs,detail,summary}
     brokerPanel(broker,ticket)
     updateTicket(data,info,item,preview)
     dialog.showModal()
@@ -1177,7 +1446,7 @@
     t.midPrice=complete?net('mid'):null
     t.mid.disabled=!(t.midPrice>0)
     t.natural.disabled=!(t.naturalPrice>0)
-    Object.assign(t,{leg,quotes,asOf:data.chain_as_of,ref:!preview && feed?.ticketRefs?.get(t.key)})
+    Object.assign(t,{leg,quotes,liveQuotes:!!feed && !preview,asOf:data.chain_as_of,ref:!preview && feed?.ticketRefs?.get(t.key)})
     t.status.textContent=(preview?'Stale quotes · View only':feed?'Live scan · Fresh at evaluation':'Single scan · Snapshot only')+
       ' · '+stamp(data.chain_as_of)
     t.status.className=preview?'amber':feed?'gain':''
@@ -1209,9 +1478,39 @@
     if (!feed) add(t.legs,'p','Start live prices for ongoing updates and per-leg probabilities.')
     calculateTicket(false)
   }
+  function fillOutlook(t) {
+    clearTimeout(t.fillTimer)
+    const {outlook,quotes,credit,naturalPrice,midPrice}=t
+    outlook.replaceChildren()
+    const title=add(outlook,'strong','Full fill within 60 seconds · ')
+    const report=(rating,why)=>{
+      title.append(rating)
+      add(outlook,'p',why,'ticketHint')
+    }
+    const qty=t.count.valueAsNumber, limit=t.limit.valueAsNumber
+    if (!t.count.validity.valid || !t.limit.validity.valid || !(qty>0 && limit>0))
+      return report('Unavailable','Check quantity and limit.')
+    const ages=[t.asOf,...quotes.map(q=>q.observed)].map(time=>Date.now()-Date.parse(time))
+    if (!t.liveQuotes || !ages.every(age=>age>=0 && age<30000))
+      return report('Unavailable','Requires fresh live quotes for every leg.')
+    t.fillTimer=setTimeout(()=>{if (ticket===t) fillOutlook(t)},30000-Math.max(...ages))
+    const sizes=quotes.map(q=>q.buy?q.askSize:q.bidSize)
+    if (!quotes.every(q=>Number.isFinite(q.ask) && Number.isFinite(q.bid) && q.ask>=q.bid && q.bid>0)
+        || !sizes.every(n=>Number.isInteger(n) && n>=0) || !(naturalPrice>0))
+      return report('Unavailable','Missing or inconsistent two-sided prices or size.')
+    const gap=(limit-naturalPrice)*(credit?1:-1)
+    const size=Math.min(...sizes)
+    const reason=(gap>1e-8?'Needs '+money(gap)+' improvement per share. ':'Limit meets the natural price. ')+
+      (quotes.length>1?'Smallest leg size ':'Displayed size ')+size+' for '+qty+'. '
+    const beyondMid=(limit-midPrice)*(credit?1:-1)>1e-8
+    report(size<qty || beyondMid?'Limited':gap>1e-8 || quotes.length>1?'Uncertain':'Favorable',
+      reason+(quotes.length>1?'Leg quotes do not confirm a package fill. ':'')+
+      'Quote-based estimate only. No measured fill probability or timing data.')
+  }
   function calculateTicket(changed=true) {
     const t=ticket
     if (!t) return
+    fillOutlook(t)
     t.valid=false
     t.brokerUpdate(changed)
     const {impact,leg,quotes,credit}=t
@@ -1851,7 +2150,14 @@
     reset()
     filters.classList.toggle('discoveryControls',view==='Discovery')
     filters.classList.toggle('researchControls',groups.Research.includes(view))
+    filters.classList.toggle('holdingControls',view==='Holdings')
+    if (view==='Holdings') filters.before(watchBox)
+    else results.before(watchBox)
     active = view
+    watchBox.replaceChildren()
+    watchBox.hidden=true
+    watchReport=null
+    pollWatch()
     menu(false)
     $('category').textContent = Object.keys(groups).find(k=>groups[k].includes(view)) || 'System'
     $('health').setAttribute('aria-current',String(view==='System health'))
@@ -1900,6 +2206,13 @@
     } else if (groups.Research.includes(view)) return researchTools(view)
     else if (research[view]) {
       field(research[view][1],'key','')
+    }
+    if (view==='Holdings') {
+      const archive=add(filters,'details')
+      add(archive,'summary','Archived holdings')
+      archive.append(filters.querySelector('label'))
+      add(archive,'button','Load archive')
+      return
     }
     if (view==='Discoveries') return discoveries()
     add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
