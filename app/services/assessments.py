@@ -48,17 +48,30 @@ class Assessment(BaseModel):
     execution_allowed: Literal[False] = False
 
 
-async def _select(model, evidence, regime):
+async def _select(model, evidence, regime, *, endpoint="http://127.0.0.1:1234/v1"):
+    from ipaddress import ip_address, ip_network
+    from urllib.parse import urlsplit
+
+    host = ip_address(urlsplit(endpoint).hostname)
+    if (not any(host in ip_network(net) for net in (
+            "127.0.0.0/8", "10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12"))
+            or endpoint != f"http://{host}:1234/v1"):
+        raise ValueError("Expected private inference endpoint")
     # Only enums and numeric observations leave this process. No free-form input.
-    request = dict(model=model, temperature=0, max_tokens=40, messages=[
-        dict(role="system", content="Choose one comparison. Return JSON with only key "
-             "highlight and value net_pop, maximum_loss or expected_net_pnl."),
+    request = dict(model=model, temperature=0, max_tokens=64, response_format={
+        "type": "json_schema", "json_schema": {
+            "name": "metric", "strict": True, "schema": Selection.model_json_schema(),
+        },
+    }, messages=[
+        dict(role="system", content="Choose the most informative metric for comparing these synthetic or archived options. "
+             "Consider dispersion and downside. Return JSON with only key "
+             "highlight and value net_pop, maximum_loss or expected_net_pnl. /no_think"),
         dict(role="user", content=json.dumps((regime, [
             e.model_dump(exclude={"contracts"}) for e in evidence
         ]))),
     ])
     async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
-        async with client.stream("POST", "http://127.0.0.1:1234/v1/chat/completions",
+        async with client.stream("POST", endpoint + "/chat/completions",
                                  json=request, headers={"Accept-Encoding": "identity"}) as reply:
             reply.raise_for_status()
             data = bytearray()
@@ -81,7 +94,7 @@ def _evidence(rank, item):
                     maximum_loss=spread.economics.net_max_loss if spread else leg.maximum_loss)
 
 
-async def assess(session, owner, run, discovery, *, at, model=None):
+async def assess(session, owner, run, discovery, *, at, model=None, endpoint="http://127.0.0.1:1234/v1"):
     """Trusted offline caller supplies discovery and owns the transaction."""
     if type(discovery) not in (OpportunityDiscoveryResponse, SingleDiscoveryResponse):
         raise ValueError("Expected server discovery")
@@ -114,7 +127,7 @@ async def assess(session, owner, run, discovery, *, at, model=None):
     else:
         if model:
             try:
-                output = await asyncio.wait_for(_select(model, evidence, regime), timeout=5)
+                output = await asyncio.wait_for(_select(model, evidence, regime, endpoint=endpoint), timeout=5)
                 metric = Selection.model_validate_json(output).highlight
                 agreement = metric == "maximum_loss"
                 status = "selected"

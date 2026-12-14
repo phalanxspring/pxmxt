@@ -84,3 +84,7 @@ Eight dashboard views now include owner-scoped archived portfolio risk and model
 ## L.15 responsive dashboard
 
 Three Firefox viewport sizes passed the synthetic workflow after focus and navigation updates. See document 10. Remaining priorities include Authentik browser integration, real device and assistive technology checks, and trusted input ingestion. No production activation.
+
+## L.15 local Qwen demonstration
+
+The synthetic Options Lab runs separately from the authenticated application. See document 16 for startup and document 10 for live inference evidence. The trusted development launcher selects the private endpoint for that process only. The saved environment was left unchanged.

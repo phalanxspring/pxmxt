@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Options lab · PXM XT</title>
+<link rel="stylesheet" href="/lab.css">
+<script defer src="/lab.js"></script>
+</head>
+<body>
+<header><div><b>◩ &nbsp; PXM XT</b> &nbsp; / &nbsp; Options lab</div><span>Local research</span></header>
+<main>
+<small>SPY &nbsp; / &nbsp; SYNTHETIC CHAIN &nbsp; / &nbsp; $100 SPOT</small>
+<h1>Compare vertical spreads</h1>
+<p>Explore six simulated spreads with Qwen3 14B. Prices stay fixed as you change the time to expiration.</p>
+<form>
+<label>Strategy pair<select name="group"><option value="income">Credit spreads</option><option value="debit">Debit spreads</option><option value="bullish">Bullish spreads</option><option value="bearish">Bearish spreads</option></select></label>
+<label>Expiration<select name="days"><option value="0">Same day</option><option selected value="7">7 days</option><option value="28">28 days</option></select></label>
+<label>Rank by<select name="profile"><option value="high_probability_income">High probability income</option><option value="maximum_expected_value">Expected value</option><option value="balanced">Balanced</option></select></label>
+<button>Ask Qwen</button>
+</form>
+<p role="status" id="state">Select a strategy pair and press Ask Qwen to run a comparison.</p>
+<section hidden>
+<article><small id="source"></small><h2></h2><p id="insight"></p></article>
+<div class="grid" tabindex="0" role="region" aria-label="Ranked results">
+<table><thead><tr><th scope="col">Rank</th><th scope="col">Strategy</th><th scope="col">Long / Short</th><th scope="col">Net POP</th><th scope="col">Expected P&amp;L</th><th scope="col">Max loss</th></tr></thead><tbody></tbody></table>
+</div>
+<p id="snapshot"></p>
+</section>
+<footer>Research mode includes negative expected values. POP is modeled probability of profit after costs. Qwen selects a comparison metric. Python calculates all values and ranks. No live prices, account access or order submission.</footer>
+</main></body></html>

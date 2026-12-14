@@ -68,3 +68,5 @@ The initial read-only dashboard supersedes the earlier inventory note that UI de
 Archived risk, net Greeks, limit checks, fixed stress results, modeled countdowns and per-view discovery settings are now implemented. Outstanding work includes trusted mark and policy ingestion, explicit spread grouping, mixed assets, browser identity integration, mobile and accessibility verification. Review the illustrative scenarios and software budgets before operational use. The countdown depends on device clock accuracy.
 
 Firefox simulated-width and programmatic focus checks now pass. Complete manual keyboard, assistive technology and physical mobile testing before rollout.
+
+The initial local model connectivity gap is resolved for the synthetic GUI. All three income probes chose the default maximum-loss metric. Evaluate selection usefulness on varied cases independently. No live-data model access, authentication changes or production exposure were added.

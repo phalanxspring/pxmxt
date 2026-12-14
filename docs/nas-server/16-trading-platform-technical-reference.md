@@ -144,3 +144,17 @@ The initial research budget is 1–200 option holdings and a maximum 60-second a
 The risk view shows signed net Greeks, model risk, scoped checks and instantaneous repricing for two illustrative stresses (spot down 5% with IV up five percentage points, spot up 5% with IV unchanged). Coverage refers to configured checks. Inspect each observation state separately. The timer compares device time to server-derived model cutoffs. It never updates the valuations, infers settlement or clears exposure. Execution remains disabled.
 
 Discovery scan settings apply per view. Inputs cover quantity, minimum modeled net probability, maximum modeled loss, volume, open interest, leg spread and quote age. The browser converts probability percentages to fractions and displays the applied ranking policy. Navigation discards edits. No persistent policy or research-mode change is made.
+
+## Local Qwen lab
+
+This isolated development application requires the project development environment including the tests package. It is separate from the authenticated dashboard. From the project root run the launcher below, substituting the trusted private LM Studio host for PRIVATE_IP.
+
+```sh
+LAB_LLM_URL=http://PRIVATE_IP:1234/v1 ./demo/start-lab.sh
+```
+
+Open http://127.0.0.1:8765/ on the same machine and press Ask Qwen. Stop a foreground instance with Ctrl+C. The launcher uses a clean environment, ephemeral home, in-memory storage and loopback listener. It does not install a service. No credentials or user-entered text are needed. Do not expose this synthetic demo through a public listener or proxy. LAN HTTP is unencrypted.
+
+Choose a vertical pair, time horizon and deterministic profile. The fixed fixture represents SPY at 100 on December 11, 2026 at 15:00 UTC. The same prices are reused across expirations to illustrate model sensitivity. Research mode relaxes profitability filters. No training, profitability validation, portfolio clearance or execution is performed.
+
+The adapter defaults to loopback. The lab explicitly supplies a private numeric IPv4 endpoint on port 1234 and the model qwen/qwen3-14b. Structured output is restricted to one metric. Python verifies the choice and computes the comparison. Timeout or malformed output selects a labeled maximum-loss fallback. Results disappear on a new comparison or reload. The existing authenticated dashboard continues to read archived assessments.
