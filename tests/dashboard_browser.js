@@ -38,6 +38,15 @@
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url.startsWith('/dashboard/operations')) {
+      check(options.headers.Authorization==='Bearer synthetic','operations auth')
+      if (options.method==='POST') {
+        check(options.headers['X-Dashboard']==='operations','operations header')
+        return Response.json({sources:[{text:'<img> evidence'}],source:1,aspect:'risk'})
+      }
+      return Response.json({queue:{interactive:'Qwen',research:'Qwen'},inference:{},health:{},peers:[],
+        study:{training:{},holdout:{},cost:0},benchmark:{mae:[],adjusted:[]}})
+    }
     if (url.startsWith('/dashboard/holdings')) {
       if (options.method==='POST') {
         const change=JSON.parse(options.body)
@@ -538,6 +547,13 @@
     check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')
     for (const section of desk.querySelectorAll('.aiReport,.aiReport details')) section.open=true
     layout('AI Research')
+    nav('Operations')
+    await tick()
+    desk.querySelector('.opsForm input').value='QQQ'
+    press('Ask Qwen')
+    await tick()
+    check(desk.textContent.includes('<img> evidence') && !desk.querySelector('img'),'operations answer')
+    layout('Operations')
     nav('Model Lab')
     await tick()
     check(desk.textContent.includes('Qwen highlights') && desk.textContent.includes('Bates 55.00%'),'model comparison')

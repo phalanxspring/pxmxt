@@ -16,12 +16,17 @@ async def hosted(scope, receive, send):
         from app.services.position_watch import monitor
         from app.services.qqq_research import collector
         from app.services.ai_research import research as ai_worker
+        from app.services.operations import operations
+        studies = asyncio.create_task(operations.run())
         worker = asyncio.create_task(monitor.run())
         research = asyncio.create_task(collector.run())
         analysis = asyncio.create_task(ai_worker.run())
         try:
             return await app(scope, receive, send)
         finally:
+            studies.cancel()
+            with suppress(asyncio.CancelledError):
+                await studies
             analysis.cancel()
             with suppress(asyncio.CancelledError):
                 await analysis
@@ -44,7 +49,7 @@ async def hosted(scope, receive, send):
         return await Response(status_code=403)(scope, receive, send)
     path = scope["path"]
     if scope["method"] == "POST":
-        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings"}:
+        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings"}:
             return await Response(status_code=405, headers={"Allow":"GET"})(scope, receive, send)
         if headers.getlist("origin") != [origin]:
             return await Response(status_code=403)(scope, receive, send)
@@ -56,7 +61,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

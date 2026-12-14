@@ -163,3 +163,76 @@ def ai_dashboard(claims: dict = Depends(get_current_user)):
         return JSONResponse(research.dashboard(),headers={"Cache-Control":"private, no-store"})
     except Exception:
         raise HTTPException(503,"AI research unavailable") from None
+
+
+class Study(BaseModel):
+    model_config = ConfigDict(strict=True,extra="forbid",allow_inf_nan=False)
+    action: Literal["ask","stress","trades"]
+    selected: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
+    question: str | None = Field(default=None,min_length=1,max_length=400)
+    move: float = Field(default=-5,ge=-40,le=40)
+    iv: float = Field(default=5,ge=-30,le=50)
+
+
+def paired(claims: dict = Depends(get_current_user)):
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    return owner
+
+
+@router.get("/operations")
+async def overview(cost: float = 0,owner: str = Depends(paired)):
+    from app.services.operations import operations
+    if not 0<=cost<=500:
+        raise HTTPException(422)
+    return JSONResponse(await operations.dashboard(cost),headers={"Cache-Control":"private, no-store"})
+
+
+_study_slot = BoundedSemaphore(1)
+
+
+@router.post("/operations")
+async def study(request: Request,owner: str = Depends(paired)):
+    from datetime import datetime, timezone
+    from app.services.operations import consult, operations, trades
+    from app.analytics.research_studies import stress
+    from app.services.position_watch import monitor
+    if (not os.getenv("DASHBOARD_ORIGIN") or request.headers.get("origin")!=os.environ["DASHBOARD_ORIGIN"]
+            or request.headers.get("x-dashboard")!="operations"
+            or request.headers.get("content-type")!="application/json"):
+        raise HTTPException(403)
+    try:
+        args = Study.model_validate(await request.json())
+    except ValueError:
+        raise HTTPException(422) from None
+    if not _study_slot.acquire(blocking=False):
+        raise HTTPException(429)
+    try:
+        if args.action=="ask":
+            if not args.question or args.selected:
+                raise HTTPException(422)
+            data = await consult(operations.root,args.question)
+        else:
+            revision = monitor.revision
+            state = monitor.status(owner,args.action=="stress")
+            if not args.selected or args.selected!=state.get("selected"):
+                raise HTTPException(409)
+            if args.action=="trades":
+                data = await run_in_threadpool(trades,owner,args.selected)
+            else:
+                data = await run_in_threadpool(stress,state,datetime.now(timezone.utc),args.move/100,args.iv/100)
+            if revision!=monitor.revision or args.selected!=monitor.status(owner).get("selected"):
+                raise HTTPException(409)
+        if not broker.authorized(owner):
+            raise HTTPException(403)
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503,"Study unavailable") from None
+    finally:
+        _study_slot.release()

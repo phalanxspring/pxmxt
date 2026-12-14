@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -36,6 +36,7 @@
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
+    Operations:'M4 19V5h16v14zM6 14l4-5 4 5 4-6',
     'AI Research':'M4 18V7h16v11H4zM8 11h8m-8 3h5M12 4v3',
     'Model Lab':'M3 20h18M5 17V9m5 8V4m5 13V7m5 10v-5',
     'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
@@ -88,7 +89,7 @@
   }
   async function privateRead(path,body,signal) {
     const headers={Authorization:'Bearer '+token}
-    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':'holdings'})
+    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':path==='operations'?'operations':'holdings'})
     const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       credentials:'omit',redirect:'error',cache:'no-store',signal})
     if (!response.ok) throw response.status
@@ -100,6 +101,7 @@
     if (!token || login!==token) return
     currentHolding=null
     watchBox.replaceChildren()
+    clearStudies()
     selection=data.selected
     ownerButton.textContent='•••• '+data.suffix
     pollWatch()
@@ -161,6 +163,7 @@
       const data=await privateRead('holdings'+(full?'?full=true':''),null,job.signal)
       if (watchJob!==job) return
       if (selection!== (data.selected || null)) {
+        clearStudies()
         currentHolding=null
         if (ticket) ticket.resetAccount()
       }
@@ -178,6 +181,7 @@
       if (e===401) return disconnect()
       $('exitAlerts').hidden=true
       if (e===403) {
+        clearStudies()
         selection=null
         ownerButton.textContent='Select account'
       }
@@ -2351,7 +2355,132 @@
       else if (['regime','preopen'].includes(b.kind)) add(card,'p','No relevant headline selected.')
     }
   }
+  function clearStudies() {
+    results.querySelectorAll('.privateStudy').forEach(el=>el.replaceChildren())
+  }
+  function drawOps(data) {
+    const time=t=>t?stamp(new Date(t*1000).toISOString()):'—'
+    const q=data.queue,s=data.inference
+    add(results,'h2','Inference · '+q.interactive)
+    note('Research model · '+q.research+' · Read only')
+    stats({'Running':q.active,'Queued':q.waiting,'Oldest wait':q.oldest+' s','Rejected':q.rejected,
+      'Calls':s.calls,'Transport failures':s.failed,'P95 seconds':s.p95,'Tokens / s':s.rate})
+    if (data.gpu?.length) table(['Local GPU %','Used MiB','Total MiB','°C','Watts'],data.gpu)
+    else note('Local GPU telemetry unavailable. Remote GPU load is unknown.')
+    table(['Worker','Last cycle','UTC'],Object.entries(data.health).map(([k,v])=>[k,v.state,time(v.at)]))
+    add(results,'h2','Ask the archive · '+(data.records||0)+' records')
+    note('Research questions go to the local model. Omit personal and account details. Answers point to archived evidence.')
+    const ask=add(results,'form',null,'opsForm')
+    const question=add(add(ask,'label','Question'),'input')
+    Object.assign(question,{maxLength:350,required:true,placeholder:'What risks appeared in QQQ reviews?',autocomplete:'off'})
+    const submit=add(ask,'button','Ask Qwen')
+    const history=add(results,'div')
+    let topic=''
+    ask.onsubmit=async e=>{
+      e.preventDefault()
+      if (submit.disabled || !question.value.trim()) return
+      const prompt=question.value.trim()
+      const entry=add(history,'article')
+      history.prepend(entry)
+      add(entry,'h3',prompt)
+      submit.disabled=true
+      try {
+        const r=await privateRead('operations',{action:'ask',question:(/^(and|what about|why|how about)\b/i.test(prompt)?topic+' ':'')+prompt},AbortSignal.timeout(20000))
+        topic=prompt.slice(0,45)
+        const match=r.sources[r.source-1]
+        add(entry,'p',match?'Qwen · '+r.aspect+' · '+match.text:r.status==='Qwen'?'No supported answer.':r.status)
+        const more=add(entry,'details')
+        add(more,'summary','Retrieved sources · '+r.sources.length)
+        for (const row of r.sources) add(more,'p',row.id+' · '+row.text)
+        question.value=''
+      } catch (err) {
+        if (err===401) return disconnect()
+        add(entry,'p','Archive unavailable.')
+      } finally { submit.disabled=false }
+    }
+    add(results,'h2','Selected account · local review')
+    note('Stress uses fresh monitored marks, a parallel spot shock and European repricing at zero rates and dividends. Recovery is the estimated gain needed to break even after the shock.')
+    const controls=add(results,'div',null,'opsForm')
+    function shockInput(text,value,min,max) {
+      return Object.assign(add(add(controls,'label',text),'input'),{type:'number',required:true,value,min,max,step:0.5})
+    }
+    const move=shockInput('Spot %',-5,-40,40),iv=shockInput('IV points',5,-30,50)
+    const output=add(results,'div',null,'privateStudy')
+    function action(title,action) {
+      const b=button(controls,title,async()=>{
+        if (!move.reportValidity()||!iv.reportValidity()) return
+        const selected=selection
+        output.replaceChildren()
+        if (!selected) return add(output,'p','Select an account in the top bar.')
+        const panel=add(output,'div','Loading…')
+        b.disabled=true
+        try {
+          const r=await privateRead('operations',{action,selected,move:+move.value,iv:+iv.value},AbortSignal.timeout(25000))
+          if (!panel.isConnected||selected!==selection) return
+          panel.replaceChildren()
+          if (action==='trades') {
+            add(panel,'p',r.total+' trades returned · '+r.reported+' valid with reported realized P/L · '+money(r.realized)+' · '+r.wins+' positive. Last 100 shown. Cash flow is not profit.')
+            table(['Time','Symbols','Status','Cash flow','Realized P/L'],r.rows.map(x=>[stamp(x.at),x.symbols.join(', '),x.status,money(x.cash),money(x.realized)]),panel)
+          } else {
+            add(panel,'p',r.status+' · Scenario P/L '+money(r.net)+' · Missing '+(r.missing??'—'))
+            if (r.positions) {
+              const expire=()=>{panel.textContent='Marks expired. Run stress again.'}
+              if (r.until*1000<=Date.now()) return expire()
+              table(['Holding','Change','Recovery needed'],r.positions.map(x=>[x.symbol,money(x.change),money(x.recovery)]),panel)
+              setTimeout(expire,r.until*1000-Date.now())
+            }
+          }
+        } catch(err) {
+          if (err===401) return disconnect()
+          panel.textContent='Review unavailable. Check the account selection and try again.'
+        } finally { b.disabled=false }
+      })
+    }
+    action('Run stress','stress')
+    action('Load 30 days of trades','trades')
+    if (!data.study) return note('Waiting for the local research archive.')
+    add(results,'h2','QQQ · Cross-market context')
+    const basket=data.peers.filter(x=>x.change!=null)
+    note('Latest archived slot · '+time(data.last_slot*300)+' · '+(basket.length===4?basket.filter(x=>x.change>0).length+' of 4 rising':'Incomplete basket')+' · Correlation needs 12 aligned return pairs.')
+    table(['Symbol','5 min','Pairs','Correlation'],data.peers.map(p=>[p.symbol,percent(p.change),p.pairs,p.correlation]))
+    add(results,'h2','Official releases · checked '+time(data.feeds?.at))
+    for (const [name,feed] of Object.entries(data.feeds?.data||{})) {
+      const d=add(results,'details')
+      add(d,'summary',name+' · '+feed.state+' · '+feed.items.length)
+      for (const x of feed.items) add(d,'p',time(x.at)+' · '+x.title)
+    }
+    add(results,'h2','Qwen · research committee')
+    const board=data.board?.data,lab=data.lab?.data
+    if (board) {
+      note(time(data.board.at)+' · '+board.model+' · '+board.decision+' · Filter '+board.proposal.rule+' · '+board.proposal.reason)
+      table(['Perspective','Concern','Vote'],Object.entries(board.votes).map(([role,v])=>[role,v.issue,v.assessment]))
+    } else note('Waiting for a completed committee review.')
+    note(lab?'Overnight · '+lab.day+' · '+lab.proposal.rule+' · Matched '+(lab.holdout?.matched??0)+' · Mean '+money(lab.holdout?.mean)+' before costs':'Overnight review pending.')
+    if (lab?.regression) {
+      const test=lab.regression
+      const d=add(results,'details')
+      add(d,'summary',test.model+' · Synthetic citation checks · '+(test.passed?'Passed':'Review required'))
+      table(['Case','Expected source','Cited source','Seconds'],test.cases.map(c=>[c.question,c.expected,c.actual,c.seconds]),d)
+      add(d,'p','Zero means no supporting record. This checks citation behavior only.')
+    }
+    const a=data.study
+    add(results,'h2','Five-minute QQQ filter tests')
+    note(a.train_days+' training days · '+a.test_days+' holdout days · Candidate '+(a.candidate||'none')+' · '+(a.reviewable?'Eligible for human review':'Insufficient evidence'))
+    note('Entry quotes to later midpoint, less archived commission and an extra '+money(a.cost)+' per observation. Edge compares different picks with rank 1. Adjusted p uses daily signs across six filters. No fills or automatic promotion.')
+    table(['Filter','Training edge','Matched / selected','Holdout mean','Edge','Paired days','Adjusted p'],Object.entries(a.holdout).map(([k,v])=>[a.rules[k],money(a.training[k].edge),v.matched+' / '+v.selected,money(v.mean),money(v.edge),v.days,v.adjusted_p?.toFixed(4)]))
+    add(results,'h2','Adaptive pricing · prospective benchmark')
+    const m=data.benchmark
+    if (!m) return note('Waiting for saved QQQ observations.')
+    note(m.days+' complete days · '+m.pairs+' matched marks · '+(m.reviewable?'Eligible for human review':'Promotion withheld'))
+    table(['Model','Latest weight','Mean absolute error','Blend test p (adjusted)'],['Black–Scholes','CRR','Midpoint','Blend'].map((name,i)=>[name,percent(m.weights?.[i]),m.mae[i]?.toFixed(4),m.adjusted[i]?.toFixed(4)]))
+  }
   function researchTools(view) {
+    if (view==='Operations') {
+      field('Extra cost per observation ($)','cost',0)
+      Object.assign(filters.elements.cost,{step:0.01,max:500})
+      add(filters,'button','Refresh operations','primary')
+      return load('/dashboard/operations',drawOps)
+    }
     if (view==='AI Research') return researchAI()
     if (view==='Model Lab') return labControls()
     field('Symbol','symbol',recent[0]?.symbol || 'QQQ')
@@ -2396,6 +2525,7 @@
       'Compare Qwen picks with their alternatives by strategy and day. Stale previews remain unscored.')
   }
   function runResearch(args) {
+    if (active==='Operations') return load('/dashboard/operations?cost='+Number(filters.elements.cost.value),drawOps)
     if (active==='AI Research') return load('/dashboard/ai-research',drawAI)
     if (active==='Model Lab') {
       if (filters.dataset.snapshot) args.set('slot',filters.dataset.snapshot)

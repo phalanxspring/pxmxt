@@ -1,6 +1,7 @@
 """Read-only monitoring for one paired owner. Only the binding survives restart."""
 import asyncio
 from collections import Counter
+from threading import BoundedSemaphore
 from datetime import datetime, timezone
 import json
 import os
@@ -17,6 +18,7 @@ from app.market_time import exchange_date
 from app.services import live_analysis, ticket_broker as broker
 from app.services.session_preview import session_window
 
+_risk_slot = BoundedSemaphore(1)
 MAX_ROWS = 100
 POINTS = 240
 
@@ -188,7 +190,12 @@ def evaluate(snapshot, previous, now):
         signal, why = assess(metrics) if not reason else ("unavailable", reason)
         if metrics["related"] and signal != "unavailable":
             why += " Review the whole underlying group before changing any leg."
+        raw = quotes.get(h.symbol)
+        reference = raw.get("reference") if isinstance(raw,dict) else None
+        multiplier = (100 if option and isinstance(reference,dict) and reference.get("multiplier")==100
+                      and reference.get("nonStandard") is False else None)
         rows.append(dict(symbol=h.symbol, root=root, asset=h.asset, quantity=size, average=avg,
+                         multiplier=multiplier,
                          value=float(h.market_value) if h.market_value is not None else None, pnl=pnl, strike=strike,
                          expiry=option.expiration.isoformat() if option else None,
                          contract=contract, underlying=underlying, metrics=metrics, until=until,
@@ -231,7 +238,7 @@ async def review(rows, offset=0):
     start = offset % len(valid)
     rotated = valid[start:] + valid[:start]
     group = sorted(rotated, key=lambda r: not r["metrics"]["declining"])[:12] if offset == 0 else rotated[:12]
-    if not live_analysis._capacity.acquire(blocking=False):
+    if not _risk_slot.acquire(blocking=False):
         return
     try:
         schema = dict(type="object", additionalProperties=False, required=["reviews","reasons"], properties={
@@ -278,7 +285,7 @@ async def review(rows, offset=0):
     except Exception:
         pass  # No inferred model opinion on timeout or malformed output.
     finally:
-        live_analysis._capacity.release()
+        _risk_slot.release()
 
 
 class Monitor:

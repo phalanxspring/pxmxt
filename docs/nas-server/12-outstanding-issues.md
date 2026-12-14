@@ -122,3 +122,10 @@ Research rollout only. Verify session coverage, private inference, rate and divi
 ## L.51 validation gaps
 
 Confirm actual session sampler, local inference and subsequent marks after sufficient collector history. Synthetic inference tests establish connectivity and response shape only. The two concurrent request test does not establish sustained capacity. Background jobs may miss a window if the model, credentials, market data or host are unavailable. Single-model reviewers can share biases. Public ticker headlines are incomplete, and regime inference is limited to short-window movement. No weight training, realized trading results or automatic order generation.
+
+### L.52–L.67 follow-up
+
+- Validate live regular-session alignment and actual archive coverage after enough trading days. A four-instrument basket is a limited breadth proxy. Calendar entries and headlines do not contain full release documents.
+- No remote hardware agent, semantic embedding service, 30B validation, unrestricted chat, generated strategy code or automatic model promotion. Same-model perspectives can agree for the wrong reasons.
+- Verify selected-account history only on owner demand. A 30-day broker response can omit realized P/L or be truncated. No lot reconstruction, position matching or extrapolation. Stress requires fresh supported marks and verified standard option terms. Missing metadata suppresses the total. European zero-rate shocks omit assignment, dividends, slippage and changing skew.
+- Monitor local file growth. Current read windows are bounded but historical storage has no automatic purge.

@@ -423,3 +423,17 @@ Implemented sampled SVI slices, session-aware managed paths, HAR/GARCH estimator
 ## L.42–51 research release
 
 Added transport measurements, per-opportunity comparisons, independent risk prompts, veto-constrained consolidation, private research memory, prospective midpoint comparisons, scheduled background jobs, regime and headline classification, holdings trend assessments and AI Research. Next measure session reliability, outcome coverage and comparative error before any ranking change.
+
+### L.52–L.67 · First read-only implementation on Qwen3-14B
+
+| Milestones | Delivered boundary |
+| --- | --- |
+| L.52–53 | Priority queue, local NVIDIA instrumentation when available, separate configurable research model on the existing host |
+| L.54–55 | Persistent SQLite sparse TF-IDF vectors and a question panel with follow-up context and source selection |
+| L.56–58 | Macro, liquidity and contrarian reviews using one model, constrained hypothesis selection from six fixed filters, session holdouts and paired comparisons |
+| L.59–60 | Four-symbol breadth and correlations, official release titles and BLS schedule ingestion |
+| L.61–63 | Instantaneous monitored portfolio shocks, per-leg recovery amounts and explicitly requested selected-account transaction review |
+| L.64–65 | Benchmark the existing adaptive blend on complete sessions and persist overnight committee, filter and citation results |
+| L.66–67 | Research → Operations dashboard, citation regression cases and statistical gates for manual review |
+
+Future work includes independently measured remote GPU utilization, a second-model comparison, richer document extraction and prospective validation. No upgrade or automatic promotion authorized.

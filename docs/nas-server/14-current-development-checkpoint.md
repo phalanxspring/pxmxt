@@ -180,3 +180,7 @@ Research → Model Lab reads archived QQQ snapshots only. Latest sample advances
 ## L.51 checkpoint
 
 Use Research → AI Research for inference telemetry and QQQ background reviews. Discovery displays row-level Qwen tags and Holdings shows trend and reason indicators. Research remains read-only. See documents 10, 12 and 16 for test evidence, operational assumptions and limits. Authorization remains unchanged for Schwab and execution.
+
+### L.52–L.67 · 2026-12-13 local
+
+Starting release 8ded35e. Research → Operations contains the first bounded implementation described in documents 13 and 16. Authorization covers one verified paper restart, comparison quotes and official feeds. TRADE history is limited to the selected account, on demand, preceding 30 days. No order path enabled. Check deployed REVISION and service health against the release log in ~/Downloads/l52-67.txt. See document 12 before interpreting model results.

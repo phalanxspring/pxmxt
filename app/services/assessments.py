@@ -66,7 +66,11 @@ async def _select(model, evidence, regime, *, endpoint="http://127.0.0.1:1234/v1
 
 async def _completion(endpoint, request):
     from app.services.inference_stats import measured
-    return await measured(_send,endpoint,request)
+    from app.services.model_scheduler import scheduler, model_for
+    name=request.get("response_format",{}).get("json_schema",{}).get("name","other")
+    async with scheduler.reserve(name):
+        payload=dict(request,model=model_for(name,request["model"]))
+        return await measured(_send,endpoint,payload)
 
 
 async def _send(endpoint, request):
