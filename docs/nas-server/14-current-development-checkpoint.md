@@ -148,3 +148,7 @@ The black and red dashboard now shows a compact scan toolbar, stale warning and 
 ## L.26 Research
 
 Four Research views replace manual run entry. Start live Discovery with Qwen enabled to collect owner-scoped samples. Search by ticker and UTC dates. Session previews remain visible and unscored. Five-minute simulated marks require continuing coverage of the same contracts. Historical offline reports remain available through Browse archives. See document 16 for methodology and document 12 for coverage limits.
+
+## L.27 Order input
+
+The Discovery ticket supports local single-leg and vertical what-if previews. Both modes retain the L.25 hosted execution lock. No broker account access, submission, schema or credential change.

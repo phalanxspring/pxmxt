@@ -395,3 +395,7 @@ Ticker lookup, vertical paper review, simulated fill-or-kill confirmation and re
 ## L.26 Research
 
 Market Intelligence, Qwen Decision History, Strategy Backtesting and Model Performance use the hosted read-only order boundary. Future research can expand independent follow-up pricing and out-of-sample evaluation. No live execution milestone is enabled.
+
+## L.27 Discovery order input
+
+Implemented a draft-only order window with live quote matching and scenario estimates. Brokerage access and execution remain separate and disabled.

@@ -90,3 +90,7 @@ The December 13 SPY report was reproduced as a stale underlying observation duri
 ## L.26 Research coverage
 
 Ranked snapshots are selective, may overlap and accumulate only during active Qwen-enabled Discovery. Changing filters affects sample coverage. No reconstructed history, settlement feed, guaranteed fills or exit fees. Results are exploratory. The 2,000-sample read limit is independent of retention. Plan storage monitoring and retention before sustained use. No automated deletion. Verify signed-in provider coverage separately.
+
+## L.27 Ticket limits
+
+The ticket has no brokerage buying-power preview, fee schedule, routing or submission. A selected trade must remain in the refreshed rankings to update. Live updates depend on feed availability. Scan prices and estimates are distinct from editable limit scenarios.

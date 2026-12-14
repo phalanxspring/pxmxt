@@ -3,7 +3,9 @@ from collections import defaultdict
 from datetime import timedelta
 from math import isfinite
 
+from app.analytics.exceptions import FinancialNumericalError
 from app.analytics.pricing import black_scholes
+from app.analytics.probability import probability_of_profit
 from app.expiration_time import resolve_expiration_timing
 from app.services.live_analysis import evidence
 
@@ -51,6 +53,39 @@ def _plot(quotes, sides, result, item, params):
     return plot
 
 
+def _worthless(quote, result, params):
+    """Per-leg risk-neutral probability of zero intrinsic value at expiry."""
+    contract = quote.contract
+    if not quote.implied_volatility:
+        return None
+    try:
+        timing = resolve_expiration_timing(contract, evaluated_at=result.evaluated_at)
+        return probability_of_profit(
+            spot=result.underlying_price, breakeven=contract.strike,
+            time_to_expiry=timing.time_to_expiry, volatility=quote.implied_volatility,
+            direction="below" if contract.option_type == "call" else "above",
+            risk_free_rate=params.risk_free_rate, dividend_yield=params.dividend_yield,
+        )
+    except (ArithmeticError, ValueError):
+        return None
+
+
+def _sensitivities(quote, result, params):
+    """Unsigned contract side, per share. Ticket applies position sign and units."""
+    if not quote.implied_volatility:
+        return None
+    c = quote.contract
+    try:
+        timing = resolve_expiration_timing(c, evaluated_at=result.evaluated_at)
+        g = black_scholes(c.option_type, result.underlying_price, c.strike,
+                          timing.time_to_expiry, quote.implied_volatility,
+                          params.risk_free_rate, params.dividend_yield)
+        return dict(delta=g.delta, gamma=g.gamma, theta_day=g.theta/365,
+                    vega_point=g.vega/100)
+    except (ArithmeticError, ValueError, FinancialNumericalError):
+        return None
+
+
 def describe(chain, result, params):
     quotes = {q.contract.contract_symbol:q for q in chain.contracts}
     by_expiry = defaultdict(list)
@@ -65,6 +100,8 @@ def describe(chain, result, params):
         for q,side in zip(selected,sides):
             size = q.bid_size+q.ask_size
             legs.append(dict(side=side, strike=q.contract.strike, volume=q.volume,
+                bid_price=q.bid, ask_price=q.ask, last=q.last,
+                worthless=_worthless(q, result, params), greeks=_sensitivities(q, result, params),
                 iv=q.implied_volatility, oi=q.open_interest, bid=q.bid_size, ask=q.ask_size,
                 pressure=round(100*(q.bid_size-q.ask_size)/size,1) if size else None))
         totals = {}

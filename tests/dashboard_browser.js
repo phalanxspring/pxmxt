@@ -27,8 +27,9 @@
     const stamp = new Date().toISOString()
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
-        {strategy:'long_call',contract_symbol:contract,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
+        {strategy:'long_call',contract_symbol:contract,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,details:[{expiry:'2026-12-18',legs:[{bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+      greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
@@ -57,8 +58,9 @@
       ticket:{symbol:'SPY',quantity:1,long_contract:'P90',short_contract:'P95'},quote:{net_credit:'1.90'}}])
     if (url.includes('strategies=bull_put')) return Response.json({symbol:'SPY',profile:'balanced',
       applied_policy:{research_mode:false},opportunities:[{opportunity:{strategy:'bull_put',
-        expiration:'2026-12-18',long_quote:{contract:{contract_symbol:'P90'}},
-        short_quote:{contract:{contract_symbol:'P95'}}}}]})
+        expiration:'2026-12-18',analysis:{quantity:1,multiplier:100,net_credit:1.9},commission_cost:1.30,
+        long_quote:{bid:1,ask:1.1,contract:{contract_symbol:'P90',strike:90}},
+        short_quote:{bid:3,ask:3.1,contract:{contract_symbol:'P95',strike:95}}}}]})
     if (url.endsWith('/accounts/demo/risk')) return Response.json({
       evaluated_at:new Date().toISOString(),unlimited_risk_positions:1,
       positions:[{valuation_expiry_at:'2020-01-01T16:00:00Z',mark:{}},
@@ -146,9 +148,19 @@
     press('Live Trading')
     check(get('liveMode').getAttribute('aria-pressed')==='true' && !get('liveNotice').hidden &&
       locked() && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
+    press('Place order')
+    const credit=document.querySelector('dialog')
+    check(credit.textContent.includes('$311.30') && credit.textContent.includes('$188.70') &&
+      credit.textContent.includes('$93.11') && credit.textContent.includes('$2.60') &&
+      credit.textContent.includes('Live Trading · Execution disabled'),'vertical impact')
+    press('Start live prices')
+    await tick()
+    check(streams.length===1 && last.includes('/live/SPY?') && last.includes('strategies=bull_put'),'snapshot stream')
+    press('Close')
     layout('live trading')
     press('Paper Trading')
     nav('Paper orders')
+    check(streams.pop().signal.aborted,'ticket stream ends on navigation')
     await tick()
     check(get('results').textContent.includes('P90 / P95'),'history')
     layout('orders')
@@ -232,7 +244,26 @@
     pushFrame(0,'QQQ',.52)
     await tick()
     get('results').querySelector('.rowToggle').click()
+    press('Place order')
+    const draft=document.querySelector('dialog')
+    check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Execution disabled'),'draft')
+    const [qty,limit,fee,balance]=draft.querySelectorAll('input')
+    qty.value='2'
+    balance.value='100'
+    qty.dispatchEvent(new Event('input'))
+    check(draft.textContent.includes('$105.30') && draft.textContent.includes('$2.60') &&
+      draft.textContent.includes('exceeds the entered') && draft.textContent.includes('exceeds displayed'),'impact')
+    check(draft.scrollWidth<=draft.clientWidth+1,'dialog width')
     pushFrame(0,'QQQ',.69)
+    await tick()
+    check(limit.value==='0.52' && draft.textContent.includes('$0.69') && draft.textContent.includes('improvement'),'limit retained')
+    press('Use midpoint')
+    check(limit.value==='0.64','midpoint')
+    press('Use natural')
+    check(limit.value==='0.69','natural')
+    qty.value='0'
+    qty.dispatchEvent(new Event('input'))
+    check(draft.textContent.includes('Check quantity'),'invalid quantity')
     await tick()
     check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='true' && get('results').textContent.includes('69.00%') &&
       !get('results').textContent.includes('52.00%') &&
@@ -253,6 +284,9 @@
     layout('review')
     pushFrame(0,'QQQ',.48,'C115')
     await tick()
+    check(draft.textContent.includes('left the rankings') && draft.querySelector('.ticketActions button').disabled,'missing quote')
+    press('Close')
+    check(!document.querySelector('dialog'),'closed')
     check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='false' && !get('results').textContent.includes('C110'),'replacement')
     review('0.48','rules')
     await tick()
@@ -331,6 +365,9 @@
     check(topRow.querySelectorAll('svg').length===2 && topRow.querySelectorAll('polyline').length===4,'both plots')
     check(topRow.textContent.includes('50% bid-heavy') && topRow.textContent.includes('Sample <img> headline') &&
       !topRow.querySelector('img') && topRow.textContent.includes('buy / sell unavailable'),'context')
+    topRow.querySelector('.placeOrder').click()
+    check(document.querySelector('dialog').textContent.includes('Stale quotes') && locked(),'locked stale draft')
+    press('Close')
     layout('full review')
     press('Paper Trading')
     check(!streams[0].signal.aborted && locked(),'paper stale')

@@ -315,3 +315,41 @@ nav button{text-align:left;line-height:1.3}
   #desk:has(.researchControls) .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   #desk:has(.researchControls) h1{font-size:24px}
 }
+
+/* Local order draft */
+#results .placeOrder{margin:8px 12px;min-height:40px}
+.rankDetail>.amber{display:inline-block;letter-spacing:.02em}
+body:has(.orderTicket[open]){overflow:hidden}
+.orderTicket{color:var(--ink);background:#0b090a;border:1px solid #743039;border-radius:12px;width:min(980px,96vw);max-width:96vw;max-height:92dvh;padding:0;overscroll-behavior:contain;overflow:auto}
+.orderTicket::backdrop{background:#000c}
+.ticketHead,.ticketActions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ticketHead{position:sticky;top:0;background:#150d0e;border-bottom:1px solid #743039;padding:14px 20px;z-index:1}
+.ticketHead h2{font-size:22px;margin-top:3px}
+.ticketBody{padding:16px 20px;overflow-wrap:anywhere}
+.ticketBody>strong{font:600 14px var(--mono)}
+.ticketActions h3{margin-right:auto}
+.ticketNumbers,.ticketInputs{display:grid;gap:8px;margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr))}
+.ticketNumbers>div{padding:10px 12px;border-radius:6px;border:1px solid var(--edge);background:var(--surface)}
+.ticketNumbers small{letter-spacing:.04em;font-size:11px}
+.ticketNumbers b{display:block;font:600 16px var(--mono);margin-top:4px}
+.ticketBody section{border-top:1px solid var(--edge);padding:14px 0 0;margin-top:14px}
+.ticketBody p{margin:8px 0;font-size:14px}
+.ticketHint,.ticketLeg p{color:var(--soft)}
+.ticketLeg{padding:14px 0 6px}
+.ticketLeg>strong{font:600 15px var(--mono)}
+.ticketInputs input:invalid{border-color:var(--bright)}
+@media(max-width:620px){
+  .ticketHead,.ticketBody{padding:10px}
+  .ticketNumbers,.ticketInputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ticketHead h2{font-size:17px}
+  .ticketHead>div{flex:1}
+  .ticketHead small{letter-spacing:0}
+  .ticketActions button{padding:6px;font-size:14px}
+  .ticketNumbers>div{padding:8px}
+  .ticketNumbers b{font-size:14px}
+  #results .placeOrder{display:block;margin-inline:0}
+}
+.ticketInputs{align-items:end}
+.ticketStrikes{font:14px var(--mono);margin-top:5px}
+.orderTicket{scrollbar-color:#76363c #171010}
+.orderTicket .quoteAge{margin-left:10px}

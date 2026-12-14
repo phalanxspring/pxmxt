@@ -36,6 +36,10 @@ def test_context(desk,monkeypatch,path):
     assert len(payload["legs"])==len(frame["details"])==len(frame["snapshot"]["opportunities"])
     assert payload["contracts"][0][2:]==[500,2000,0.0,None,None]
     for detail in frame["details"]:
+        for leg in detail["legs"]:
+            assert 0 <= leg["worthless"] <= 1
+            assert leg["bid_price"] <= leg["ask_price"]
+            assert abs(leg["greeks"]["delta"]) <= 1
         plot = detail["plot"]
         assert len(plot["curves"])==3 and len(plot["curves"][0])==13
         assert plot["entry"]>plot["mark"]
@@ -97,3 +101,20 @@ def test_read_only_options_subscription(monkeypatch):
         await depth.close()
         assert not depth.books
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("kind", ["call", "put"])
+def test_ticket_worthless_probability(kind):
+    from types import SimpleNamespace
+    from app.services.discovery_context import _worthless
+    from app.expiration_time import resolve_expiration_timing
+    from math import erf, sqrt
+    chain = intraday_chain(AT, 3)
+    quote = next(q for q in chain.contracts if q.contract.option_type == kind)
+    result = SimpleNamespace(underlying_price=quote.contract.strike, evaluated_at=AT)
+    params = SimpleNamespace(risk_free_rate=0, dividend_yield=0)
+    years = resolve_expiration_timing(quote.contract, evaluated_at=AT).time_to_expiry
+    z = quote.implied_volatility * sqrt(years) / 2
+    expected = .5*(1+erf(z/sqrt(2)))
+    assert _worthless(quote, result, params) == pytest.approx(expected if kind == "call" else 1-expected)
+    assert _worthless(quote.model_copy(update={"implied_volatility": None}), result, params) is None

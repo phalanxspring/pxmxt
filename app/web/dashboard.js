@@ -138,6 +138,7 @@
   }
   let ticker
   function reset() {
+    closeTicket()
     paperScreen = false
     stopFeed()
     clearInterval(ticker)
@@ -639,7 +640,7 @@
 
   }
   function updateAges() {
-    for (const el of results.querySelectorAll('[data-quoted]')) {
+    for (const el of document.querySelectorAll('[data-quoted]')) {
       const age = Math.max(0,Math.floor((Date.now()-Number(el.dataset.quoted))/1000))
       const clock = [Math.floor(age/3600),Math.floor(age/60)%60,age%60]
         .map(n=>String(n).padStart(2,'0')).join(':')
@@ -699,6 +700,7 @@
     clearTimeout(run.expiry)
     if (!(remaining>0)) {
       results.replaceChildren()
+      ticketUnavailable('Quote expired')
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
     const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
@@ -715,6 +717,10 @@
         note('Qwen needs at least one ranked opportunity. Individual quotes are for viewing only.')
     }
     discovery(data,preview,frame.details)
+    if (ticket) {
+      const i=data.opportunities.findIndex(item=>opportunityKey(item)===ticket.key)
+      updateTicket(data,frame.details?.[i],data.opportunities[i],preview)
+    }
     sessionQuotes(run,preview?.quotes || frame.older_quotes)
     updateAges()
     run.review = null
@@ -759,6 +765,7 @@
     run.expiry = setTimeout(()=>{
       if (feed !== run) return
       results.replaceChildren()
+      ticketUnavailable('Quote expired')
       message('Snapshot expired. Waiting for fresh quotes…',true)
     },remaining)
   }
@@ -766,6 +773,7 @@
     run.retry = setTimeout(()=>{ if (feed===run) readFeed(run) },delay)
   }
   function feedFailure(run, status, detail, headers) {
+    ticketUnavailable('Feed interrupted')
     clearTimeout(run.expiry)
     results.replaceChildren()
     if (status===401) {
@@ -841,6 +849,209 @@
     }
   }
   const columnNames = ['Rank','Strategy','Expiration','Net POP','Max profit','Max loss','Expected P/L','AI']
+  // A ticket is an in-memory scenario. It has no submit handler or order endpoint.
+  let ticket=null
+  function opportunityKey(item) {
+    const leg=item.opportunity || item
+    return JSON.stringify([leg.strategy,leg.expiration,leg.contract_symbol,
+      leg.long_quote?.contract.contract_symbol,leg.short_quote?.contract.contract_symbol])
+  }
+  function closeTicket() {
+    if (!ticket) return
+    const {dialog,key}=ticket
+    ticket=null
+    dialog.close()
+    dialog.remove()
+    const row=[...results.querySelectorAll('.rankDetail')].find(el=>el.dataset.key===key)
+    if (row) row.querySelector('.placeOrder')?.focus({preventScroll:true})
+    else results.focus({preventScroll:true})
+  }
+  function ticketUnavailable(reason) {
+    if (!ticket) return
+    ticket.status.textContent=reason+' · Stale · Last snapshot only · '+stamp(ticket.asOf)
+    ticket.status.className='amber'
+    ticket.mid.disabled=ticket.natural.disabled=true
+  }
+  function ticketQuotes(item,info) {
+    const leg=item.opportunity || item
+    const quotes=item.opportunity?[leg.long_quote,leg.short_quote]:[null]
+    return quotes.map((q,i)=>{
+      const extra=info?.legs?.[i]
+      return {
+        buy:item.opportunity?i===0:leg.strategy.startsWith('long_'),
+        name:q?.contract.contract_symbol ?? leg.contract_symbol,
+        strike:q?.contract.strike ?? leg.strike,
+        bid:q?.bid ?? extra?.bid_price, ask:q?.ask ?? extra?.ask_price,
+        bidSize:q?.bid_size ?? extra?.bid, askSize:q?.ask_size ?? extra?.ask,
+        volume:q?.volume ?? extra?.volume, oi:q?.open_interest ?? extra?.oi,
+        iv:q?.implied_volatility ?? extra?.iv, last:q?.last ?? extra?.last,
+        worthless:extra?.worthless, greeks:extra?.greeks,
+        observed:q?.quote_timestamp ?? leg.quote_timestamp
+      }
+    })
+  }
+  function ticketMetric(group,title,value,cls='') {
+    const cell=add(group,'div')
+    add(cell,'small',title)
+    add(cell,'b',value,cls)
+  }
+  function openTicket(data,item,info,preview,suffix) {
+    const leg=item.opportunity || item
+    const dialog=add(document.body,'dialog',null,'orderTicket')
+    dialog.setAttribute('aria-labelledby','orderTitle')
+    dialog.oncancel=e=>{e.preventDefault();closeTicket()}
+    const head=add(dialog,'div',null,'ticketHead')
+    const left=add(head,'div')
+    add(left,'small',(liveView?'Live Trading':'Paper Trading')+' · Execution disabled','amber')
+    add(left,'h2',data.symbol+' · '+label(leg.strategy)+' · '+leg.expiration).id='orderTitle'
+    add(left,'div',ticketQuotes(item,info).map(q=>(q.buy?'Buy ':'Sell ')+money(q.strike)).join(' / '),'ticketStrikes')
+    button(head,'Close',closeTicket)
+    const body=add(dialog,'div',null,'ticketBody')
+    const status=add(body,'strong')
+    status.setAttribute('role','status')
+    const market=add(body,'div',null,'ticketNumbers')
+    const actions=add(body,'div',null,'ticketActions')
+    const credit=['bull_put','bear_call','short_call','short_put'].includes(leg.strategy)
+    add(actions,'h3',credit?'Limit credit':'Limit debit')
+    const use=key=>{
+      if (!ticket || !ticket[key]) return
+      limit.value=(Math.round((ticket[key]+1e-9)*100)/100).toFixed(2)
+      calculateTicket()
+    }
+    const mid=button(actions,'Use midpoint',()=>use('midPrice'))
+    const natural=button(actions,'Use natural',()=>use('naturalPrice'))
+    if (!feed && suffix) {
+      const start=button(actions,'Start live prices',()=>{
+        start.remove()
+        ticketUnavailable('Connecting')
+        startDiscovery(data.symbol,suffix)
+      })
+    }
+    const inputs=add(body,'div',null,'ticketInputs')
+    function number(title,value,min,max,step) {
+      const field=add(add(inputs,'label',title),'input')
+      Object.assign(field,{type:'number',min,max,step,value,required:true,autocomplete:'off'})
+      field.oninput=calculateTicket
+      return field
+    }
+    const original=leg.analysis?.quantity ?? leg.quantity ?? 1
+    const count=number('Quantity',original,1,100,1)
+    const price=leg.analysis?Math.abs(leg.analysis.net_credit):leg.entry_price
+    const limit=number('Limit per share ($)',price?.toFixed(2) ?? '',.01,1000000,.01)
+    const fee=number('Fee per contract / side ($)',((leg.commission_cost || 0)/original/(item.opportunity?2:1)).toFixed(2),0,25,.01)
+    const balance=number('Buying power ($, optional)','',0,1000000000,.01)
+    balance.required=false
+    const tif=add(add(inputs,'label','Time in force'),'select')
+    for (const term of ['Day','Good till canceled']) add(tif,'option',term)
+    tif.onchange=calculateTicket
+    add(body,'p','Draft only. Live updates preserve your limit. Fees start at the scan assumption, which can be zero. Enter your own estimates.','ticketHint')
+    const impact=add(body,'section')
+    const legs=add(body,'section')
+    add(body,'p','Expiration models exclude early assignment, exercise fees and slippage. Short legs can be assigned independently. Confirm broker margin and commissions separately.','ticketHint')
+    ticket={dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
+      mid,natural,market,status,impact,legs}
+    updateTicket(data,info,item,preview)
+    dialog.showModal()
+  }
+  function updateTicket(data,info,item,preview) {
+    const t=ticket
+    if (!t) return
+    if (!item || data.symbol!==t.symbol || opportunityKey(item)!==t.key)
+      return ticketUnavailable('Selected contracts left the rankings')
+    const leg=item.opportunity || item
+    const quotes=ticketQuotes(item,info)
+    const complete=quotes.every(q=>Number.isFinite(q.bid)&&Number.isFinite(q.ask))
+    const net=(side)=>quotes.reduce((sum,q)=>sum+(q.buy?1:-1)*
+      (side==='mid'?(q.ask+q.bid)/2:q.buy?q.ask:q.bid),0)*(t.credit?-1:1)
+    t.naturalPrice=complete?net('natural'):leg.analysis?Math.abs(leg.analysis.net_credit):leg.entry_price
+    t.midPrice=complete?net('mid'):null
+    t.mid.disabled=!(t.midPrice>0)
+    t.natural.disabled=!(t.naturalPrice>0)
+    Object.assign(t,{leg,quotes,asOf:data.chain_as_of})
+    t.status.textContent=(preview?'Stale quotes · View only':feed?'Live scan · Fresh at evaluation':'Single scan · Snapshot only')+
+      ' · '+stamp(data.chain_as_of)
+    t.status.className=preview?'amber':feed?'gain':''
+    t.market.replaceChildren()
+    ticketMetric(t.market,'Underlying',money(data.underlying_price))
+    ticketMetric(t.market,'Natural',money(t.naturalPrice))
+    ticketMetric(t.market,'Midpoint',money(t.midPrice))
+    ticketMetric(t.market,'Scan net POP',percent(leg.net_probability_of_profit))
+    ticketMetric(t.market,'Scan expected P/L',money(leg.expected_net_pnl))
+    if (preview) {
+      const times=[data.chain_as_of,data.quality?.underlying_observation?.observed_at,...quoteTimes(item)]
+      ageBadge(t.status,...times)
+      updateAges()
+    }
+    t.legs.replaceChildren()
+    add(t.legs,'h3','Opening legs · '+(leg.analysis?.multiplier ?? leg.multiplier ?? '—')+' multiplier')
+    for (const q of quotes) {
+      const card=add(t.legs,'article',null,'ticketLeg')
+      add(card,'strong',(q.buy?'Buy to open':'Sell to open')+' · '+q.name+' · '+money(q.strike)+' strike')
+      const metrics=add(card,'div',null,'ticketNumbers')
+      ticketMetric(metrics,'Bid × size',money(q.bid)+' × '+(q.bidSize ?? '—'))
+      ticketMetric(metrics,'Ask × size',money(q.ask)+' × '+(q.askSize ?? '—'))
+      ticketMetric(metrics,'Last',money(q.last))
+      ticketMetric(metrics,'IV',percent(q.iv))
+      ticketMetric(metrics,'Expires worthless',percent(q.worthless))
+      add(card,'p','Volume '+(q.volume ?? '—')+' · Open interest '+(q.oi ?? '—')+' · '+stamp(q.observed))
+    }
+    add(t.legs,'p','Worthless means zero intrinsic value for that leg at expiration. Net POP and expected P/L use the original scan price, fees and quantity. These are model estimates.','ticketHint')
+    if (!feed) add(t.legs,'p','Start live prices for ongoing updates and per-leg probabilities.')
+    calculateTicket()
+  }
+  function calculateTicket() {
+    const t=ticket
+    if (!t) return
+    const {impact,leg,quotes,credit}=t
+    impact.replaceChildren()
+    const mult=leg.analysis?.multiplier ?? leg.multiplier
+    const qty=t.count.valueAsNumber
+    const price=t.limit.valueAsNumber
+    const fees=t.fee.valueAsNumber*qty*quotes.length
+    const units=qty*mult
+    const vertical=quotes.length===2
+    const width=vertical?Math.abs(quotes[0].strike-quotes[1].strike):null
+    const call=leg.strategy.endsWith('call')
+    if (![t.count,t.limit,t.fee,t.balance].every(el=>el.validity.valid))
+      return add(impact,'p','Check quantity, limit, fee and buying power. Use whole quantities from 1 to 100.','amber')
+    if (!(units>0) || !quotes.every(q=>q.strike>0))
+      return add(impact,'p','Contract terms unavailable. Draft valuation paused.','amber')
+    if ((vertical && price>=width) || (!vertical && !call && price>=quotes[0].strike))
+      return add(impact,'p','Limit must be below '+(vertical?'the spread width.':'the put strike.'),'amber')
+    const cash=price*units*(credit?1:-1)-fees
+    const bound=vertical?width*units:call?Infinity:quotes[0].strike*units
+    const loss=credit?bound-cash:-cash
+    const profit=credit?cash:bound+cash
+    const anchor=quotes[vertical&&credit?1:0].strike
+    const breakeven=anchor+(call?1:-1)*Math.abs(cash)/units
+    const remaining=t.balance.value!==''&&Number.isFinite(loss)?t.balance.valueAsNumber-loss:null
+    add(impact,'h3',qty+' × '+label(leg.strategy)+' · '+money(price)+(credit?' credit':' debit')+' · '+t.tif.value)
+    const metrics=add(impact,'div',null,'ticketNumbers')
+    ticketMetric(metrics,'Opening cash flow',money(cash),cash>0?'gain':'loss')
+    ticketMetric(metrics,'Open commission',money(fees))
+    ticketMetric(metrics,'Round trip est.',money(2*fees))
+    ticketMetric(metrics,'Est. BP used',Number.isFinite(loss)?money(loss):'Unknown')
+    ticketMetric(metrics,'Est. BP left',money(remaining),remaining<0?'loss':'')
+    ticketMetric(metrics,'Max loss',Number.isFinite(loss)?money(loss):'Unlimited','loss')
+    ticketMetric(metrics,'Max profit',Number.isFinite(profit)?money(profit):'Unlimited',profit>0?'gain':'loss')
+    ticketMetric(metrics,'Break-even',profit>0?money(breakeven):'None')
+    ticketMetric(metrics,'Max return / risk',Number.isFinite(profit)&&Number.isFinite(loss)?percent(profit/loss):'—')
+    ticketMetric(metrics,'Limit vs midpoint',t.midPrice==null?'—':money((price-t.midPrice)*(credit?1:-1)*units))
+    if (remaining<0) add(impact,'strong','Estimated requirement exceeds the entered buying power.','amber')
+    if (profit<=0) add(impact,'p','No positive expiration payoff at this limit after fees.','amber')
+    if (quotes.some(q=>qty>(q.buy?q.askSize:q.bidSize))) add(impact,'p','Quantity exceeds displayed opening size.','amber')
+    if (t.naturalPrice!=null && (credit?price>t.naturalPrice:price<t.naturalPrice))
+      add(impact,'p','This limit requires price improvement from the displayed natural price.','amber')
+    add(impact,'p','Buying power uses maximum expiration loss as a stand-alone estimate. No broker margin check. Round trip assumes equal closing fees. Expiration figures include opening fees only.','ticketHint')
+    if (quotes.every(q=>q.greeks)) {
+      const group=add(impact,'div',null,'ticketNumbers')
+      for (const [key,name] of Object.entries({delta:'Delta',gamma:'Gamma',theta_day:'Theta / day',vega_point:'Vega / IV point'})) {
+        const value=quotes.reduce((n,q)=>n+(q.buy?1:-1)*q.greeks[key]*units,0)
+        ticketMetric(group,name,value.toFixed(2))
+      }
+    }
+  }
+
   function rankGrid(data,preview) {
     const region = add(results,'div',null,'rankRegion')
     region.tabIndex=0
@@ -935,7 +1146,7 @@
     }
     return {append,reorder}
   }
-  function discovery(data,preview=null,context=null) {
+  function discovery(data,preview=null,context=null,suffix=null) {
     if (!preview) remember(data)
     if (!feed) note('Snapshot only · '+stamp(data.evaluated_at))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
@@ -957,8 +1168,7 @@
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
       const details = grid.append(item,index)
-      details.dataset.key = JSON.stringify([leg.strategy,leg.expiration,leg.contract_symbol,
-        leg.long_quote?.contract.contract_symbol,leg.short_quote?.contract.contract_symbol])
+      details.dataset.key = opportunityKey(item)
       details.dataset.rank = index+1
       details.dataset.pop = leg.net_probability_of_profit
       add(details,'strong','#'+(index+1)+' · '+label(leg.strategy)+' · '+leg.expiration)
@@ -966,6 +1176,10 @@
       const profitLabel=leg.strategy==='long_call' && profit==null ? 'Unlimited' : money(profit)
       add(details,'p','Net POP '+percent(leg.net_probability_of_profit)+' · Expected P/L '+money(leg.expected_net_pnl)+
         ' · Max profit '+profitLabel,'mobileMetrics')
+      const order=button(details,'Place order',()=>openTicket(data,item,context?.[index],preview,suffix))
+      order.className='placeOrder primary'
+      order.setAttribute('aria-haspopup','dialog')
+      add(details,'small','Draft only · Execution disabled','amber')
       if (feed?.qwen) {
         const box = add(details,'details',null,'explanation')
         add(box,'summary','Qwen explanation')
@@ -1484,6 +1698,12 @@
       }
     })
   }
+  function startDiscovery(symbol,suffix) {
+    $('stopLive').disabled = false
+    message('Connecting to live discovery for '+symbol+'…')
+    feed = {symbol,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
+    readFeed(feed)
+  }
   filters.onsubmit = event => {
     event.preventDefault()
     const args = new URLSearchParams(new FormData(filters))
@@ -1506,12 +1726,10 @@
       if (all) args.delete('strategies')
       const route = all ? 'all/' : /^(long|short)_/.test(strategy) ? 'standalone/' : ''
       const suffix = route+symbol+'?'+args
-      if (event.submitter?.value==='once') return load('/api/v1/opportunities/'+suffix, discovery)
+      if (event.submitter?.value==='once')
+        return load('/api/v1/opportunities/'+suffix,data=>discovery(data,null,null,suffix))
       reset()
-      $('stopLive').disabled = false
-      message('Connecting to live discovery for '+symbol+'…')
-      feed = {symbol,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
-      readFeed(feed)
+      startDiscovery(symbol,suffix)
     } else {
       const key = args.get('key')
       if (key==='.' || key==='..') return message('Invalid archive key.',true)
