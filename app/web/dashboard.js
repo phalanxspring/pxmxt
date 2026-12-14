@@ -49,6 +49,7 @@
       add(section,'small',group)
       for (const view of items) {
         const tab = button(section,view,()=>show(view))
+        if (view==='Discovery') tab.id='discoveryTab'
         if (view==='Paper orders' || view==='Fills') tab.classList.add('paperOnly')
         const icon = document.createElementNS(ns,'svg')
         icon.setAttribute('viewBox','0 0 24 24')
@@ -472,6 +473,7 @@
     message('')
   }
   function disconnect() {
+    stopBackground()
     tabState.clear()
     active=null
     useQwen=true
@@ -814,7 +816,7 @@
   }
   picks.hidden=true
   function drawPicks(run,frame,chosen) {
-    if (!run || feed!==run || run.intelligence) return
+    if (!run || !isRunning(run) || run.intelligence) return
     const pool=run.picks??=new Map()
     if (frame) {
       run.latest=frame
@@ -838,6 +840,12 @@
       pool.set(key,row)
       if (pool.size>50) pool.delete([...pool.keys()].find(k=>k!==run.pin&&k!==key))
     }
+    const leg=r=>r.item.opportunity||r.item
+    const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
+      leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
+      (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
+    run.rankedPicks=ordered
+    if (run===background) return backgroundIndicator()
     const scroll=scrollPosition(picks)
     const focused=document.activeElement
     const focusedKey=focused.closest('#pickBoard details')?.dataset.pick
@@ -848,12 +856,8 @@
     if (!pool.size) return
     add(picks,'h2','Qwen picks · '+run.symbol)
     add(picks,'small','This scan · Up to 50 unique picks and selections · Current first, then net POP, expected P/L and pick count. Prior marks are view only.')
-    const leg=r=>r.item.opportunity||r.item
-    const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
-      leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
-      (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
     let rank=0
-    for (const r of ordered) {
+    for (const r of run.rankedPicks) {
       const l=leg(r),selected=run.pin===r.key
       const d=add(picks,'details')
       d.dataset.pick=r.key
@@ -900,15 +904,62 @@
     })
   }
   let feed, debounce, resumeVisible = false, useQwen = true
+  // Only Discovery can outlive its view. Other tabs own their own foreground feed.
+  let background=null
+  function isRunning(run) {
+    return run===feed || run===background
+  }
+  function cancelStream(run) {
+    clearTimeout(run.expiry)
+    clearTimeout(run.retry)
+    run.request?.abort()
+  }
+  function backgroundIndicator() {
+    const tab=$('discoveryTab')
+    if (!background) {
+      delete tab.dataset.scan
+      tab.removeAttribute('title')
+      return
+    }
+    tab.dataset.scan=background.retrying?'Retry':'Live'
+    tab.title=background.symbol+' · '+(background.picks?.size||0)+' retained · Return to Discovery to pause'
+  }
+  function stopBackground() {
+    if (!background) return
+    cancelStream(background)
+    background=null
+    backgroundIndicator()
+  }
+  function detachDiscovery() {
+    if (active!=='Discovery' || !feed || feed.intelligence) return
+    background=feed
+    feed=null
+    backgroundIndicator()
+    clearTimeout(background.expiry)
+    if (background.review) background.review.panel=null
+  }
+  function attachDiscovery() {
+    const run=feed=background
+    background=null
+    backgroundIndicator()
+    $('stopLive').disabled=false
+    const review=run.lastReview
+    if (run.latest && Date.now()<run.deadline) {
+      liveSnapshot(run,run.latest)
+      if (review) renderReview(run,review)
+    } else {
+      results.replaceChildren()
+      stalePicks(run)
+      message(run.retrying?'Scan interrupted. Retrying…':'Waiting for the next '+run.symbol+' snapshot…')
+    }
+  }
   function stopFeed() {
     clearTimeout(debounce)
     resumeVisible = false
     picks.hidden=true
     picks.replaceChildren()
     if (feed) {
-      clearTimeout(feed.expiry)
-      clearTimeout(feed.retry)
-      feed.request?.abort()
+      cancelStream(feed)
       feed = null
     }
     const pause = $('stopLive')
@@ -934,7 +985,7 @@
   }
   document.addEventListener('visibilitychange',()=>{
     if (!document.hidden && schedule && Date.now()>=schedule.until) checkSchedule()
-    if (document.hidden && feed) {
+    if (document.hidden && feed?.intelligence) {
       pauseFeed()
       resumeVisible = true
     } else if (!document.hidden && resumeVisible && active==='Discovery' && token) queueFeed()
@@ -1096,15 +1147,15 @@
   }
   function renderReview(run,frame) {
     const current = run.review
-    if (!current || feed!==run || current.id!==frame.snapshot_id ||
-        !current.panel.isConnected || Date.now()>=current.deadline) return
+    if (!current || !isRunning(run) || current.id!==frame.snapshot_id ||
+        (run!==background && !current.panel?.isConnected) || Date.now()>=current.deadline) return
     const {data,panel} = current
     const review = frame.analysis
     const metrics = {
       net_pop:['Net POP',percent], expected_net_pnl:['Expected net P&L',money],
       maximum_loss:['Maximum loss',money]
     }
-    panel.textContent = 'Analysis unavailable for this snapshot.'
+    if (run!==background) panel.textContent = 'Analysis unavailable for this snapshot.'
     if (!['rules','qwen'].includes(review.source) || !Object.hasOwn(metrics,review.focus) ||
         review.count!==Math.min(25,data.opportunities.length) || !Array.isArray(review.ranks) ||
         review.ranks.length!==Math.min(2,review.count) || new Set(review.ranks).size!==review.ranks.length ||
@@ -1119,6 +1170,8 @@
       const index=review.ranks[0]-1
       drawPicks(run,null,{data,index,info:current.details?.[index],preview:current.preview})
     }
+    run.lastReview=frame
+    if (run===background) return
     const rows = review.ranks.map(rank=>all[rank-1])
     const source = review.source==='qwen' ? 'Qwen3 14B' :
       'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
@@ -1239,9 +1292,21 @@
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
     if (data.symbol !== run.symbol) throw Error()
-    retrievalTime(data)
+    const received=Date.parse(retrievalTime(data))
     const age = Math.max(0, Date.now()-Date.parse(data.evaluated_at))
-    const remaining = 1000*frame.valid_for-age
+    const remaining=Math.min(1000*frame.valid_for-age,received+1000*frame.valid_for-Date.now())
+    run.retrying=false
+    run.deadline=Date.now()+remaining
+    run.lastReview=null
+    run.review=null
+    if (!(remaining>0)) run.latest=null
+    if (run===background) {
+      if (!(remaining>0)) return stalePicks(run)
+      drawPicks(run,frame)
+      if (run.qwen && frame.snapshot_id && frame.analyzing && data.opportunities.length)
+        run.review={data,preview:frame.session_preview,details:frame.details,id:frame.snapshot_id,deadline:run.deadline}
+      return
+    }
     clearTimeout(run.expiry)
     if (!(remaining>0)) {
       results.replaceChildren()
@@ -1329,13 +1394,17 @@
     },remaining)
   }
   function retryFeed(run, delay) {
-    run.retry = setTimeout(()=>{ if (feed===run) readFeed(run) },delay)
+    run.retry = setTimeout(()=>{ if (isRunning(run)) readFeed(run) },delay)
   }
   function feedFailure(run, status, detail, headers) {
+    run.latest=run.review=run.lastReview=null
+    run.retrying=true
     stalePicks(run)
-    ticketUnavailable('Feed interrupted')
     clearTimeout(run.expiry)
-    results.replaceChildren()
+    if (run!==background) {
+      ticketUnavailable('Feed interrupted')
+      results.replaceChildren()
+    }
     if (status===401) {
       disconnect()
       return message('Session expired. Sign in again.',true)
@@ -1346,13 +1415,21 @@
       ({403:'Access denied by server policy.',422:'Check the ticker, shorten the DTE window or select one strategy.',
         429:'Live scan capacity reached.',502:'Market data unavailable.'})[status] || 'Stream interrupted.'
     if (![429,502,503,504,0].includes(status)) {
+      if (run===background) {
+        const saved=tabState.get('Discovery')
+        if (saved) {
+          saved.running=false
+          saved.error=reason
+        }
+        return stopBackground()
+      }
       stopFeed()
       return message(reason,true)
     }
-    if (!run.intelligence && detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
+    if (run!==background && !run.intelligence && detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
     const delay = closed ? Math.min(2147483647,next-Date.now()+1500) :
       Math.max(15000, Math.min(300000, Number(headers.get('Retry-After'))*1000 || 0))
-    message(reason.replace('Scan again when fresh quotes are available.','')+
+    if (run!==background) message(reason.replace('Scan again when fresh quotes are available.','')+
       (closed?' Live updates resume at the scheduled open.':' Retrying in '+Math.ceil(delay/1000)+' seconds.'),true)
     retryFeed(run,delay)
   }
@@ -1370,19 +1447,19 @@
         ...(run.qwen && !run.intelligence ? {'X-Research-Samples':'include'} : {}),
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
-      if (feed !== run) return
+      if (!isRunning(run)) return
       if (!response.ok) {
         const body = await response.json().catch(()=>null)
-        if (feed===run) feedFailure(run,response.status,body?.detail,response.headers)
+        if (isRunning(run)) feedFailure(run,response.status,body?.detail,response.headers)
         return
       }
       if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw Error()
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let pending = ''
-      while (feed===run) {
+      while (isRunning(run)) {
         const {done,value} = await reader.read()
-        if (feed!==run) return
+        if (!isRunning(run)) return
         if (done) throw Error()
         pending += decoder.decode(value,{stream:true})
         if (pending.length>8000000) throw Error()
@@ -1403,7 +1480,7 @@
         }
       }
     } catch {
-      if (feed===run) feedFailure(run,0,null,new Headers())
+      if (isRunning(run)) feedFailure(run,0,null,new Headers())
     } finally {
       clearTimeout(watchdog)
       request.abort()
@@ -2935,7 +3012,7 @@
     }
     return panel
   }
-  // Only navigation controls live here. Never retain ticket drafts or credentials.
+  // Remember navigation controls separately from the running scan.
   const tabState=new Map()
   function rememberTab() {
     if (!active || (active==='Discovery' && !marketState)) return
@@ -2947,7 +3024,7 @@
       running:!!feed || resumeVisible || $('stopLive')?.disabled===false}
     if (active==='Discovery') {
       state.session=marketState
-      if (feed) state.scan={sort:feed.sort,expiration:feed.expiration,picks:feed.picks,pin:feed.pin}
+
     }
     if (active==='Model Lab') state.slot=filters.dataset.snapshot
     tabState.set(active,state)
@@ -2970,6 +3047,40 @@
     schedule = marketState = null
     filters.inert = results.inert = false
   }
+  function sessionPreset(state) {
+    return state==='closed' ? {
+        minimum_probability_of_profit:40,maximum_loss:5000,
+        minimum_volume:0,minimum_open_interest:0
+      } : {
+        minimum_probability_of_profit:60,maximum_loss:500,
+        minimum_volume:50,minimum_open_interest:500
+      }
+  }
+  function updateBackgroundSession(state,allowShort) {
+    if (!background) return
+    const saved=tabState.get('Discovery')
+    if (!allowShort && saved.values.get('strategies').startsWith('short_')) {
+      stopBackground()
+      saved.running=false
+      saved.error='Short research is unavailable. Choose another strategy.'
+      return
+    }
+    if (saved.session===state && state!=='unknown') return
+    const prior=background
+    stopBackground()
+    if (state==='unknown') return
+    // Keep the requested ticker. Never carry relaxed closed-session filters into an open market.
+    const url=new URL(prior.url,location.origin)
+    for (const [name,value] of Object.entries(sessionPreset(state))) {
+      saved.values.set(name,String(value))
+      url.searchParams.set(name,name==='minimum_probability_of_profit'?(value/100).toFixed(4):String(value))
+    }
+    saved.session=state
+    background={symbol:prior.symbol,url:url.pathname+url.search,qwen:prior.qwen,
+      picks:prior.picks,pin:prior.pin,sort:prior.sort,expiration:prior.expiration}
+    stalePicks(background)
+    readFeed(background)
+  }
   function applySession(state) {
     const closed = state==='closed'
     const changed = marketState && state!==marketState
@@ -2979,25 +3090,20 @@
     if (!marketState || changed) {
       const restart = changed && (feed || resumeVisible || !$('stopLive').disabled)
       if (changed) reset()
-      const preset = closed ? {
-        minimum_probability_of_profit:40,maximum_loss:5000,
-        minimum_volume:0,minimum_open_interest:0
-      } : {
-        minimum_probability_of_profit:60,maximum_loss:500,
-        minimum_volume:50,minimum_open_interest:500
-      }
+      const preset=sessionPreset(state)
       if (saved) restoreTab(saved,Object.keys(preset))
       if (fields.symbol.value===before) fields.symbol.value = closed ? 'QQQ' : 'SPY'
       for (const [name,value] of Object.entries(preset)) fields[name].value = value
       if (saved && saved.session===state && state!=='unknown') restoreTab(saved)
       marketState = state
-      if (saved?.running && state!=='unknown' && !filters.matches(':invalid') &&
-          fields.strategies.value===saved.values.get('strategies')) {
+      const resume=saved?.running && state!=='unknown' && !filters.matches(':invalid') &&
+        fields.strategies.value===saved.values.get('strategies')
+      if (background && (!resume || saved.session!==state)) stopBackground()
+      if (background) attachDiscovery()
+      else if (saved?.error) message(saved.error,true)
+      else if (resume) {
         if (document.hidden) resumeVisible=true
-        else {
-          filters.requestSubmit()
-          if (feed && saved.scan && saved.session===state) Object.assign(feed,saved.scan)
-        }
+        else filters.requestSubmit()
       } else if (restart) queueFeed()
       else if (changed) emptyDiscovery()
     }
@@ -3010,7 +3116,7 @@
     schedule?.request.abort()
     const current = schedule = {request:new AbortController()}
     const timeout = setTimeout(()=>current.request.abort(),5000)
-    let state = 'unknown', delay = 30000
+    let state = 'unknown', delay = 30000, allowShort=false
     try {
       const response = await fetch('/dashboard/session',{headers:{Authorization:'Bearer '+token},
         signal:current.request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
@@ -3019,7 +3125,7 @@
         disconnect()
         return message('Session expired. Sign in again.',true)
       }
-      const allowShort = response.headers.get('X-Short-Research')==='enabled'
+      allowShort = response.headers.get('X-Short-Research')==='enabled'
       for (const option of filters.elements.strategies?.options || []) {
         if (!option.value.startsWith('short_')) continue
         option.disabled = !allowShort
@@ -3036,6 +3142,7 @@
     } finally { clearTimeout(timeout) }
     if (schedule!==current) return
     filters.inert = results.inert = false
+    updateBackgroundSession(state,allowShort)
     if (active==='Discovery') applySession(state)
     current.state=state
     current.until = Date.now()+delay
@@ -3044,6 +3151,7 @@
   }
   function show(view) {
     rememberTab()
+    detachDiscovery()
     stopSchedule()
     reset()
     filters.classList.toggle('discoveryControls',view==='Discovery')

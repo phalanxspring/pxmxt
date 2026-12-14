@@ -196,3 +196,7 @@ Starting release 38ffd6a. Added bounded scrolling, UTC receipt timestamps and sc
 ### 2026-12-14 · Dashboard navigation
 
 Discovery now defaults to Today only. Each workspace retains its filter controls in memory while signed in. Leaving Discovery stops the foreground stream. Returning checks the market session and resumes a previously active scan with fresh data if allowed. Paused scans remain paused. Session transitions still apply market presets. Reload, disconnect or timeout clears transient selections. The unattended QQQ collector retains its independent 0–60 DTE window.
+
+### 2026-12-14 · Continuous Discovery
+
+Supersedes the prior foreground-only behavior. An active dashboard Discovery scan now remains subscribed while navigating to Holdings or other dashboard tabs. The Discovery navigation item displays Live or Retry while away. Current marks and reviewed selections update in memory. Return renders the latest still-valid snapshot and marks missing picks stale. Reopening a tab never repeats a confirmation or opens a ticket. Use Pause live to stop. The authenticated page owns the scan. Logout, session expiry and page unload end it. The server-side scheduled QQQ worker remains independent.

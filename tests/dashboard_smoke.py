@@ -72,7 +72,7 @@ if __name__ == "__main__":
         with subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
                                f"http://127.0.0.1:{server.server_port}/"]) as browser:
             try:
-                assert done.wait(25) and set(reports) == {f"/report/{w}/passed" for w in widths}, reports
+                assert done.wait(45) and set(reports) == {f"/report/{w}/passed" for w in widths}, reports
             finally:
                 browser.terminate()
                 server.shutdown()

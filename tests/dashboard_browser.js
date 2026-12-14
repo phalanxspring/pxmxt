@@ -113,7 +113,7 @@
       'X-Discovery-Session':closed?'closed':'open','X-Discovery-Transition-Ms':closed || closing ? '200' : '60000'}})
     if (url.includes('/opportunities/live/')) {
       check(options.headers['X-Session-Preview']==='include','preview requested')
-      const channel = {signal:options.signal,qwen:options.headers['X-Discovery-Analysis']}
+      const channel = {url,signal:options.signal,qwen:options.headers['X-Discovery-Analysis']}
       streams.push(channel)
       return new Response(new ReadableStream({start(stream){ channel.stream=stream }}),
         {headers:{'Content-Type':'text/event-stream'}})
@@ -251,7 +251,7 @@
     check(get('paperHoldings').querySelectorAll('details').length===1,'paper grouped')
     check(get('watchBox').textContent.includes('Possible bull put spread'),'paired holding')
     nav('Paper orders')
-    check(streams.pop().signal.aborted,'ticket stream ends on navigation')
+    check(!streams[0].signal.aborted,'scan continues during order history')
     await tick()
     check(get('results').textContent.includes('P90 / P95'),'history')
     layout('orders')
@@ -353,11 +353,25 @@
     check(streams.length===1 && last.includes('/live/standalone/QQQ?'),'automatic subscription')
     nav('Holdings')
     await tick()
-    check(streams.pop().signal.aborted,'discovery stream stopped off tab')
+    check(!streams[0].signal.aborted && get('discoveryTab').dataset.scan==='Live','discovery stream stays active')
+    const holdings=get('results').textContent
+    pushFrame(0,'QQQ',.82,'C100')
+    review('0.82','qwen')
+    pushFrame(0,'QQQ',.61,'C105')
+    review('0.82','qwen')
+    review('0.61','qwen')
+    await tick()
+    check(get('results').textContent===holdings && get('pickBoard').hidden,'offscreen updates isolated')
     check(form.elements.key.value==='demo','holdings alias restored')
     nav('Discovery')
     await tick()
-    check(streams.length===1 && last.includes('/live/standalone/QQQ?') && last.includes('max_dte=0') &&
+    const board=get('pickBoard')
+    check(board.querySelectorAll('details').length===2 &&
+      board.querySelector('details').textContent.includes('C105') &&
+      board.querySelector('details').textContent.includes('Qwen picks 1') &&
+      board.textContent.includes('C100') && board.textContent.includes('Left rankings') &&
+      get('results').textContent.includes('61.00%'),'offscreen picks reranked once')
+    check(streams.length===1 && streams[0].url.includes('/live/standalone/QQQ?') && streams[0].url.includes('max_dte=0') &&
       form.elements.symbol.value.toUpperCase()==='QQQ' && form.elements.max_dte.value==='0','restore QQQ today')
     pushFrame(0,'QQQ',.52)
     await tick()
@@ -674,9 +688,27 @@
     document.querySelector('.accountChooser .ticketBody button').click()
     await tick()
     check(!document.querySelector('.accountChooser[open]') && get('ownerButton').textContent.includes('1234'),'masked choice')
+    nav('Discovery')
+    await tick()
+    press('Start live')
+    await tick()
+    const unattended=streams.at(-1)
+    nav('Holdings')
+    await tick()
+    check(!unattended.signal.aborted,'session scan active')
+    closed=false
+    await new Promise(resolve=>setTimeout(resolve,550))
+    const afterOpen=streams.at(-1)
+    check(unattended.signal.aborted && !afterOpen.signal.aborted && afterOpen.url.includes('minimum_probability_of_profit=0.6000') &&
+      afterOpen.url.includes('/IWM?'),'background open presets')
+    afterOpen.stream.enqueue(new TextEncoder().encode('data: {"status":204,"resume_after_ms":5}\n\n'))
+    await tick()
+    const rotated=streams.at(-1)
+    check(afterOpen.signal.aborted && !rotated.signal.aborted && rotated.url===afterOpen.url,'background stream rotation')
     expired = true
     nav('Notifications')
     await tick()
+    check(rotated.signal.aborted && !get('discoveryTab').dataset.scan,'session ends background scan')
     check(document.activeElement===get('signin'),'expired focus')
     check(get('paperMode').getAttribute('aria-pressed')==='true' && get('tradingMode').hidden,'mode cleared')
     check(get('inferenceUsage').hidden && get('usageMeter').hidden,'meter logout')

@@ -343,3 +343,7 @@ Worthless % uses the risk-neutral probability of zero intrinsic value at expiry.
 Time Retrieved records browser receipt of a discovery snapshot in UTC. It remains constant when the Qwen review arrives or a pick leaves the rankings. Source observation times govern freshness. The rank grid, quote list, latest analysis and pick history have independent scroll areas. Picking a row adjusts only the internal table viewport. Expanded help and review sections and scroll offsets are restored on refresh.
 
 The paired-owner GET /dashboard/operations?usage=true returns only active, capacity and waiting from the scheduler. Visible tabs sample every two seconds, without loading the research database or calling the model. Hidden tabs stop polling. Request concurrency covers this dashboard process including unattended jobs. It cannot measure GPU utilization or requests submitted directly to another server. Brief requests may fall between samples.
+
+### In-session Discovery stream ownership
+
+Navigation detaches one Discovery stream from the visible results. Its event reader, retry and review validation remain active alongside a separate optional Market Intelligence stream. Each new valid snapshot updates retained opportunities by contract identity. Only matching, unexpired Qwen reviews add picks. Repainting the latest review on return uses its existing snapshot ID to avoid duplicate counts. Session changes reapply scheduled filters to the retained ticker. Browser suspension or loss of connectivity can produce gaps without backfill.

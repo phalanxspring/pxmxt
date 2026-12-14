@@ -375,3 +375,7 @@ Evidence in ~/Downloads/discovery-layout.txt. Final isolated suite passed 18,928
 ### 2026-12-14 · Dashboard tab state
 
 Base 5b167d9. UI-only changes. Isolated Firefox passed 320, 768 and 1280 widths including live QQQ Today through Holdings and back, a paused custom 14-day window, advanced settings, market transitions, archive aliases, model lab and research filters, sign-out and clean login. Node syntax and eight forecast checks passed. 31 targeted dashboard, hosted and collector tests passed. No backend changes or full regression rerun. See ~/Downloads/tab-state.txt for terminal and release checks.
+
+### 2026-12-14 · Continuous Discovery during navigation
+
+Base 4271968. In isolated Firefox, simulated QQQ quotes and multiple Qwen reviews arrived during Holdings. Verified no foreground overwrite, retained ranking, no duplicate picks or second subscription on return, market open presets, stream rotation, and shutdown at session expiry. The expanded sequential harness reached its original 25-second timeout after two passing widths. With a 45-second harness timeout all assertions passed at 320, 768 and 1280. Node syntax, eight forecasts and 57 targeted Python tests passed. No server code changes or full suite rerun. Tests used synthetic streams. Release evidence in ~/Downloads/continuous-discovery.txt.

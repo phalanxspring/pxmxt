@@ -521,3 +521,12 @@ nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
   #inferenceUsage {order:7;flex:1 1 100%;display:flex;justify-content:center;width:auto;padding:2px 0;gap:6px;font-size:11px}
   #usageMeter {width:30px}
 }
+
+#discoveryTab[data-scan]::after {
+  content:attr(data-scan);
+  margin-left:auto;
+  color:var(--cyan);
+  font:600 11px var(--mono);
+  text-transform:uppercase;
+}
+#discoveryTab[data-scan="Retry"]::after {color:var(--amber)}
