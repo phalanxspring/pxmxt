@@ -26,7 +26,7 @@
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
         {strategy:'long_call',contract_symbol:contract,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,valid_for:20})+'\n\n')
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
@@ -40,7 +40,7 @@
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204})
     if (url.includes('/opportunities/live/')) {
-      const channel = {signal:options.signal}
+      const channel = {signal:options.signal,qwen:options.headers['X-Discovery-Analysis']}
       streams.push(channel)
       return new Response(new ReadableStream({start(stream){ channel.stream=stream }}),
         {headers:{'Content-Type':'text/event-stream'}})
@@ -215,10 +215,28 @@
     check(get('results').querySelector('details').open && get('results').textContent.includes('69.00%') &&
       !get('results').textContent.includes('52.00%') &&
       get('results').textContent.includes('POP +17 pp'),'open row updates')
+    check(streams[0].qwen==='qwen','analysis enabled')
+    function review(id,source) {
+      const analysis = {source,count:1,ranks:[1],focus:'net_pop'}
+      streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({
+        status:200,snapshot_id:id,analysis})+'\n\n'))
+    }
+    review('0.52','qwen')
+    await tick()
+    const panel = get('results').querySelector('.liveReview')
+    check(panel.textContent.includes('Comparing'),'late review ignored')
+    review('0.69','qwen')
+    await tick()
+    check(panel.textContent.includes('Qwen3') && panel.textContent.includes('69.00%'),'current review')
+    layout('review')
     pushFrame(0,'QQQ',.48,'C115')
     await tick()
     check(!get('results').querySelector('details').open && !get('results').textContent.includes('C110'),'replacement')
+    review('0.48','rules')
+    await tick()
+    check(get('results').textContent.includes('Rule-based comparison'),'analysis fallback')
     layout('live')
+    get('qwenLive').click()
     type('SPY')
     check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')
     press('Start live')
@@ -227,6 +245,7 @@
     pushFrame(1,'SPY',.57)
     await tick()
     check(get('results').textContent.includes('57.00%') && !get('results').textContent.includes('QQQ'),'late response')
+    check(!streams[1].qwen && !get('results').querySelector('.liveReview'),'review disabled')
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
     expired = true

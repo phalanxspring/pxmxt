@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from uuid import uuid4
 from threading import BoundedSemaphore
 from typing import Annotated, Callable
 
@@ -9,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from app.services import live_analysis
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
 from app.api.routes.opportunities import discover_opportunities, discover_single_legs
@@ -41,14 +43,16 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
     try:
+        previous = ()
+        delay = INTERVAL
         for index in range(BATCH):
             if index:
-                await asyncio.sleep(INTERVAL)
+                await asyncio.sleep(delay)
             if await connection.is_disconnected():
                 return
             if time.time() >= expires:
@@ -66,9 +70,42 @@ async def _events(connection, expires, scan, symbol, params, factory):
             if time.time() >= expires:
                 yield _event({"status": 401})
                 return
-            yield _event({"status": 200, "snapshot": result.model_dump(mode="json"),
-                          "valid_for": min(_lifetime(result), expires-time.time())})
-        yield _event({"status": 204})
+            lifetime = _lifetime(result)
+            frame = dict(status=200, snapshot=result.model_dump(mode="json"),
+                         valid_for=min(lifetime, expires-time.time()))
+            if not with_analysis:
+                yield _event(frame)
+                continue
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            deadline = min(expires, result.evaluated_at.timestamp()+lifetime)
+            frame.update(snapshot_id=uuid4().hex,
+                         analyzing=bool(result.opportunities and deadline > time.time()))
+            yield _event(frame)
+            rows = ()
+            if frame["analyzing"]:
+                # Spend only the idle time between scans. Optional inference must
+                # never turn a valid market-data refresh into a stream failure.
+                review = None
+                try:
+                    rows = live_analysis.evidence(result)
+                    budget = min(4.5, deadline-time.time())
+                    if budget > 0:
+                        review = await asyncio.wait_for(live_analysis.analyze(rows, previous), budget)
+                except Exception:
+                    if rows:
+                        review = live_analysis.summary(rows, previous, reason="unavailable")
+                if await connection.is_disconnected():
+                    return
+                if time.time() < deadline:
+                    yield _event(dict(status=200, snapshot_id=frame["snapshot_id"],
+                                      analysis=review or {"source": "unavailable"}))
+            previous = rows
+            delay = max(0, INTERVAL-(loop.time()-started))
+        end = {"status": 204}
+        if with_analysis:
+            end["resume_after_ms"] = round(delay*1000)
+        yield _event(end)
     finally:
         _slots.release()
 
@@ -78,7 +115,8 @@ def _stream(connection, user, scan, symbol, params, factory):
     if type(expiry) not in (int, float) or not time.time() < expiry < float("inf"):
         raise HTTPException(401, "Sign in again")
     return StreamingResponse(
-        _events(connection, expiry, scan, symbol, params, factory),
+        _events(connection, expiry, scan, symbol, params, factory,
+                connection.headers.get("x-discovery-analysis") == "qwen"),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

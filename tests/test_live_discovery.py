@@ -100,3 +100,41 @@ def test_token_expires_during_refresh(desk,monkeypatch):
     monkeypatch.setattr(live,"time",Mock(time=Mock(side_effect=[100,101,301])))
     assert events(client.get(ROOT+"SPY",params=OPTIONS)) == [{"status":401}]
     assert provider.get_option_chain.call_count == 1
+
+
+def reviewed(desk, monkeypatch, path, strategy, response, age=0):
+    from app.services import live_analysis
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    monkeypatch.setattr(live, "time", Mock(time=lambda: AT.timestamp()+age))
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":AT.timestamp()+60})
+    model = AsyncMock(return_value=response)
+    monkeypatch.setattr(live_analysis, "_completion", model)
+    frames = events(desk[0].get(ROOT+path, params=dict(OPTIONS, strategies=strategy),
+                                headers={"X-Discovery-Analysis":"qwen"}))
+    return frames, model
+
+
+@pytest.mark.parametrize("path,strategy", [("SPY","bull_put"),("standalone/SPY","long_put")])
+def test_review(desk, monkeypatch, path, strategy):
+    frames, model = reviewed(desk, monkeypatch, path, strategy, '{"focus":"net_pop","compare_rank":2}')
+    first, a, second, b, end = frames
+    assert first["snapshot_id"] == a["snapshot_id"] != second["snapshot_id"] == b["snapshot_id"]
+    assert a["analysis"]["source"] == "qwen" and a["analysis"]["previous"] is None
+    assert b["analysis"]["previous"]["rank"] == 1 and end["status"] == 204
+    prompt = model.await_args.args[1]["messages"][1]["content"]
+    assert "SPY" not in prompt and "contracts" not in prompt
+    assert len(json.loads(prompt)) <= 10
+
+
+@pytest.mark.parametrize("response", ['{"focus":"net_pop","compare_rank":99}', 'bad',
+                                      '{"focus":"net_pop","compare_rank":2,"order":true}'])
+def test_review_fallback(desk, monkeypatch, response):
+    frames, _ = reviewed(desk, monkeypatch, "SPY", "bull_put", response)
+    assert frames[1]["analysis"]["source"] == "rules"
+    assert frames[2]["snapshot"] == frames[0]["snapshot"]
+
+
+def test_review_expired(desk, monkeypatch):
+    frames, model = reviewed(desk, monkeypatch, "SPY", "bull_put", "", 30)
+    assert not frames[0]["analyzing"]
+    model.assert_not_awaited()

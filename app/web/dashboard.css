@@ -127,3 +127,9 @@ summary::marker{color:var(--bright)}
   .stats b{font-size:17px}
   #results details{padding-inline:4px}
 }
+#filters>.qwenSwitch{display:flex;align-items:center;gap:9px;min-height:44px;flex-basis:166px;cursor:pointer}
+.qwenSwitch input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--bright)}
+.liveReview{display:grid;gap:5px;color:var(--soft);overflow-wrap:anywhere}
+.liveReview div{font:14px/1.6 var(--mono);white-space:pre-wrap}
+.liveReview .focusMetric{font-weight:bold;color:var(--ink)}
+.liveReview small{color:var(--muted)}

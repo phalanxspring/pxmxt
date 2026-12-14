@@ -369,7 +369,7 @@
       if (rows.length===20) button(results,'Next',()=>orders(page+1))
     })
   }
-  let feed, debounce, resumeVisible = false
+  let feed, debounce, resumeVisible = false, useQwen = true
   function stopFeed() {
     clearTimeout(debounce)
     resumeVisible = false
@@ -406,6 +406,52 @@
       resumeVisible = true
     } else if (!document.hidden && resumeVisible && active==='Discovery' && token) queueFeed()
   })
+  function renderReview(run,frame) {
+    const current = run.review
+    if (!current || feed!==run || current.id!==frame.snapshot_id ||
+        !current.panel.isConnected || Date.now()>=current.deadline) return
+    const {data,panel} = current
+    const review = frame.analysis
+    const metrics = {
+      net_pop:['Net POP',percent], expected_net_pnl:['Expected net P&L',money],
+      maximum_loss:['Maximum loss',money]
+    }
+    panel.textContent = 'Analysis unavailable for this snapshot.'
+    if (!['rules','qwen'].includes(review.source) || !Object.hasOwn(metrics,review.focus) ||
+        !Array.isArray(review.ranks) || review.ranks[0]!==1 ||
+        !review.ranks.every(r=>Number.isInteger(r) && r>0 && r<=data.opportunities.length)) return
+    const rows = review.ranks.map(rank=>{
+      const item = data.opportunities[rank-1]
+      const leg = item.opportunity || item
+      return {rank,net_pop:leg.net_probability_of_profit,expected_net_pnl:leg.expected_net_pnl,
+        maximum_loss:leg.economics?.net_max_loss ?? leg.maximum_loss}
+    })
+    const source = review.source==='qwen' ? 'Qwen3 14B' :
+      'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
+    panel.replaceChildren()
+    add(panel,'strong',source+' · '+data.symbol+' · '+stamp(data.evaluated_at))
+    const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
+    for (const key of keys) {
+      const [title,format] = metrics[key]
+      const values = rows.map(row=>'#'+row.rank+'  '+format(row[key]))
+      add(panel,'div',title+'   '+values.join('   vs   '),key===review.focus?'focusMetric':'')
+    }
+    const old = review.previous
+    const changes = []
+    if (review.changed_leader) changes.push(old?'#1 moved up from #'+old.rank:'New leader in the reviewed set')
+    if (old) {
+      for (const key of keys) {
+        const delta = rows[0][key]-old[key]
+        const value = key==='net_pop' ? (100*delta).toFixed(2)+' pp' : money(delta)
+        if (Math.abs(delta)>=(key==='net_pop' ? 0.00005 : 0.005))
+          changes.push(metrics[key][0]+' '+(delta>0?'+':'')+value)
+      }
+      if (!changes.length) changes.push('No material change at displayed precision')
+    }
+    if (changes.length) add(panel,'p','#1 since last refresh · '+changes.join(' · '))
+    if (rows[0].expected_net_pnl<0) add(panel,'strong','Rank #1 has negative modeled expected net P&L.')
+    add(panel,'small','Reviewed '+review.count+' ranked '+(review.count===1?'result':'results')+' · Analysis only · Ranking unchanged')
+  }
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
     if (data.symbol !== run.symbol) throw Error()
@@ -422,6 +468,14 @@
     const key = focused?.closest('details')?.dataset.key
     results.replaceChildren()
     discovery(data)
+    run.review = null
+    if (run.qwen && data.opportunities.length) {
+      const panel = add(results,'article',frame.analyzing?'Qwen · Comparing ranked results…':
+        'Analysis unavailable for this snapshot.','panel liveReview')
+      results.querySelector('.stats').after(panel)
+      if (frame.snapshot_id && frame.analyzing)
+        run.review = {panel,data,id:frame.snapshot_id,deadline:Date.now()+remaining}
+    }
     for (const row of results.querySelectorAll('details')) {
       const old = previous.get(row.dataset.key)
       if (old) {
@@ -478,7 +532,8 @@
     }
     arm()
     try {
-      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream'},
+      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream',
+        ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
       if (feed !== run) return
       if (!response.ok) {
@@ -503,9 +558,10 @@
           if (!line.startsWith('data: ')) continue
           const frame = JSON.parse(line.slice(6))
           arm()
-          if (frame.status===204) return retryFeed(run,8000)
+          if (frame.status===204) return retryFeed(run,frame.resume_after_ms ?? 8000)
           if (frame.status!==200) return feedFailure(run,frame.status,frame.detail,new Headers(frame.headers))
-          liveSnapshot(run,frame)
+          if (frame.analysis) renderReview(run,frame)
+          else liveSnapshot(run,frame)
         }
       }
     } catch {
@@ -720,6 +776,16 @@
       field('Min DTE','min_dte',7)
       field('Max DTE','max_dte',60)
       settings()
+      const toggle = add(filters,'label',null,'qwenSwitch')
+      const checkbox = add(toggle,'input')
+      checkbox.type = 'checkbox'
+      checkbox.id = 'qwenLive'
+      checkbox.checked = useQwen
+      checkbox.oninput = event => {
+        useQwen = checkbox.checked
+        if (!feed) event.stopPropagation()
+      }
+      toggle.append('Live Qwen analysis')
       emptyDiscovery()
       const pause = button(filters,'Pause live',pauseFeed)
       pause.id = 'stopLive'
@@ -772,7 +838,7 @@
       reset()
       $('stopLive').hidden = false
       message('Connecting to live discovery for '+symbol+'…')
-      feed = {symbol,url:'/api/v1/opportunities/live/'+suffix}
+      feed = {symbol,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
       readFeed(feed)
     } else {
       const key = args.get('key')

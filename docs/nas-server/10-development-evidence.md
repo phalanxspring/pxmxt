@@ -277,3 +277,7 @@ Based on bde7f4f. 188 focused tests passed. The full isolated Python suite passe
 ## PXMX-T dashboard redesign | December 13, 2026
 
 Based on a87a062 and the owner's layout mockup. 32 focused tests passed. Isolated Python regression passed 18,833 tests plus 25 subtests, two existing warnings, 129.88 seconds. Verified final static assets with Node syntax and Firefox at 320, 768 and 1280 CSS pixels, including mobile navigation, session discovery history, fills, health and existing workflows. Inspected a 1440 × 920 Discovery rendering with a simulated sign-in state. Compared files with their respective tested copies. Health provider tests used mocks. No live account or order activity. Evidence in ~/Downloads/l15-redesign.txt.
+
+## Live Qwen comparisons
+
+Isolated Python regression on the backend changes passed 18,839 tests and 25 subtests with two dependency warnings. Focused discovery, assessments and lab run passed 43. Final dashboard JavaScript passed node --check and synthetic Firefox smoke at 320, 768 and 1280 pixels including late replies, fallback and opt-out. Local Qwen3 14B returned valid structured responses for synthetic batches of 1, 3 and 10 rows in 0.65–1.20 seconds. No live Schwab scan, account access or trade. Authenticated live market session remains unverified. Local transcript in Downloads/l15-live-qwen.txt.

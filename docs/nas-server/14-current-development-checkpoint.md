@@ -112,3 +112,7 @@ The hosted dashboard now streams periodic ranked snapshots on ticker and filter 
 ## PXMX-T redesign
 
 Single hosted dashboard updated with black and red styling, grouped navigation, paper fill filtering, session discovery history and authenticated connection checks. See documents 10 and 16 for coverage and limits.
+
+## Qwen in live Discovery
+
+The hosted paper dashboard supports snapshot-linked comparisons for verticals and single legs. See documents 10 and 16 for validation and scope. No migration or brokerage permission change.
