@@ -146,7 +146,13 @@ def test_session_preview(desk, monkeypatch, path, strategy, days, hours):
     from datetime import timedelta
     client, provider = desk
     at = AT + timedelta(days=days, hours=hours)
+    from app.services import live_analysis
     freeze(monkeypatch, at)
+    monkeypatch.setattr(live, "time", Mock(time=lambda: at.timestamp()))
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":at.timestamp()+60})
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    model = AsyncMock(return_value='{"focus":"net_pop","compare_rank":2}')
+    monkeypatch.setattr(live_analysis, "_completion", model)
     provider.get_option_chain.return_value = intraday_chain(AT, 3)
     args = dict(OPTIONS, strategies=strategy, max_dte=7)
     frames = events(client.get(ROOT+path, params=args, headers={
@@ -157,12 +163,19 @@ def test_session_preview(desk, monkeypatch, path, strategy, days, hours):
     preview = first["session_preview"]
     assert preview["quotes"][0]["at"] == AT.isoformat()
     assert preview["quotes"][0]["expiration"] == "2026-12-14"
-    assert not first.get("analyzing")
+    assert first["analyzing"] and first["snapshot_id"] == frames[1]["snapshot_id"]
+    assert frames[1]["analysis"]["source"] == "qwen"
+    assert "stale" in model.await_args.args[1]["messages"][0]["content"]
+    assert frames[-1]["status"] == 204
     if days == 3 and not hours:
         assert preview["next_open"] is None
     else:
         assert preview["next_open"].startswith("2026-12-14T14:30")
         assert provider.get_option_chain.call_count == 1
+    model.reset_mock()
+    plain = events(client.get(ROOT+path, params=args, headers={"X-Session-Preview":"include"}))
+    assert "session_preview" in plain[0] and "analyzing" not in plain[0]
+    model.assert_not_awaited()
     assert events(client.get(ROOT+path,params=args))[0]["status"] == 503
 
 

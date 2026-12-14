@@ -30,7 +30,7 @@ def _metrics(row):
     return row.model_dump(exclude={"contracts"})
 
 
-async def _choose(rows, prior, host):
+async def _choose(rows, prior, host, stale):
     # The model never receives symbols, contract IDs, user input or account data.
     records = []
     for row in rows:
@@ -44,6 +44,7 @@ async def _choose(rows, prior, host):
             "name":"comparison", "strict":True, "schema":schema}},
         messages=[
             {"role":"system","content":(
+                ("Historical preview only. Quotes are stale and not executable. " if stale else "") +
                 "Review the ranked options. Contrast rank 1 with the alternative showing the "
                 "most meaningful trade-off between modeled probability of profit (net_pop), "
                 "expected net P&L and maximum loss. Consider changes since the previous sample. "
@@ -70,14 +71,14 @@ def summary(rows, previous, choice=None, reason=None):
                 changed_leader=bool(previous and (not old or old.rank != 1)))
 
 
-async def analyze(rows, previous):
+async def analyze(rows, previous, *, stale=False):
     host = os.getenv("DASHBOARD_QWEN_HOST")
     if not host:
         return summary(rows, previous, reason="not_configured")
     if not _capacity.acquire(blocking=False):
         return summary(rows, previous, reason="busy")
     try:
-        choice = await _choose(rows, {_match(x): x for x in previous}, host)
+        choice = await _choose(rows, {_match(x): x for x in previous}, host, stale)
         return summary(rows, previous, choice)
     finally:
         _capacity.release()

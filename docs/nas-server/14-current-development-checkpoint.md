@@ -120,3 +120,7 @@ The hosted paper dashboard supports snapshot-linked comparisons for verticals an
 ## Last-session previews
 
 Discovery now includes near-term contracts and displays stale session quotes as view-only with ticking ages and the next scheduled open. See documents 10 and 16. No changes to execution, authentication or persistent storage.
+
+## Qwen preview analysis
+
+Qwen now compares ranked last-session opportunities in view-only mode. The preview banner, quote ages and order restrictions remain in place. See documents 10 and 16.

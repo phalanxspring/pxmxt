@@ -240,17 +240,26 @@
     const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
     const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
       expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))
-    const stale = {status:200,valid_for:60,session_preview:{quotes,next_open:'2026-12-14T14:30:00Z'},
+    const stale = {status:200,analyzing:true,snapshot_id:"prior",valid_for:60,session_preview:{quotes,next_open:'2026-12-14T14:30:00Z'},
       snapshot:{symbol:'QQQ',evaluated_at:now,chain_as_of:now,underlying_price:100,profile:'balanced',
         applied_policy:{research_mode:false},quality:{underlying_observation:{observed_at:prior}},
-        opportunities:[{opportunity:{strategy:'bull_put',expiration:quotes[0].expiration,
+        opportunities:[{opportunity:{strategy:'bull_put',expiration:quotes[0].expiration,net_probability_of_profit:.71,
           long_quote:{contract:{contract_symbol:'L'},quote_timestamp:prior},
           short_quote:{contract:{contract_symbol:'S'},quote_timestamp:now}}}]}}
     streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
     await tick()
     const desk = get('results')
     check(desk.textContent.includes('Dec 14, 2026') && desk.textContent.includes('9:30 AM ET') &&
-      !desk.querySelector('.liveReview') && !desk.textContent.includes('Preview paper order'),'preview safety')
+      desk.querySelector('.liveReview') && !desk.textContent.includes('Preview paper order'),'preview safety')
+    review('0.48','qwen')
+    await tick()
+    check(desk.querySelector('.liveReview').textContent.includes('Comparing'),'ignore stale mismatch')
+    review('prior','qwen')
+    await tick()
+    const historical = desk.querySelector('.liveReview').textContent
+    check(historical.includes('Qwen3') && historical.includes('STALE · 48:') &&
+      historical.includes('71.00%') && historical.includes('Orders disabled') &&
+      !desk.querySelector('button'),'historical analysis without trading controls')
     const badge = desk.querySelector('summary .quoteAge')
     const age = badge.textContent
     check(age.includes('STALE · 48:'),'oldest input')

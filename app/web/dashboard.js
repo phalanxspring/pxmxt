@@ -431,6 +431,12 @@
       'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
     panel.replaceChildren()
     add(panel,'strong',source+' · '+data.symbol+' · '+stamp(data.evaluated_at))
+    if (current.preview) {
+      const warning = add(panel,'div','Historical comparison · Orders disabled · ')
+      const inputs = review.ranks.flatMap(rank=>quoteTimes(data.opportunities[rank-1]))
+      ageBadge(warning,data.chain_as_of,data.quality.underlying_observation.observed_at,...inputs)
+      updateAges()
+    }
     const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
     for (const key of keys) {
       const [title,format] = metrics[key]
@@ -460,6 +466,11 @@
         .map(n=>String(n).padStart(2,'0')).join(':')
       el.textContent = 'STALE · '+clock+' ago'
     }
+  }
+  function quoteTimes(item) {
+    const spread = item.opportunity
+    return spread ? [spread.long_quote.quote_timestamp,spread.short_quote.quote_timestamp] :
+      [item.quote_timestamp]
   }
   function ageBadge(parent,...times) {
     const at = Math.min(...times.map(t=>Date.parse(t)).filter(Number.isFinite))
@@ -491,7 +502,7 @@
   }
   function previewNotice(preview,data) {
     const panel = add(results,'article',null,'panel sessionNotice')
-    add(panel,'strong','STALE · View only · Qwen and paper orders paused')
+    add(panel,'strong','STALE · View only · Order execution disabled')
     const open = preview.next_open
     if (open) {
       const date = new Date(open).toLocaleString('en-US',{timeZone:'America/New_York',
@@ -517,17 +528,21 @@
     const key = focused?.closest('details')?.dataset.key
     results.replaceChildren()
     const preview = frame.session_preview
-    if (preview) previewNotice(preview,data)
+    if (preview) {
+      previewNotice(preview,data)
+      if (run.qwen && !data.opportunities.length)
+        note('Qwen needs at least one ranked opportunity. Individual quotes are for viewing only.')
+    }
     discovery(data,preview)
     sessionQuotes(run,preview?.quotes || frame.older_quotes)
     updateAges()
     run.review = null
-    if (!preview && run.qwen && data.opportunities.length) {
+    if (run.qwen && data.opportunities.length) {
       const panel = add(results,'article',frame.analyzing?'Qwen · Comparing ranked results…':
         'Analysis unavailable for this snapshot.','panel liveReview')
       results.querySelector('.stats').after(panel)
       if (frame.snapshot_id && frame.analyzing)
-        run.review = {panel,data,id:frame.snapshot_id,deadline:Date.now()+remaining}
+        run.review = {panel,data,preview,id:frame.snapshot_id,deadline:Date.now()+remaining}
     }
     for (const row of results.querySelectorAll('details')) {
       const old = previous.get(row.dataset.key)
@@ -654,9 +669,7 @@
           leg.contract_symbol+' · Entry '+money(leg.entry_price)
         const summary = details.querySelector('summary')
         if (preview) {
-          const times = item.opportunity ? [leg.long_quote.quote_timestamp,leg.short_quote.quote_timestamp] :
-            [leg.quote_timestamp]
-          ageBadge(summary,data.chain_as_of,data.quality.underlying_observation.observed_at,...times)
+          ageBadge(summary,data.chain_as_of,data.quality.underlying_observation.observed_at,...quoteTimes(item))
         }
         add(summary,'span',prices,'legPrices')
       }

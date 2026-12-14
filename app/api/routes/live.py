@@ -51,6 +51,7 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
         return
     try:
         previous = ()
+        was_preview = False
         delay = INTERVAL
         for index in range(BATCH):
             if index:
@@ -80,43 +81,41 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             if time.time() >= expires:
                 yield _event({"status": 401})
                 return
-            if preview_service and preview_service.preview is not None:
-                preview = preview_service.preview
-                yield _event(dict(status=200, session_preview=preview,
-                                  snapshot=result.model_dump(mode="json"),
-                                  valid_for=min(60, expires-time.time())))
-                if preview["next_open"]:
-                    until_open = datetime.fromisoformat(preview["next_open"])-result.evaluated_at
-                    delay_ms = min(45000, round(1000*until_open.total_seconds())+1000)
-                    yield _event(dict(status=204, resume_after_ms=delay_ms))
-                    return
+            preview = preview_service.preview if preview_service else None
+            if was_preview != (preview is not None):
                 previous = ()
-                delay = INTERVAL
-                continue
-            lifetime = _lifetime(result)
+            was_preview = preview is not None
+            # A preview has a display lifetime only. Its quotes remain stale.
+            lifetime = 60 if preview is not None else _lifetime(result)
+            refresh = INTERVAL
+            if preview is not None and preview["next_open"]:
+                until_open = datetime.fromisoformat(preview["next_open"])-result.evaluated_at
+                refresh = min(45, until_open.total_seconds()+1)
             frame = dict(status=200, snapshot=result.model_dump(mode="json"),
                          valid_for=min(lifetime, expires-time.time()))
+            if preview is not None:
+                frame["session_preview"] = preview
             if preview_service and preview_service.older_quotes:
                 frame["older_quotes"] = preview_service.older_quotes
-            if not with_analysis:
-                yield _event(frame)
-                continue
             loop = asyncio.get_running_loop()
             started = loop.time()
             deadline = min(expires, result.evaluated_at.timestamp()+lifetime)
-            frame.update(snapshot_id=uuid4().hex,
-                         analyzing=bool(result.opportunities and deadline > time.time()))
+            if with_analysis:
+                frame.update(snapshot_id=uuid4().hex,
+                             analyzing=bool(result.opportunities and deadline > time.time()))
             yield _event(frame)
             rows = ()
-            if frame["analyzing"]:
+            if frame.get("analyzing"):
                 # Spend only the idle time between scans. Optional inference must
                 # never turn a valid market-data refresh into a stream failure.
                 review = None
                 try:
                     rows = live_analysis.evidence(result)
                     budget = min(4.5, deadline-time.time())
+                    if preview and preview["next_open"]:
+                        budget = min(budget, refresh)
                     if budget > 0:
-                        review = await asyncio.wait_for(live_analysis.analyze(rows, previous), budget)
+                        review = await asyncio.wait_for(live_analysis.analyze(rows, previous, stale=was_preview), budget)
                 except Exception:
                     if rows:
                         review = live_analysis.summary(rows, previous, reason="unavailable")
@@ -126,7 +125,10 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     yield _event(dict(status=200, snapshot_id=frame["snapshot_id"],
                                       analysis=review or {"source": "unavailable"}))
             previous = rows
-            delay = max(0, INTERVAL-(loop.time()-started))
+            delay = max(0, refresh-(loop.time()-started))
+            if preview is not None and preview["next_open"]:
+                yield _event(dict(status=204, resume_after_ms=round(delay*1000)))
+                return
         end = {"status": 204}
         if with_analysis:
             end["resume_after_ms"] = round(delay*1000)
