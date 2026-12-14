@@ -138,8 +138,12 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
 
 
 @router.get("/orders")
-def orders(owner: Owner, session: Database, offset: int = Query(0, ge=0, le=1_000_000)):
-    rows = session.scalars(select(ResearchSnapshot).where(
+def orders(owner: Owner, session: Database, fills_only: bool = False,
+           offset: int = Query(0, ge=0, le=1_000_000)):
+    query = select(ResearchSnapshot).where(
         ResearchSnapshot.owner == owner, ResearchSnapshot.kind == "paper_order"
-    ).order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
+    )
+    if fills_only:
+        query = query.where(ResearchSnapshot.payload["state"].as_string() == "simulated_fill")
+    rows = session.scalars(query.order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
     return [row.payload for row in rows]

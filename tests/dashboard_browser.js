@@ -5,7 +5,13 @@
   const tick = () => new Promise(resolve => setTimeout(resolve,30))
   const activeSubmit = form => form.querySelector('button[value="once"]') || undefined
   const get = id => document.getElementById(id)
-  const nav = name => Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name).click()
+  const nav = name => {
+    if (name==='Health') return get('health').click()
+    if (get('menu').getBoundingClientRect().width) get('menu').click()
+    const tab = Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name)
+    check(tab.getBoundingClientRect().width>0,'nav '+name)
+    tab.click()
+  }
   function layout(view) {
     const root = document.documentElement
     check(root.scrollWidth <= root.clientWidth,view+' overflow '+root.scrollWidth)
@@ -31,6 +37,7 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204})
     if (url.includes('/opportunities/live/')) {
       const channel = {signal:options.signal}
@@ -131,7 +138,13 @@
     await tick()
     check(get('results').textContent.includes('P90 / P95'),'history')
     layout('orders')
-    nav('Alerts')
+    nav('Fills')
+    await tick()
+    check(last.includes('fills_only=true'),'fills filter')
+    nav('Discoveries')
+    check(get('results').textContent.includes('P90 / P95'),'recent scans')
+    layout('discoveries')
+    nav('Notifications')
     await tick()
     layout('alerts')
     check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
@@ -217,7 +230,7 @@
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
     expired = true
-    nav('Alerts')
+    nav('Notifications')
     await tick()
     check(document.activeElement===get('signin'),'expired focus')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')

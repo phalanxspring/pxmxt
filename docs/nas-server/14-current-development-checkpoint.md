@@ -108,3 +108,7 @@ The hosted dashboard distinguishes stale underlying observations from other serv
 ## Automatic discovery
 
 The hosted dashboard now streams periodic ranked snapshots on ticker and filter edits. See document 16 for controls and document 10 for tests. Authenticated tunnel timing and real market-hour feed behavior remain to be observed.
+
+## PXMX-T redesign
+
+Single hosted dashboard updated with black and red styling, grouped navigation, paper fill filtering, session discovery history and authenticated connection checks. See documents 10 and 16 for coverage and limits.

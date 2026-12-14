@@ -3,14 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Options desk · PXM XT</title>
+<title>Options desk · PXMX-T</title>
 <link rel="stylesheet" href="/dashboard/dashboard.css">
 <script defer src="/dashboard/dashboard.js"></script>
 </head>
 <body>
-<header><strong><i aria-hidden="true">◩</i> PXM XT</strong> <span>Options desk</span>
-<button hidden id="disconnect">Disconnect</button></header>
+<header>
+<button id="menu" hidden aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+<strong class="brand"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M1 26 12 6h6L7 26zm10 0L22 6h6L17 26zm10 0 8-14 4 7-4 7z" fill="currentColor" stroke="none"/></svg>PXMX-T</strong>
+<span class="paper">Paper trading</span>
+<button id="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 5 18 3-9h5"/></svg>System health</button>
+<button hidden id="disconnect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Disconnect</button>
+</header>
 <main>
+<nav id="sidebar" hidden aria-label="Workspace"></nav>
+<div id="viewport">
 <form id="login" autocomplete="off">
 <small>SECURE ACCESS &nbsp; / &nbsp; PAPER TRADING ONLY</small>
 <h1>Connect to your desk</h1>
@@ -22,11 +30,14 @@
 <button>Connect with token</button></details>
 </form>
 <section hidden id="desk">
-<nav aria-label="Workspace"></nav>
-<h1 id="title" tabindex="-1"></h1>
+<div class="viewHead">
+<div><small id="category"></small><h1 id="title" tabindex="-1"></h1></div>
+<time id="utc"></time>
+</div>
 <form id="filters" aria-labelledby="title"></form>
 </section>
 <p role="status" aria-atomic="true" id="status"></p>
 <section id="results" tabindex="-1" aria-label="Results"></section>
+</div>
 </main>
 </body></html>

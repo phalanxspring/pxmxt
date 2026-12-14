@@ -2,7 +2,6 @@
   'use strict'
   const $ = id => document.getElementById(id)
   const results = $('results'), filters = $('filters')
-  const views = ['Discovery','Paper orders','Holdings','Risk','Alerts','Market context','Assessments','Replays','Health']
   let token = '', active, controller
 
   function add(parent, tag, text, className) {
@@ -22,6 +21,101 @@
     $('status').textContent = text
     $('status').className = error ? 'error' : ''
   }
+  const groups = {
+    Workspace:['Discovery','Holdings','Risk','Notifications'],
+    History:['Paper orders','Discoveries','Fills'],
+    Research:['Market context','Assessments','Replays']
+  }
+  const paths = {
+    Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
+    Holdings:'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2',
+    Risk:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7v5m0 4v.1',
+    Notifications:'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0',
+    'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
+    Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
+    Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
+    'Market context':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
+    Assessments:'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
+    Replays:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
+  }
+  function buildNavigation() {
+    const ns = 'http://www.w3.org/2000/svg'
+    for (const [group,items] of Object.entries(groups)) {
+      const section = add($('sidebar'),'div')
+      add(section,'small',group)
+      for (const view of items) {
+        const tab = button(section,view,()=>show(view))
+        const icon = document.createElementNS(ns,'svg')
+        icon.setAttribute('viewBox','0 0 24 24')
+        icon.setAttribute('aria-hidden','true')
+        const path = document.createElementNS(ns,'path')
+        path.setAttribute('d',paths[view])
+        icon.append(path)
+        tab.prepend(icon)
+      }
+    }
+  }
+  function menu(open) {
+    $('sidebar').classList.toggle('expanded',open)
+    $('menu').setAttribute('aria-expanded',String(open))
+  }
+  $('menu').onclick = ()=>menu(!$('sidebar').classList.contains('expanded'))
+  $('health').onclick = ()=>show('System health')
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && $('sidebar').classList.contains('expanded')) {
+      menu(false)
+      $('menu').focus()
+    }
+  })
+  function workspace(visible) {
+    for (const id of ['desk','disconnect','health','sidebar','menu']) $(id).hidden = !visible
+    $('login').hidden = visible
+    menu(false)
+    document.body.classList.toggle('signed',visible)
+  }
+  function updateClock() {
+    if (token) $('utc').textContent = new Date().toISOString().slice(11,19)+' UTC'
+  }
+  setInterval(updateClock,1000)
+  const recent = []
+  function remember(data) {
+    const entry = {
+      at:data.evaluated_at,symbol:data.symbol,profile:data.profile,
+      strategy:filters.elements.strategies.value, count:data.opportunities.length,
+      leaders:data.opportunities.map(row=>{
+        const leg = row.opportunity || row
+        return [label(leg.strategy),leg.expiration,row.opportunity ?
+          leg.long_quote.contract.contract_symbol+' / '+leg.short_quote.contract.contract_symbol :
+          leg.contract_symbol,percent(leg.net_probability_of_profit),money(leg.expected_net_pnl)]
+      })
+    }
+    if (feed && feed.record===recent[0] && feed.record) recent.shift()
+    if (feed) feed.record = entry
+    recent.unshift(entry)
+    recent.length = Math.min(30,recent.length)
+  }
+  function discoveries() {
+    note('Last 30 scans in this session. Each live stream keeps its latest displayed snapshot. Disconnecting clears this history.')
+    if (!recent.length) note('Your completed scans will appear here.')
+    for (const item of recent) {
+      const row = add(results,'details')
+      add(row,'summary',item.symbol+' · '+label(item.strategy)+' · '+item.count+' results · '+stamp(item.at))
+      add(row,'p','Historical snapshot · '+label(item.profile))
+      table(['Strategy','Expiry','Contracts','Net POP','Expected P&L'],item.leaders,row)
+    }
+  }
+  function emptyDiscovery() {
+    const empty = add(results,'div',null,'empty')
+    const icon = $('sidebar').querySelector('svg').cloneNode(true)
+    empty.append(icon)
+    add(empty,'h2','Find opportunities')
+    add(empty,'p','Type a ticker to start live rankings or choose a symbol below.')
+    const symbols = add(empty,'div',null,'quick')
+    for (const ticker of ['SPY','QQQ','IWM','AAPL','NVDA']) button(symbols,ticker,()=>{
+      filters.elements.symbol.value = ticker
+      filters.requestSubmit()
+    })
+  }
   let ticker
   function reset() {
     stopFeed()
@@ -36,8 +130,8 @@
     token = ''
     $('token').value = ''
     filters.replaceChildren()
-    $('desk').hidden = $('disconnect').hidden = true
-    $('login').hidden = false
+    recent.length = 0
+    workspace(false)
     $('manual').open = false
     $('signin').focus()
   }
@@ -183,8 +277,8 @@
     } finally { busy(false) }
   }
   function connected() {
-    $('login').hidden = true
-    $('desk').hidden = $('disconnect').hidden = false
+    workspace(true)
+    updateClock()
     show('Discovery')
   }
   $('login').onsubmit = event => {
@@ -208,9 +302,9 @@
       add(card,'b',value ?? '—')
     }
   }
-  function table(headers, rows) {
-    if (!rows.length) return note('No records returned.')
-    const panel = add(results,'div',null,'panel')
+  function table(headers, rows, parent=results) {
+    if (!rows.length) return add(parent,'p','No records returned.')
+    const panel = add(parent,'div',null,'panel')
     panel.tabIndex = 0
     const title = panel.previousElementSibling
     const name = title?.tagName === 'H2' ? title.textContent : active
@@ -265,7 +359,7 @@
     button(results,'Discard preview',()=>show('Discovery'))
   }
   function orders(page=0) {
-    load(paperPath+'/orders?offset='+page*20,rows=>{
+    load(paperPath+'/orders?offset='+page*20+(active==='Fills'?'&fills_only=true':''),rows=>{
       note('Simulations only · Most recent first · Page '+(page+1))
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
@@ -422,6 +516,7 @@
     }
   }
   function discovery(data) {
+    remember(data)
     note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+ (feed?'':' · Snapshot only'))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
       Eligible:data.eligible_count, Returned:data.opportunities.length})
@@ -605,6 +700,9 @@
   function show(view) {
     reset()
     active = view
+    menu(false)
+    $('category').textContent = Object.keys(groups).find(k=>groups[k].includes(view)) || 'System'
+    $('health').setAttribute('aria-current',String(view==='System health'))
     $('title').textContent = view
     $('title').focus()
     for (const tab of document.querySelectorAll('nav button'))
@@ -622,7 +720,7 @@
       field('Min DTE','min_dte',7)
       field('Max DTE','max_dte',60)
       settings()
-      note('Type a ticker or change a filter to start live rankings. Short options require server permission.')
+      emptyDiscovery()
       const pause = button(filters,'Pause live',pauseFeed)
       pause.id = 'stopLive'
       pause.hidden = true
@@ -630,22 +728,35 @@
     } else if (research[view]) {
       field(research[view][1],'key',view==='Market context'?'SPY':'')
     }
-    add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh')
+    if (view==='Discoveries') return discoveries()
+    add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
     if (view==='Discovery') add(filters,'button','Scan once').value = 'once'
-    if (view==='Paper orders') orders()
-    if (view==='Alerts') alerts()
-    if (view==='Health') health()
+    if (view==='Paper orders' || view==='Fills') orders()
+    if (view==='Notifications') alerts()
+    if (view==='System health') health()
   }
   function health() {
-    load('/health',data=>note('API process · '+data.status+' · Checked '+stamp(Date.now())+
-      '. Database, broker and monitoring coverage are not tested here.'))
+    load('/dashboard/health',data=>{
+      note('Checked '+stamp(data.checked_at)+' · Results cached for up to 15 seconds.')
+      const checks = add(results,'div',null,'connections')
+      for (const [name,state,description] of [
+        ['Schwab API',data.schwab,'Secure network connection only. Quote freshness and account permissions are checked separately.'],
+        ['Qwen',data.qwen,'Qwen3 14B availability in the model list. No inference request is sent.'],
+        ['NASDAQ node',data.node,'Hosted API process response. Hardware and database health are outside this check.']
+      ]) {
+        const card = add(checks,'article')
+        add(card,'h2',name)
+        add(card,'strong',label(state))
+        add(card,'p',description)
+      }
+    })
   }
   filters.onsubmit = event => {
     event.preventDefault()
     const args = new URLSearchParams(new FormData(filters))
-    if (active==='Paper orders') return orders()
-    if (active==='Alerts') return alerts()
-    if (active==='Health') return health()
+    if (active==='Paper orders' || active==='Fills') return orders()
+    if (active==='Notifications') return alerts()
+    if (active==='System health') return health()
     if (active==='Discovery') {
       const symbol = args.get('symbol').trim().toUpperCase()
       args.delete('symbol')
@@ -671,6 +782,6 @@
     }
   }
   filters.oninput = () => active==='Discovery' ? queueFeed() : reset()
-  for (const view of views) button(document.querySelector('nav'),view,()=>show(view))
+  buildNavigation()
   callback()
 })()

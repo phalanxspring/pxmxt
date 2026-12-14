@@ -53,6 +53,8 @@ def test_confirm_once(desk, bid, state, monkeypatch):
     assert client.post(url, json=CONFIRM).json() == result
     assert provider.get_option_chain.call_count == 2
     assert client.get(BASE+"/orders").json() == [result]
+    fills = client.get(BASE+"/orders?fills_only=true").json()
+    assert fills == ([result] if state == "simulated_fill" else [])
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"sub":"bob","iss":"other"})
     assert client.post(url, json=CONFIRM).status_code == 404
     assert client.get(BASE+"/orders").json() == []

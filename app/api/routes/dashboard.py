@@ -2,9 +2,10 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.auth import get_current_user
+from app.services.dashboard_health import connections
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
 WEB = Path(__file__).resolve().parents[2] / "web"
@@ -27,6 +28,11 @@ def dashboard():
 @router.get("/session", dependencies=[Depends(get_current_user)])
 def session():
     return Response(status_code=204, headers=HEADERS)
+
+
+@router.get("/health", dependencies=[Depends(get_current_user)])
+async def dashboard_health():
+    return JSONResponse(await connections(), headers=HEADERS)
 
 
 @router.get("/{asset}")
