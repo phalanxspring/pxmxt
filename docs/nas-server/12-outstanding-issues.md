@@ -110,3 +110,7 @@ Verify paired read-only monitoring after owner selection. Charts and alerts star
 ## L.31
 
 Execution scenarios require explicit user assumptions. Fill rates have no empirical calibration. Time-to-target uses calendar intervals including non-trading hours. No intrastep crossings, early assignment, dynamic volatility or exit liquidity simulation. Snapshots without valuation context require live scan details.
+
+## L.32 / L.33
+
+Verify the first regular-session QQQ retrieval and follow-up in the collector panel. Credentials, network, fresh contracts and shared discovery capacity determine coverage. The disk guard pauses collection without automatic deletion. Archive scope is limited to the requested strike window and quality-filtered observations. Samples overlap and are selected by research ranking. Future work needs independent held-out expiration outcomes, costs, discrete dividend schedules, term rates and model calibration. CRR is an offline comparison with no assignment forecast. The review-only confirmation prototype lacks broker submission, durable idempotency, reconciliation and a user interface. No live route has been released.

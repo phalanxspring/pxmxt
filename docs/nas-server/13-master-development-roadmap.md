@@ -411,3 +411,7 @@ Implemented server Holdings monitoring, private reviews, paired charts, persiste
 ## L.31
 
 Implemented draft valuation, terminal payoff probabilities, target timing, distribution, execution sensitivity and a separate scan-bound Qwen comparison. Empirical calibration remains future work.
+
+## L.32 onward
+
+L.32 initial unattended collection and five-minute comparisons implemented. L.33 initial American CRR price benchmark implemented. Next validate coverage and introduce rate/dividend inputs, exercise-boundary checks and independent expiry labels. L.34–41 remain planned for surface fitting, exit simulation, realized volatility, stochastic volatility, jumps, execution calibration, empirical ensembles and Qwen presentation. Require walk-forward holdouts and review before promoting any challenger. Live submission remains a separate review track.

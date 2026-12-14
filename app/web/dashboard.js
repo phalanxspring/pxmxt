@@ -2098,11 +2098,53 @@
     display()
   }
 
+  function collectorPanel() {
+    const panel=add(results,'section',null,'panel')
+    add(panel,'h2','QQQ · Server research')
+    add(panel,'p','Regular sessions · Every 5 minutes · 0–60 DTE · 16 requested strikes · Runs after sign-out')
+    const content=add(panel,'div')
+    const refresh=button(panel,'Refresh collection status',update)
+    async function update() {
+      refresh.disabled=true
+      content.textContent='Checking collector…'
+      try {
+        const data=await privateRead('collector',null,AbortSignal.timeout(8000))
+        if (!panel.isConnected) return
+        content.replaceChildren()
+        add(content,'strong',label(data.state)+(data.next?' · Next slot '+stamp(new Date(data.next*1000).toISOString()):''))
+        if (data.attempts==null) return
+        const metrics=add(content,'div',null,'ticketNumbers')
+        ticketMetric(metrics,'Saved / attempted',data.saved+' / '+data.attempts)
+        ticketMetric(metrics,'Matched strategy marks',data.matched)
+        if (data.last) {
+          const [at,state,contracts,forecasts]=data.last
+          add(content,'p','Last attempt · '+stamp(at)+' · '+state+
+            (contracts==null?'':' · '+contracts+' eligible contracts · '+forecasts+' forecasts'))
+        } else add(content,'p','No collection attempts recorded yet.')
+        const [count,bs,tree,prior]=data.scores||[]
+        add(content,'h3','Five-minute midpoint comparison')
+        if (!count) return add(content,'p','Waiting for matched observations.')
+        const scores=add(content,'div',null,'ticketNumbers')
+        for (const [name,total] of [['Black–Scholes',bs],['American tree',tree],['Prior midpoint',prior]])
+          ticketMetric(scores,name,'$'+(total/count).toFixed(4))
+        add(content,'p','Mean absolute difference per share across '+count+' matched contract observations. Lower is closer to the later midpoint. Zero rate and dividend assumptions. No fills or expiration outcomes inferred.','ticketHint')
+      } catch (e) {
+        if (!panel.isConnected) return
+        if (e===401) return disconnect()
+        content.textContent=e===403?'Paired account owner required.':'Collection status unavailable.'
+      } finally {
+        refresh.disabled=false
+      }
+    }
+    update()
+  }
+
   function researchTools(view) {
     field('Symbol','symbol',recent[0]?.symbol || 'QQQ')
     const symbol=filters.elements.symbol
     symbol.pattern='[A-Za-z0-9][A-Za-z0-9._\\-]{0,31}'
     if (view===intel) {
+      collectorPanel()
       add(filters,'button','Start live','primary')
       const pause=button(filters,'Pause live',pauseFeed)
       pause.id='stopLive'

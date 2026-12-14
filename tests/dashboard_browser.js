@@ -69,6 +69,8 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/collector') return Response.json({state:'scheduled',attempts:2,saved:2,
+      matched:3,last:[new Date().toISOString(),'saved',42,8,3],scores:[2,1,.6,.1]})
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204,headers:{
       'X-Discovery-Session':closed?'closed':'open','X-Discovery-Transition-Ms':closed || closing ? '200' : '60000'}})
@@ -218,6 +220,9 @@
       ['Qwen Decision History','fallback'],['Strategy Backtesting','missing chain excluded'],['Health','API process']]) {
       nav(view)
       if (view==='Market Intelligence') {
+        await tick()
+        check(get('results').textContent.includes('$0.3000'),'research collector scores')
+        layout('research collector')
         form.elements.symbol.value='SPY'
         press('Archived context')
       } else if (['Qwen Decision History','Strategy Backtesting'].includes(view)) {

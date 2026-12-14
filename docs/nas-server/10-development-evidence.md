@@ -341,3 +341,7 @@ Isolated Python regression on the final backend passed 18,879 tests and 25 subte
 ## L.31 Ticket forecasts
 
 Isolated context tests 7 passed. Full backend regression 18,879 passed with 25 subtests and two dependency warnings in 133.03s. Firefox synthetic ticket checks passed at 320, 768 and 1280 pixels. Node tests/ticket_forecast.js verified all eight payoff shapes, theoretical reference values, tail probabilities, sampled bounds and unavailable inputs. Initial test incorrectly required a hit for a distant long-put target. Corrected to verify zero sampled hits and null conditional time. No live broker or Qwen calls. Evidence in ~/Downloads/l31-ticket.txt.
+
+## L.32 and L.33 initial validation
+
+From 3c260c3. Isolated synthetic run passed 19 focused checks and 18,892 full tests, 25 subtests and two dependency warnings in 133.53s. Initial stale-fixture assertion failed because simulated discovery time did not advance. Advanced the clock and enforced evaluation slot checks. Restart deduplication, closed and early-close handling, disk guard, matched outcomes, CRR checks and single-use synthetic confirmation tested. Browser smoke passed 320/768/1280 with mock scores. Verified isolated pre-open schedule for 14 December 2026 at 14:30:15 UTC, zero calls. Enabled nodeadmin lingering with explicit approval and verified Linger=yes. No live Schwab request or trade during tests. Actual collection and comparison require regular-session observations. Terminal evidence in ~/Downloads/l32-collector.txt.

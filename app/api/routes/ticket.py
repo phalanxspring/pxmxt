@@ -105,3 +105,15 @@ async def select(request: Request, claims: dict = Depends(get_current_user)):
         raise HTTPException(409) from None
     except Exception:
         raise HTTPException(503, "Account selection unavailable") from None
+
+
+@router.get("/collector")
+def collection_status(claims: dict = Depends(get_current_user)):
+    from app.services.qqq_research import collector
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    return JSONResponse(collector.report, headers={"Cache-Control": "private, no-store"})

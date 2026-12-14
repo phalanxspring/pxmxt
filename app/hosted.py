@@ -14,10 +14,15 @@ from app.main import app
 async def hosted(scope, receive, send):
     if scope["type"] == "lifespan":
         from app.services.position_watch import monitor
+        from app.services.qqq_research import collector
         worker = asyncio.create_task(monitor.run())
+        research = asyncio.create_task(collector.run())
         try:
             return await app(scope, receive, send)
         finally:
+            research.cancel()
+            with suppress(asyncio.CancelledError):
+                await research
             worker.cancel()
             with suppress(asyncio.CancelledError):
                 await worker
@@ -46,7 +51,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/holdings", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

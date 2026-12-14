@@ -1,0 +1,90 @@
+import gzip
+import json
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import dependencies
+from app.main import app
+from app.services import qqq_research as research
+from tests.test_discovery_intraday import freeze
+from tests.test_opportunity_api import make_chain, valid_underlying_observations
+
+AT = datetime(2026,12,14,15,0,16,tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def worker(tmp_path,monkeypatch):
+    monkeypatch.setattr(research,"RESERVE",0)
+    (tmp_path/"enabled").touch()
+    return research.Collector(tmp_path)
+
+
+def test_disabled_closed_and_storage(worker,monkeypatch):
+    read = Mock()
+    for at in [AT.replace(hour=14), AT.replace(hour=21), AT.replace(day=13),
+               AT.replace(day=25), AT.replace(month=11,day=27,hour=19)]:
+        worker.tick(at,read)
+        assert worker.report["state"]=="waiting for open"
+    monkeypatch.setattr(research,"RESERVE",10**18)
+    worker.tick(AT,read)
+    assert worker.report["state"]=="storage paused"
+    (worker.root/"enabled").unlink()
+    worker.tick(AT,read)
+    assert worker.report["state"]=="disabled"
+    read.assert_not_called()
+
+
+def test_discovery_capture_restart_and_marks(worker,monkeypatch):
+    provider = Mock()
+    monkeypatch.setattr(dependencies,"create_opportunity_discovery_service",
+                        lambda:research.OpportunityDiscoveryService(provider))
+    for i in range(2):
+        at = AT+timedelta(minutes=5*i)
+        freeze(monkeypatch,at)
+        chain = make_chain("QQQ")
+        provider.get_option_chain.return_value = chain.model_copy(update={
+            "as_of":at,"underlying_observations":valid_underlying_observations("QQQ",100.,at),
+            "contracts":[q.model_copy(update={"quote_timestamp":at,
+                "contract":q.contract.model_copy(update={"expiration":at.date()+timedelta(days=4)})})
+                for q in chain.contracts]})
+        worker.tick(at)
+        assert worker.report["last"][1]=="saved",worker.report
+        worker = research.Collector(worker.root)
+        worker.tick(at+timedelta(seconds=4))
+        assert provider.get_option_chain.call_count==i+1
+        provider.get_option_chain.assert_called_with("QQQ",from_date=at.date(),
+            to_date=at.date()+timedelta(days=60),option_type=None,strike_count=16)
+    assert worker.report["matched"]>0
+    assert worker.report["scores"][0]>0 and worker.report["scores"][3]==0
+    with sqlite3.connect(worker.root/"samples.sqlite") as db:
+        raw=db.execute("SELECT payload FROM samples ORDER BY slot DESC LIMIT 1").fetchone()[0]
+    result=json.loads(gzip.decompress(raw))
+    assert result["marks"][0]["midpoint_pnl"]<0
+    assert result["original"]==len(result["chain"]["contracts"])==6
+    assert any(result["checks"].values())
+    freeze(monkeypatch,at+timedelta(minutes=5))
+    worker.tick(at+timedelta(minutes=5))
+    assert worker.report["saved"]==2 and worker.report["attempts"]==3
+
+
+def test_unavailable(worker):
+    worker.tick(AT,Mock(side_effect=RuntimeError("private")))
+    assert worker.report["saved"]==0 and "private" not in str(worker.report)
+    with TestClient(app) as client:
+        assert client.get("/dashboard/collector").status_code==401
+
+
+def test_tree():
+    from app.analytics.american import american_price
+    from app.analytics.pricing import black_scholes
+    inputs = (100,100,1,.2,.05)
+    assert american_price("call",*inputs,steps=512)==pytest.approx(
+        black_scholes("call",*inputs).price,abs=.005)
+    assert american_price("put",*inputs)>black_scholes("put",*inputs).price
+    assert american_price("put",1,100,1,.2,.05)>=99
+    with pytest.raises(ValueError):
+        american_price("call",100,100,1,.001,1)

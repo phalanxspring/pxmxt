@@ -168,3 +168,7 @@ Select a masked account in the header to start read-only monitoring. It continue
 ## L.31
 
 Open Forecast in a live discovery ticket for side-by-side scan and draft metrics. Risk & fees controls local assumptions. Both execution modes remain locked. See documents 10, 12 and 16.
+
+## L.32 and L.33 initial scope
+
+QQQ regular-session read-only collection authorized at five-minute cadence including token refresh. See document 16 for enablement, storage and comparison semantics. Paired owner can refresh the status in Research → Market Intelligence. Review/submission prototype lives outside the deployed application in review/submission.py. Live execution stays locked. No orders authorized.
