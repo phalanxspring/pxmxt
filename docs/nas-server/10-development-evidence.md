@@ -329,3 +329,7 @@ Base c98df67. Isolated synthetic Schwab mapping, owner, validation, projection a
 Base 4e0fe21. The approved one-request diagnostic returned Schwab HTTP 401. Service restored and health verified. User subsequently reported enabling both products. Follow-up rollout evidence in ~/Downloads/l28-account-fix.txt. No account details logged. Focused checks passed 11 cases. Full isolated regression passed 18,872 tests and 25 subtests with two dependency warnings in 134.32 seconds. Synthetic Firefox checks passed at 320, 768 and 1280 pixels including provider refusal, successful selection, view switching and draft changes. Inspected desktop rendering. Syntax, source comparisons and diff whitespace checks passed.
 
 The approved second account-list check returned HTTP 200 and passed masked-list normalization without logging identifiers. Release 4d9c581 was deployed with active service, healthy endpoint, matching assets and anonymous access rejected. No balances, positions, previews or order calls during either diagnostic.
+
+## L.29 Discovery action
+
+The expanded opportunity starts with a bright red Place order button and a draft-only notice. Synthetic Firefox tests passed at 320, 768 and 1280 pixels including button prominence, full mobile width, draft opening and the execution lock. Desktop rendering inspected. JavaScript syntax, source comparisons and whitespace checks passed. UI only. Evidence in ~/Downloads/l29-discovery-action.txt.

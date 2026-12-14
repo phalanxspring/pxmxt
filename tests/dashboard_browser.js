@@ -153,6 +153,11 @@
     await tick()
     get('results').querySelector('.rowToggle').click()
     check(get('paperMode').getAttribute('aria-pressed')==='true','paper default')
+    const action=get('results').querySelector('.orderAction')
+    const place=action.querySelector('.placeOrder')
+    check(action===action.parentElement.firstElementChild && action.textContent.includes('Execution disabled') &&
+      place.offsetHeight>=44 && getComputedStyle(place).backgroundColor==='rgb(255, 69, 69)','prominent order button')
+    if (window.testWidth<=320) check(place.offsetWidth===action.clientWidth,'full width order button')
     const locked = ()=>!get('executionLock').hidden &&
       !/Preview paper order|Confirm paper execution/.test(get('results').textContent)
     check(locked() && form.querySelector('details summary').textContent==='Advanced Filters','paper locked')

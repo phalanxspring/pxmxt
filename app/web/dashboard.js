@@ -761,7 +761,8 @@
         if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
       }
       if (key === row.dataset.key) {
-        const target=focused.closest('.plGraph') ? row.querySelector('.plGraph summary') :
+        const target=focused.closest('.placeOrder') ? row.querySelector('.placeOrder') :
+          focused.closest('.plGraph') ? row.querySelector('.plGraph summary') :
           focused.closest('.explanation') ? row.querySelector('.explanation summary') : row.line.querySelector('button')
         target?.focus({preventScroll:true})
       }
@@ -1328,7 +1329,10 @@
       const cell=(value,cls)=>add(tr,'td',value,cls)
       cell('#'+rank,'rankNumber')
       const strategy=cell(null,'strategy')
-      const toggle=button(strategy,label(leg.strategy),()=>expand(detail.hidden))
+      const toggle=button(strategy,label(leg.strategy),()=>{
+        expand(detail.hidden)
+        if (!detail.hidden) detail.querySelector('.orderAction').scrollIntoView({block:'nearest',inline:'nearest'})
+      })
       toggle.className='rowToggle'
       toggle.setAttribute('aria-controls','opportunity-'+rank)
       const strikes=item.opportunity ? [leg.long_quote.contract.strike,leg.short_quote.contract.strike] : [leg.strike]
@@ -1395,15 +1399,17 @@
       details.dataset.key = opportunityKey(item)
       details.dataset.rank = index+1
       details.dataset.pop = leg.net_probability_of_profit
-      add(details,'strong','#'+(index+1)+' · '+label(leg.strategy)+' · '+leg.expiration)
+      const action=add(details,'div',null,'orderAction')
+      const identity=add(action,'div')
+      add(identity,'strong','#'+(index+1)+' · '+label(leg.strategy)+' · '+leg.expiration)
       const profit=leg.economics?.net_max_profit ?? leg.maximum_profit
       const profitLabel=leg.strategy==='long_call' && profit==null ? 'Unlimited' : money(profit)
       add(details,'p','Net POP '+percent(leg.net_probability_of_profit)+' · Expected P/L '+money(leg.expected_net_pnl)+
         ' · Max profit '+profitLabel,'mobileMetrics')
-      const order=button(details,'Place order',()=>openTicket(data,item,context?.[index],preview,suffix))
+      add(identity,'small','Draft only · Execution disabled','amber')
+      const order=button(action,'Place order',()=>openTicket(data,item,context?.[index],preview,suffix))
       order.className='placeOrder primary'
       order.setAttribute('aria-haspopup','dialog')
-      add(details,'small','Draft only · Execution disabled','amber')
       if (feed?.qwen) {
         const box = add(details,'details',null,'explanation')
         add(box,'summary','Qwen explanation')
