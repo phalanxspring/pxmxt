@@ -63,6 +63,10 @@ def register(owner, result, deadline):
     return tokens
 
 
+class AccountAccessDenied(Exception):
+    """No raw response, URL, credential or identifier crosses the API boundary."""
+
+
 class Expired(Exception):
     pass
 
@@ -144,6 +148,8 @@ def read(client, owner, account=None, draft=None):
     def fetch(method, *args):
         require_usable_client(client)
         response = method(*args)
+        if getattr(response, "status_code", None) in (401, 403):
+            raise AccountAccessDenied()
         response.raise_for_status()
         return response.json()
 
@@ -175,6 +181,8 @@ def read(client, owner, account=None, draft=None):
             if str((raw.get("orderStrategy") or {}).get("accountNumber", number)) != number:
                 raise ValueError()
             result["preview"] = projection(raw)
+        except AccountAccessDenied:
+            result["preview"] = {"status": "denied"}
         except Exception:
             result["preview"] = {"status": "unavailable"}
     return result

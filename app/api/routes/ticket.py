@@ -56,6 +56,8 @@ async def lookup(request: Request, claims: dict = Depends(get_current_user)):
         return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
     except HTTPException:
         raise
+    except broker.AccountAccessDenied:
+        raise HTTPException(502, "schwab_account_access_denied") from None
     except broker.Expired:
         raise HTTPException(409, "Refresh the quote or reconnect the account") from None
     except Exception:

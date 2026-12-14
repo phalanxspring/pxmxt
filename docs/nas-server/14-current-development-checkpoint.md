@@ -156,3 +156,7 @@ The Discovery ticket supports local single-leg and vertical what-if previews. Bo
 ## L.28 Schwab observations and clocks
 
 A single paired Authentik owner can choose a masked Schwab account in a ticket, retrieve balances and request a non-executing preview of a fresh ranked draft. See document 16 for pairing. Both trading modes remain locked. UTC, Eastern time and the market countdown are shown together.
+
+## L.28.1 Ticket readability and Schwab access
+
+The paired owner sees explicit Schwab account authorization errors in the Schwab section. No successful account list or preview is established. The Order, Schwab, Legs and Risk & fees sections share local draft values. Both modes remain execution-disabled.

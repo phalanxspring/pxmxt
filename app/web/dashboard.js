@@ -989,11 +989,11 @@
       const p=data.preview
       if (!p) return
       hasDraft=true
-      const status={rejected:'Schwab rejected this preview.',unavailable:'Schwab preview unavailable.',
+      const status={denied:'Schwab denied preview access. Check account permissions.',rejected:'Schwab rejected this preview.',unavailable:'Schwab preview unavailable.',
         warnings:'Schwab flagged this draft for review.',unverified:'Validation status unavailable.',
         projection:'Schwab projection · Execution disabled'}
       add(estimate,'strong',status[p.status] || 'No validation status','amber')
-      if (['unavailable','rejected'].includes(p.status)) return
+      if (['unavailable','rejected','denied'].includes(p.status)) return
       const group=add(estimate,'div',null,'ticketNumbers')
       const change=p.buying_power!=null&&b.buyingPower!=null?p.buying_power-b.buyingPower:null
       ticketMetric(group,'Projected BP',money(p.buying_power))
@@ -1013,6 +1013,7 @@
       const job=pending={controller:new AbortController(),draft:!!payload.draft}
       const timeout=setTimeout(()=>job.controller.abort(),15000)
       enable()
+      state.className='ticketHint'
       state.textContent='Checking Schwab…'
       try {
         const r=await fetch('/dashboard/schwab',{method:'POST',headers:{Authorization:'Bearer '+token,
@@ -1027,6 +1028,17 @@
           return
         }
         if (!r.ok) {
+          const error=await r.json().catch(()=>null)
+          if (ticket!==t || pending!==job) return
+          if (error?.detail==='schwab_account_access_denied') {
+            pairing.hidden=true
+            tools.hidden=true
+            select.replaceChildren()
+            connect.textContent='Load Schwab accounts'
+            state.textContent='Schwab denied account access. Your dashboard is paired. Check Accounts and Trading Production in the Schwab developer app and renew Schwab consent for the account.'
+            state.className='amber'
+            return
+          }
           state.textContent=({409:'Quote or account reference expired. Refresh live data or reload accounts.',
             429:'A Schwab check is already running. Try again shortly.'})[r.status] || 'Schwab unavailable. Check account permissions and connection.'
           return
@@ -1076,8 +1088,32 @@
     const body=add(dialog,'div',null,'ticketBody')
     const status=add(body,'strong')
     status.setAttribute('role','status')
-    const market=add(body,'div',null,'ticketNumbers')
-    const actions=add(body,'div',null,'ticketActions')
+    const switcher=add(body,'div',null,'ticketSwitch')
+    switcher.setAttribute('role','group')
+    switcher.setAttribute('aria-label','Order ticket sections')
+    const sections=[]
+    function pane(name,id) {
+      const view=add(body,'div',null,'ticketPage')
+      view.id=id
+      const tab=button(switcher,name,()=>{
+        for (const [page,control] of sections) {
+          page.hidden=page!==view
+          control.setAttribute('aria-pressed',String(page===view))
+        }
+        dialog.scrollTop=0
+      })
+      tab.setAttribute('aria-controls',id)
+      tab.setAttribute('aria-pressed',String(!sections.length))
+      view.hidden=!!sections.length
+      sections.push([view,tab])
+      return view
+    }
+    const order=pane('Order','orderDraft')
+    const broker=pane('Schwab','orderSchwab')
+    const legs=pane('Legs','orderLegs')
+    const risk=pane('Risk & fees','orderRisk')
+    const market=add(order,'div',null,'ticketNumbers quoteStrip')
+    const actions=add(order,'div',null,'ticketActions')
     const credit=['bull_put','bear_call','short_call','short_put'].includes(leg.strategy)
     add(actions,'h3',credit?'Limit credit':'Limit debit')
     const use=key=>{
@@ -1094,7 +1130,7 @@
         startDiscovery(data.symbol,suffix)
       })
     }
-    const inputs=add(body,'div',null,'ticketInputs')
+    const inputs=add(order,'div',null,'ticketInputs')
     function number(title,value,min,max,step) {
       const field=add(add(inputs,'label',title),'input')
       Object.assign(field,{type:'number',min,max,step,value,required:true,autocomplete:'off'})
@@ -1111,13 +1147,17 @@
     const tif=add(add(inputs,'label','Time in force'),'select')
     for (const term of ['Day','Good till canceled']) add(tif,'option',term)
     tif.onchange=calculateTicket
-    add(body,'p','Draft only. Live updates preserve your limit. Fees start at the scan assumption, which can be zero. Enter your own estimates.','ticketHint')
-    const broker=add(body,'div')
-    const impact=add(body,'section')
-    const legs=add(body,'section')
-    add(body,'p','Expiration models exclude early assignment, exercise fees and slippage. Short legs can be assigned independently. Confirm broker margin and commissions separately.','ticketHint')
+    const impact=add(order,'section')
+    add(order,'p','Local estimates at your limit. Live prices update without changing it.','ticketHint')
+    add(risk,'h3','Cost assumptions')
+    const assumptions=add(risk,'div',null,'ticketInputs')
+    assumptions.append(fee.parentElement,balance.parentElement)
+    add(risk,'p','Local fee per contract, per side. The default scan fee can be zero. Use Schwab for reported balances and a draft preview.','ticketHint')
+    const detail=add(risk,'section')
+    add(risk,'p','Estimates exclude slippage, exercise fees and early assignment. Short legs can be assigned independently.','ticketHint')
+    const summary=add(broker,'p',null,'ticketHint')
     ticket={dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
-      mid,natural,market,status,impact,legs}
+      mid,natural,market,status,impact,legs,detail,summary}
     brokerPanel(broker,ticket)
     updateTicket(data,info,item,preview)
     dialog.showModal()
@@ -1145,7 +1185,7 @@
     ticketMetric(t.market,'Natural',money(t.naturalPrice))
     ticketMetric(t.market,'Midpoint',money(t.midPrice))
     ticketMetric(t.market,'Scan net POP',percent(leg.net_probability_of_profit))
-    ticketMetric(t.market,'Scan expected P/L',money(leg.expected_net_pnl))
+
     if (preview) {
       const times=[data.chain_as_of,data.quality?.underlying_observation?.observed_at,...quoteTimes(item)]
       ageBadge(t.status,...times)
@@ -1175,6 +1215,8 @@
     t.brokerUpdate(changed)
     const {impact,leg,quotes,credit}=t
     impact.replaceChildren()
+    t.detail.replaceChildren()
+    t.summary.textContent='Check the order terms before previewing.'
     const mult=leg.analysis?.multiplier ?? leg.multiplier
     const qty=t.count.valueAsNumber
     const price=t.limit.valueAsNumber
@@ -1183,7 +1225,11 @@
     const vertical=quotes.length===2
     const width=vertical?Math.abs(quotes[0].strike-quotes[1].strike):null
     const call=leg.strategy.endsWith('call')
-    if (![t.count,t.limit,t.fee,t.balance].every(el=>el.validity.valid))
+    if (![t.fee,t.balance].every(el=>el.validity.valid)) {
+      add(t.detail,'p','Check the fee and buying power inputs.','amber')
+      return add(impact,'p','Check the inputs under Risk & fees.','amber')
+    }
+    if (![t.count,t.limit].every(el=>el.validity.valid))
       return add(impact,'p','Check quantity, limit, fee and buying power. Use whole quantities from 1 to 100.','amber')
     if (!(units>0) || !quotes.every(q=>q.strike>0))
       return add(impact,'p','Contract terms unavailable. Draft valuation paused.','amber')
@@ -1198,26 +1244,31 @@
     const anchor=quotes[vertical&&credit?1:0].strike
     const breakeven=anchor+(call?1:-1)*Math.abs(cash)/units
     const remaining=t.balance.value!==''&&Number.isFinite(loss)?t.balance.valueAsNumber-loss:null
-    add(impact,'h3','Local estimate · '+qty+' × '+label(leg.strategy)+' · '+money(price)+(credit?' credit':' debit')+' · '+t.tif.value)
+    t.summary.textContent=qty+' × '+label(leg.strategy)+' · '+money(price)+(credit?' credit':' debit')+' · '+t.tif.value
+    add(impact,'h3','At expiration')
     const metrics=add(impact,'div',null,'ticketNumbers')
-    ticketMetric(metrics,'Opening cash flow',money(cash),cash>0?'gain':'loss')
-    ticketMetric(metrics,'Open commission',money(fees))
-    ticketMetric(metrics,'Round trip est.',money(2*fees))
-    ticketMetric(metrics,'Est. BP used',Number.isFinite(loss)?money(loss):'Unknown')
-    ticketMetric(metrics,'Est. BP left',money(remaining),remaining<0?'loss':'')
     ticketMetric(metrics,'Max loss',Number.isFinite(loss)?money(loss):'Unlimited','loss')
     ticketMetric(metrics,'Max profit',Number.isFinite(profit)?money(profit):'Unlimited',profit>0?'gain':'loss')
     ticketMetric(metrics,'Break-even',profit>0?money(breakeven):'None')
-    ticketMetric(metrics,'Max return / risk',Number.isFinite(profit)&&Number.isFinite(loss)?percent(profit/loss):'—')
-    ticketMetric(metrics,'Limit vs midpoint',t.midPrice==null?'—':money((price-t.midPrice)*(credit?1:-1)*units))
+    add(t.detail,'h3','Local impact')
+    const extra=add(t.detail,'div',null,'ticketNumbers')
+    ticketMetric(extra,'Scan expected P/L',money(leg.expected_net_pnl))
+    ticketMetric(extra,'Opening cash flow',money(cash),cash>0?'gain':'loss')
+    ticketMetric(extra,'Open commission',money(fees))
+    ticketMetric(extra,'Round trip est.',money(2*fees))
+    ticketMetric(extra,'Est. BP used',Number.isFinite(loss)?money(loss):'Unknown')
+    ticketMetric(extra,'Est. BP left',money(remaining),remaining<0?'loss':'')
+    ticketMetric(extra,'Max return / risk',Number.isFinite(profit)&&Number.isFinite(loss)?percent(profit/loss):'—')
+    ticketMetric(extra,'Limit vs midpoint',t.midPrice==null?'—':money((price-t.midPrice)*(credit?1:-1)*units))
     if (remaining<0) add(impact,'strong','Estimated requirement exceeds the entered buying power.','amber')
     if (profit<=0) add(impact,'p','No positive expiration payoff at this limit after fees.','amber')
     if (quotes.some(q=>qty>(q.buy?q.askSize:q.bidSize))) add(impact,'p','Quantity exceeds displayed opening size.','amber')
     if (t.naturalPrice!=null && (credit?price>t.naturalPrice:price<t.naturalPrice))
       add(impact,'p','This limit requires price improvement from the displayed natural price.','amber')
-    add(impact,'p','Buying power uses maximum expiration loss as a stand-alone estimate. See Schwab separately for reported balances. Round trip assumes equal closing fees. Expiration figures include opening fees only.','ticketHint')
+    add(t.detail,'p','Buying power uses maximum expiration loss as a stand-alone estimate. See Schwab separately for reported balances. Round trip assumes equal closing fees. Expiration figures include opening fees only.','ticketHint')
     if (quotes.every(q=>q.greeks)) {
-      const group=add(impact,'div',null,'ticketNumbers')
+      add(t.detail,'h3','Position Greeks')
+      const group=add(t.detail,'div',null,'ticketNumbers')
       for (const [key,name] of Object.entries({delta:'Delta',gamma:'Gamma',theta_day:'Theta / day',vega_point:'Vega / IV point'})) {
         const value=quotes.reduce((n,q)=>n+(q.buy?1:-1)*q.greeks[key]*units,0)
         ticketMetric(group,name,value.toFixed(2))

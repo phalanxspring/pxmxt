@@ -33,11 +33,13 @@
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
+  let denied=true
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
     if (url==='/dashboard/schwab') {
       check(options.method==='POST' && options.headers.Authorization==='Bearer synthetic','broker auth')
+      if (denied) return Response.json({detail:'schwab_account_access_denied'},{status:502})
       const body=JSON.parse(options.body)
       if (!body.account) return Response.json({accounts:[{id:'mask',suffix:'1234'}]})
       check(body.account==='mask','selected account')
@@ -258,6 +260,13 @@
     check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Execution disabled'),'draft')
     check(/E[DS]T/.test(get('eastern').textContent) && get('utc').textContent.includes('UTC') &&
       get('countdown').textContent==='Market open','session clocks')
+    check(!get('orderDraft').hidden && get('orderSchwab').hidden,'order overview')
+    press('Schwab')
+    check(get('orderDraft').hidden && !get('orderSchwab').hidden,'private account section')
+    press('Load Schwab accounts')
+    await tick()
+    check(get('orderSchwab').textContent.includes('Schwab denied account access') && !get('desk').hidden,'upstream refusal')
+    denied=false
     press('Load Schwab accounts')
     await tick()
     const selector=draft.querySelector('.brokerPanel select')
@@ -268,7 +277,13 @@
     press('Preview with Schwab')
     await tick()
     check(draft.textContent.includes('$15,700.00') && draft.textContent.includes('$1.25'),'projection')
-    const [qty,limit,fee,balance]=draft.querySelectorAll('input')
+    check(draft.scrollWidth<=draft.clientWidth+1,'account width')
+    press('Legs')
+    check(!get('orderLegs').hidden && get('orderLegs').textContent.includes('45.00%'),'leg view')
+    press('Risk & fees')
+    check(!get('orderRisk').hidden && get('orderRisk').textContent.includes('Position Greeks'),'risk view')
+    const [qty,limit,fee,balance]=draft.querySelectorAll('input[type=number]')
+    press('Order')
     qty.value='2'
     balance.value='100'
     qty.dispatchEvent(new Event('input'))

@@ -323,3 +323,7 @@ Base 6cdd736. Isolated focused tests passed 39 cases. Full regression passed 18,
 ## L.28 Ticket and market clocks
 
 Base c98df67. Isolated synthetic Schwab mapping, owner, validation, projection and hosted checks passed. Full Python regression passed 18,870 tests and 25 subtests with two dependency warnings in 132.09 seconds. Firefox smoke checks passed at 320, 768 and 1280 pixels including masked selection, draft invalidation, clocks and countdown. Inspected a synthetic desktop rendering. JavaScript syntax, tested-source comparisons and diff whitespace checks passed. No authenticated production account request or live preview during tests. Evidence in ~/Downloads/l28-balances.txt.
+
+## L.28.1 Account denial and ticket layout
+
+Base 4e0fe21. The approved one-request diagnostic returned Schwab HTTP 401. Service restored and health verified. User subsequently reported enabling both products. Follow-up rollout evidence in ~/Downloads/l28-account-fix.txt. No account details logged. Focused checks passed 11 cases. Full isolated regression passed 18,872 tests and 25 subtests with two dependency warnings in 134.32 seconds. Synthetic Firefox checks passed at 320, 768 and 1280 pixels including provider refusal, successful selection, view switching and draft changes. Inspected desktop rendering. Syntax, source comparisons and diff whitespace checks passed.

@@ -99,3 +99,18 @@ def test_stream_handles_require_owner_and_freshness(desk, monkeypatch):
     assert len(first["ticket_refs"]) == len(first["snapshot"]["opportunities"]) > 0
     monkeypatch.setattr(b, "authorized", lambda _: False)
     assert "ticket_refs" not in events(client.get(ROOT+"all/SPY",params=OPTIONS,headers=headers))[0]
+
+
+@pytest.mark.parametrize("upstream", [401,403])
+def test_upstream_denial_preserves_dashboard_session(public, monkeypatch, tmp_path, upstream):
+    from app.database.repositories.research import owner_key
+    monkeypatch.setattr(b, "HOME", tmp_path)
+    (tmp_path/"ticket-owner").write_text(owner_key(OWNER))
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: OWNER)
+    client = Mock(spec=["get_account_numbers"])
+    client.get_account_numbers.return_value = NS(status_code=upstream, text="sensitive")
+    monkeypatch.setattr(schwab_auth, "get_schwab_client", lambda: client)
+    result = public.post(URL, headers=HEADERS, json={})
+    assert result.status_code == 502
+    assert result.json() == {"detail":"schwab_account_access_denied"}
+    assert public.get("/dashboard/session").status_code == 204

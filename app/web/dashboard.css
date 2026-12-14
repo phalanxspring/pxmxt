@@ -368,3 +368,37 @@ body:has(.orderTicket[open]){overflow:hidden}
 .brokerPanel .ticketNumbers>small{align-self:center;letter-spacing:0}
 .brokerPanel .ticketNumbers>div{background:#0b090a}
 @media(max-width:620px){.brokerPanel{padding:8px}.brokerPanel .ticketNumbers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Ticket sections */
+.orderTicket{width:min(820px,96vw)}
+.ticketSwitch{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;border-bottom:1px solid var(--edge);margin:12px 0 20px}
+.ticketSwitch button{border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--soft);padding:8px}
+.ticketSwitch button[aria-pressed=true]{background:var(--active);color:#ff8585;box-shadow:inset 0 -2px var(--bright)}
+.ticketSwitch button:hover{background:#301a1b}
+.ticketPage .ticketInputs,.ticketPage .ticketNumbers{gap:12px;margin:16px 0}
+.ticketPage .ticketInputs{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+.ticketPage .ticketNumbers{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+.ticketPage .ticketNumbers>div{padding:12px}
+.ticketPage .ticketNumbers small{font-size:12px;letter-spacing:.02em}
+.ticketPage .ticketNumbers b{font-size:18px;margin-top:6px}
+.ticketPage .quoteStrip>div{padding:0;background:none;border:none}
+.ticketPage .ticketActions{margin:16px 0}
+.ticketPage .ticketActions button{font-size:14px}
+#orderDraft section .ticketNumbers{grid-template-columns:repeat(3,minmax(0,1fr))}
+#orderDraft section .ticketNumbers b{font-size:21px}
+#orderDraft .amber{display:block;margin:8px 0}
+#orderSchwab .brokerPanel{border:0;background:transparent;padding:0}
+#orderSchwab .brokerPanel .ticketNumbers>div{background:var(--surface)}
+#orderSchwab .ticketHint,#orderRisk .ticketHint{max-width:76ch}
+.ticketBody .ticketPage>section{padding-top:18px}
+@media(max-width:640px){
+  .ticketSwitch button{font-size:13px;padding:6px 2px}
+  .ticketPage .ticketNumbers,.ticketPage .ticketInputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .ticketPage .ticketNumbers>div{padding:8px}
+  #orderDraft section .ticketNumbers{grid-template-columns:1fr}
+  #orderDraft section .ticketNumbers>div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  #orderDraft section .ticketNumbers b{font-size:17px;margin:0}
+  #orderDraft .ticketInputs label:last-child,.ticketPage .ticketActions h3{grid-column:1/-1;flex-basis:100%}
+  .ticketPage .ticketActions button{flex:auto}
+  .ticketHead h2{font-size:16px}
+}
