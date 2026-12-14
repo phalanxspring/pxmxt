@@ -1,0 +1,52 @@
+"""Public paper dashboard boundary. Run with Uvicorn proxy parsing disabled."""
+import os
+from ipaddress import ip_address
+from urllib.parse import urlsplit
+
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.responses import RedirectResponse, Response
+
+from app.main import app
+
+
+async def hosted(scope, receive, send):
+    if scope["type"] == "lifespan":
+        return await app(scope, receive, send)
+    if scope["type"] != "http":
+        await send({"type": "websocket.close", "code": 1008})
+        return
+    headers = Headers(scope=scope)
+    origin = os.environ["DASHBOARD_ORIGIN"]
+    peer = scope.get("client")
+    if (not peer or peer[0] != str(ip_address(os.environ["DASHBOARD_TUNNEL_IP"]))
+            or not origin.startswith("https://")
+            or headers.getlist("host") != [urlsplit(origin).netloc]
+            or headers.getlist("x-forwarded-proto") != ["https"]):
+        return await Response(status_code=403)(scope, receive, send)
+    path = scope["path"]
+    if scope["method"] == "POST":
+        if headers.getlist("origin") != [origin]:
+            return await Response(status_code=403)(scope, receive, send)
+        size = headers.get("content-length", "")
+        if not size.isdecimal() or len(size) > 5 or int(size) > 16384 or "transfer-encoding" in headers:
+            return await Response(status_code=413)(scope, receive, send)
+    elif scope["method"] != "GET":
+        return await Response(status_code=405)(scope, receive, send)
+    if path == "/":
+        return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
+    if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/session",
+                    "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
+                        "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
+        return await Response(status_code=404)(scope, receive, send)
+
+    async def private_send(message):
+        if message["type"] == "http.response.start":
+            out = MutableHeaders(scope=message)
+            out["Cache-Control"] = "private, no-store"
+            out["Referrer-Policy"] = "no-referrer"
+            out["X-Content-Type-Options"] = "nosniff"
+            out["X-Frame-Options"] = "DENY"
+        await send(message)
+
+    await app({**scope, "scheme": "https"}, receive, private_send)

@@ -1,0 +1,24 @@
+[Unit]
+Description=PXM XT authenticated paper dashboard
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+ExecCondition=/bin/sh -c '! /usr/bin/systemctl is-active --quiet trading-platform-api.service'
+WorkingDirectory=%h/.local/share/pxmxt-paper/current
+EnvironmentFile=%h/.config/pxmxt-paper/route.env
+Environment=DATABASE_URL=sqlite:///%h/.local/share/pxmxt-paper/paper.db
+Environment=DATABASE_ECHO=false
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=ALLOW_SHORT_OPTION_RESEARCH=false
+Environment=NO_COLOR=1
+ExecStart=%h/trading-platform/.venv/bin/python -m uvicorn app.hosted:hosted --env-file %h/trading-platform/.env --host ${DASHBOARD_BIND_IP} --port 8000 --workers 1 --no-proxy-headers --no-access-log --no-server-header --log-level warning --limit-concurrency 32
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=35
+
+[Install]
+WantedBy=default.target

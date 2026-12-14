@@ -78,3 +78,7 @@ A single authorized underlying quote succeeded. The live option-chain contract, 
 ## Dashboard Authentik registration
 
 The browser flow is implemented. Authentik returned HTTP 400 Redirect URI Error for the development callback during initial verification. Register the exact strict callback described in document 16, confirm client type and complete an interactive sign-in test. No identity provider settings or client secrets were changed.
+
+## Hosted follow-up
+
+The HTTPS callback is accepted. Confirm the existing application tile launch URL, user policy and interactive login. The user service is enabled but lingering was off and the legacy inactive system unit was still enabled at deployment. Administrator action is needed for predictable unattended startup. Validate reboot, backup/restore, rollback, access controls and edge traffic limits before broader use.

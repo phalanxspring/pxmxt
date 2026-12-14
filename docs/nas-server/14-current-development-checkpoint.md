@@ -96,3 +96,7 @@ Authenticated dashboard development now includes ticker suggestions, quote snaps
 ## Authentik browser sign-in
 
 The paper dashboard now has authorization code sign-in and manual bearer fallback. Provider registration and interactive verification remain open. See documents 10, 12 and 16.
+
+## Hosted paper application
+
+Use https://api.nasdaq.it.com/dashboard for the single running application. The old loopback addresses are retired. See documents 10, 12 and 16 for evidence, admin actions and update procedure. Public callback validation reached the FIDO2 login flow. Trading remains simulated.
