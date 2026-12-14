@@ -387,3 +387,7 @@ The first dashboard slice covers discovery and detail, archived positions, alert
 ### L.15 risk and settings
 
 Owner-scoped risk reports and timing are available from imported snapshots. Discovery includes transient scan controls. The next UI work includes integrated browser authentication and responsive accessibility verification. No operational rollout is implied.
+
+### L.15 / L.18 development slice
+
+Ticker lookup, vertical paper review, simulated fill-or-kill confirmation and receipt history are available for development. This does not complete L.18 or activate L.19. See documents 12 and 16.

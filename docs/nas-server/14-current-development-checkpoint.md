@@ -88,3 +88,7 @@ Three Firefox viewport sizes passed the synthetic workflow after focus and navig
 ## L.15 local Qwen demonstration
 
 The synthetic Options Lab runs separately from the authenticated application. See document 16 for startup and document 10 for live inference evidence. The trusted development launcher selects the private endpoint for that process only. The saved environment was left unchanged.
+
+## Schwab and paper trading
+
+Authenticated dashboard development now includes ticker suggestions, quote snapshots and confirmed vertical simulations. The local development process used 127.0.0.1:8766/dashboard with temporary storage. The separate Qwen lab on port 8765 remains synthetic. See documents 10, 12, 16 and 17 for validation, UI behavior and execution boundaries.

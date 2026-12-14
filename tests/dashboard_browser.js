@@ -13,13 +13,31 @@
       if (bounds.width) check(bounds.left>=0 && bounds.right<=root.clientWidth+1,view+' control')
     }
   }
-  let last, expired = false
+  let last, expired = false, preview
+  const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
     last = url
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
     if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
+      quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
+    if (url.endsWith('/paper/preview')) {
+      check(options.method==='POST','preview method')
+      preview = {id:'example',ticket:JSON.parse(options.body),quote:{net_credit:'1.90',max_loss:311.30}}
+      check(preview.ticket.long_contract==='P90' && preview.ticket.quantity===1,'ticket')
+      return Response.json(preview)
+    }
+    if (url.endsWith('/paper/orders/example')) {
+      check(JSON.parse(options.body).action==='confirm_paper_fill','confirmation')
+      return Response.json({...preview,state:'simulated_fill',fill_credit:'1.90'})
+    }
+    if (url.includes('/paper/orders?')) return Response.json([{...preview,state:'simulated_fill',fill_credit:'1.90'}])
+    if (url.includes('strategies=bull_put')) return Response.json({symbol:'SPY',profile:'balanced',
+      applied_policy:{research_mode:false},opportunities:[{opportunity:{strategy:'bull_put',
+        expiration:'2026-12-18',long_quote:{contract:{contract_symbol:'P90'}},
+        short_quote:{contract:{contract_symbol:'P95'}}}}]})
     if (url.endsWith('/accounts/demo/risk')) return Response.json({
       evaluated_at:new Date().toISOString(),unlimited_risk_positions:1,
       positions:[{valuation_expiry_at:'2020-01-01T16:00:00Z',mark:{}},
@@ -64,6 +82,27 @@
     get('results').querySelector('summary').click()
     check(get('results').querySelector('details').open,'details')
     layout('details')
+    form.elements.symbol.value = 'QQQ'
+    press('Get quote')
+    await tick()
+    check(get('results').textContent.includes('Historical or unverified'),'old quote')
+    layout('quote')
+    form.elements.symbol.value = 'SPY'
+    form.elements.strategies.value = 'bull_put'
+    form.requestSubmit()
+    await tick()
+    get('results').querySelector('summary').click()
+    press('Preview paper order')
+    await tick()
+    layout('preview')
+    check(get('results').textContent.includes('$1.90 credit'),'limit')
+    press('Confirm paper execution')
+    await tick()
+    check(get('results').textContent.includes('Simulated fill'),'receipt')
+    press('View paper orders')
+    await tick()
+    check(get('results').textContent.includes('P90 / P95'),'history')
+    layout('orders')
     nav('Alerts')
     await tick()
     layout('alerts')

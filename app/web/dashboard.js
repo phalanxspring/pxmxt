@@ -2,7 +2,7 @@
   'use strict'
   const $ = id => document.getElementById(id)
   const results = $('results'), filters = $('filters')
-  const views = ['Discovery','Holdings','Risk','Alerts','Market context','Assessments','Replays','Health']
+  const views = ['Discovery','Paper orders','Holdings','Risk','Alerts','Market context','Assessments','Replays','Health']
   let token = '', active, controller
 
   function add(parent, tag, text, className) {
@@ -41,7 +41,7 @@
   }
   $('disconnect').onclick = disconnect
   window.addEventListener('pagehide', disconnect)
-  async function load(path, render) {
+  async function load(path, render, payload) {
     const fromResults = results.contains(document.activeElement)
     reset()
     const current = controller = new AbortController()
@@ -49,7 +49,10 @@
     message('Loading…')
     try {
       const response = await fetch(path, {
-        headers: path === '/health' ? {} : {Authorization:'Bearer '+token},
+        method: payload ? 'POST' : 'GET',
+        body: payload ? JSON.stringify(payload) : undefined,
+        headers: path === '/health' ? {} : {Authorization:'Bearer '+token,
+          ...(payload ? {'Content-Type':'application/json'} : {})},
         signal:current.signal, credentials:'omit', redirect:'error', cache:'no-store'
       })
       if (current !== controller) return
@@ -59,6 +62,7 @@
           message('Access token invalid or expired. Connect again.',true)
         } else {
           message(({403:'Access denied by server policy.',404:'No matching observation available.',
+            409:'Paper order unavailable. Check market hours, liquidity, policy and freshness, then scan again.',
             422:'Check the inputs and allowed scan size.',429:'Request limit reached. Try again later.'
           })[response.status] || 'Data unavailable (HTTP '+response.status+').',true)
         }
@@ -121,6 +125,55 @@
       row.forEach(value => add(tr,'td',value ?? '—'))
     }
   }
+  function quote() {
+    const symbol = filters.elements.symbol.value.trim().toUpperCase()
+    if (!/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol)) {
+      reset()
+      return message('Enter a supported equity or ETF ticker.',true)
+    }
+    load('/api/v1/market-data/quotes/'+encodeURIComponent(symbol),data=>{
+      if (symbol !== data.symbol) throw Error()
+      const age = Date.now()-Date.parse(data.quote_timestamp)
+      note((data.source || 'Unknown provider')+' · '+stamp(data.quote_timestamp))
+      stats({Ticker:data.symbol,Bid:money(data.bid),Ask:money(data.ask),Last:money(data.last)})
+      note((age>=0 && age<=15000 ? 'Recent snapshot' : 'Historical or unverified snapshot')+
+        ' · Delay status unknown. Scan separately for eligible option legs.')
+    })
+  }
+  const paperPath = '/api/v1/paper'
+  function premium(value) {
+    return value == null ? '—' : money(Math.abs(Number(value)))+(Number(value)>0?' credit':' debit')
+  }
+  function paperReview(data) {
+    const t = data.ticket, q = data.quote
+    add(results,'h2','Review paper order')
+    note('Simulation only · Fill or kill · '+t.symbol+' · '+label(t.strategy)+' · '+t.expiration)
+    table(['Action','Contract','Quantity','Price'],[
+      ['Buy to open',t.long_contract,t.quantity,money(q.buy_ask)],
+      ['Sell to open',t.short_contract,t.quantity,money(q.sell_bid)]])
+    stats({'Net limit / share':premium(q.net_credit),'Opening fees':money(q.opening_fees),
+      'Modeled max loss':money(q.max_loss)})
+    note('100 shares per contract · Oldest observation '+stamp(q.oldest_observation)+
+      ' · Preview expires '+stamp(data.expires_at))
+    note('Both legs must still qualify at confirmation. No broker submission or portfolio clearance.')
+    button(results,'Confirm paper execution',()=>load(paperPath+'/orders/'+data.id,receipt=>{
+      add(results,'h2',receipt.state==='simulated_fill'?'Simulated fill':'Paper order cancelled')
+      note(receipt.ticket.symbol+' · '+premium(receipt.fill_credit)+' · '+stamp(receipt.processed_at))
+      button(results,'View paper orders',()=>show('Paper orders'))
+    },{action:'confirm_paper_fill'}))
+    button(results,'Discard preview',()=>show('Discovery'))
+  }
+  function orders(page=0) {
+    load(paperPath+'/orders?offset='+page*20,rows=>{
+      note('Simulations only · Most recent first · Page '+(page+1))
+      table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
+        rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
+          r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
+          premium(r.quote.net_credit),premium(r.fill_credit),label(r.state)]))
+      if (page) button(results,'Previous',()=>orders(page-1))
+      if (rows.length===20) button(results,'Next',()=>orders(page+1))
+    })
+  }
   function discovery(data) {
     note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+' · Snapshot only')
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
@@ -142,6 +195,15 @@
         for (const side of ['long','short']) {
           const quote = leg[side+'_quote']
           add(details,'p',side+' · '+quote.contract.contract_symbol+' · Bid '+money(quote.bid)+' / Ask '+money(quote.ask))
+        }
+        const quantity = Number(filters.elements.quantity.value)
+        if (quantity<=10 && policy?.research_mode===false) {
+          button(details,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
+            symbol:data.symbol,strategy:leg.strategy,expiration:leg.expiration,quantity,
+            long_contract:leg.long_quote.contract.contract_symbol,
+            short_contract:leg.short_quote.contract.contract_symbol
+          }))
+          add(details,'p','Paper policy uses default eligibility filters, $0.65 per contract per leg and fresh quotes.')
         }
       } else add(details,'p',leg.contract_symbol+' · Entry '+money(leg.entry_price)+' · Quote '+stamp(leg.quote_timestamp))
     })
@@ -292,6 +354,11 @@
     filters.replaceChildren()
     if (view === 'Discovery') {
       field('Symbol','symbol','SPY')
+      const choices = add(filters,'datalist')
+      choices.id = 'tickers'
+      filters.elements.symbol.setAttribute('list','tickers')
+      for (const ticker of ['SPY','QQQ','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
+      button(filters,'Get quote',quote)
       field('Strategy','strategies',['bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
       field('Min DTE','min_dte',7)
@@ -302,6 +369,7 @@
       field(research[view][1],'key',view==='Market context'?'SPY':'')
     }
     add(filters,'button',view==='Discovery'?'Scan':research[view]?'Load archive':'Refresh')
+    if (view==='Paper orders') orders()
     if (view==='Alerts') alerts()
     if (view==='Health') health()
   }
@@ -312,6 +380,7 @@
   filters.onsubmit = event => {
     event.preventDefault()
     const args = new URLSearchParams(new FormData(filters))
+    if (active==='Paper orders') return orders()
     if (active==='Alerts') return alerts()
     if (active==='Health') return health()
     if (active==='Discovery') {

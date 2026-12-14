@@ -70,3 +70,7 @@ Archived risk, net Greeks, limit checks, fixed stress results, modeled countdown
 Firefox simulated-width and programmatic focus checks now pass. Complete manual keyboard, assistive technology and physical mobile testing before rollout.
 
 The initial local model connectivity gap is resolved for the synthetic GUI. All three income probes chose the default maximum-loss metric. Evaluate selection usefulness on varied cases independently. No live-data model access, authentication changes or production exposure were added.
+
+## Schwab and paper execution
+
+A single authorized underlying quote succeeded. The live option-chain contract, account entitlements, buying power, broker preview, margin, reconciliation, daily limits, kill switch and live execution remain unverified. Paper orders are standalone simulated verticals without portfolio clearance, cash accounting, spread grouping or position reconciliation. Repeated confirmations of one ticket are deduplicated. Distinct previews are independent. Review preview retention, concurrency and persistent paper storage before operational rollout. See document 17 for remaining gates.
