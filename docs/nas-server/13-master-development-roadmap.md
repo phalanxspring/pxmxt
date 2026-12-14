@@ -399,3 +399,7 @@ Market Intelligence, Qwen Decision History, Strategy Backtesting and Model Perfo
 ## L.27 Discovery order input
 
 Implemented a draft-only order window with live quote matching and scenario estimates. Brokerage access and execution remain separate and disabled.
+
+## L.28 Ticket projections
+
+Owner-scoped balance and non-executing preview integration implemented. Confirm coverage after pairing. Execution remains disabled.

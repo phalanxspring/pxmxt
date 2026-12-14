@@ -37,7 +37,10 @@
 <div id="liveNotice" role="status" hidden>Live Trading · Read-only market data</div>
 <div class="viewHead">
 <div><small id="category"></small><h1 id="title" tabindex="-1"></h1></div>
-<time id="utc"></time>
+<div class="marketTimes">
+<time id="utc"></time><time id="eastern"></time>
+<span id="marketClock"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>Until Market Open <b id="countdown">Checking…</b></span>
+</div>
 </div>
 <form id="filters" aria-labelledby="title"></form>
 </section>

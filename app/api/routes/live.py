@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
-from app.services import research_log, live_analysis, discovery_context, discovery_news, option_depth
+from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
@@ -46,7 +46,7 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False, journal=None):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False, journal=None, ticket_owner=None):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
@@ -102,6 +102,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             loop = asyncio.get_running_loop()
             started = loop.time()
             deadline = min(expires, result.evaluated_at.timestamp()+lifetime)
+            if ticket_owner and preview is None and deadline > time.time():
+                frame["ticket_refs"] = ticket_broker.register(ticket_owner, result, deadline)
             if preview is not None or not result.opportunities:
                 await depth.close()
             context = None
@@ -186,6 +188,14 @@ def _stream(connection, user, scan, symbol, params, factory):
     expiry = user.get("exp")
     if type(expiry) not in (int, float) or not time.time() < expiry < float("inf"):
         raise HTTPException(401, "Sign in again")
+    ticket_owner = None
+    if connection.headers.get("x-ticket-details") == "include":
+        try:
+            principal = owner_key(user)
+            if ticket_broker.authorized(principal):
+                ticket_owner = principal
+        except ValueError:
+            pass
     journal = None
     if connection.headers.get("x-research-samples") == "include":
         try:
@@ -196,7 +206,7 @@ def _stream(connection, user, scan, symbol, params, factory):
         _events(connection, expiry, scan, symbol, params, factory,
                 connection.headers.get("x-discovery-analysis") == "qwen",
                 connection.headers.get("x-session-preview") == "include",
-                connection.headers.get("x-discovery-details") == "include", journal),
+                connection.headers.get("x-discovery-details") == "include", journal, ticket_owner),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

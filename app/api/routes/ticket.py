@@ -1,0 +1,64 @@
+"""Narrow, authenticated account and projection boundary for the hosted ticket."""
+import os
+from threading import BoundedSemaphore
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
+
+from app.api.auth import get_current_user
+from app.database.repositories.research import owner_key
+from app.services import ticket_broker as broker
+
+router = APIRouter(prefix="/dashboard", include_in_schema=False)
+_slot = BoundedSemaphore(1)
+
+
+class Draft(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    ref: str = Field(pattern="^[a-f0-9]{32}$")
+    quantity: int = Field(ge=1, le=100)
+    cents: int = Field(ge=1, le=100000000)
+    duration: Literal["DAY", "GOOD_TILL_CANCEL"]
+
+
+class Lookup(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    code: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
+    account: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    draft: Draft | None = None
+
+
+@router.post("/schwab")
+async def lookup(request: Request, claims: dict = Depends(get_current_user)):
+    if (not os.getenv("DASHBOARD_ORIGIN") or request.headers.get("origin") != os.environ["DASHBOARD_ORIGIN"]
+            or request.headers.get("x-dashboard") != "balances"
+            or request.headers.get("content-type") != "application/json"):
+        raise HTTPException(403)
+    try:
+        owner = owner_key(claims)
+        query = Lookup.model_validate_json(await request.body())
+        if query.draft and not query.account or query.code and query.account:
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Invalid ticket request") from None
+    if not _slot.acquire(blocking=False):
+        raise HTTPException(429)
+    try:
+        if query.code and not broker.pair(owner, query.code):
+            raise HTTPException(403)
+        if not broker.authorized(owner):
+            raise HTTPException(403)
+        payload = await run_in_threadpool(broker.observe, owner, query.account,
+                                          query.draft.model_dump() if query.draft else None)
+        return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
+    except HTTPException:
+        raise
+    except broker.Expired:
+        raise HTTPException(409, "Refresh the quote or reconnect the account") from None
+    except Exception:
+        raise HTTPException(503, "Schwab information unavailable") from None
+    finally:
+        _slot.release()

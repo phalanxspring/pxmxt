@@ -353,3 +353,18 @@ body:has(.orderTicket[open]){overflow:hidden}
 .ticketStrikes{font:14px var(--mono);margin-top:5px}
 .orderTicket{scrollbar-color:#76363c #171010}
 .orderTicket .quoteAge{margin-left:10px}
+.marketTimes,#marketClock{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.marketTimes time{display:block;font:600 13px var(--mono);letter-spacing:.02em;color:var(--soft);padding:0}
+#marketClock{gap:6px;font-size:13px;font-weight:600;color:var(--amber);background:#201706;border:1px solid #664512;border-radius:6px;padding:6px 9px}
+#marketClock b{font:600 14px var(--mono)}
+#marketClock.isOpen{color:var(--green);background:#071c12;border-color:#245c42}
+#marketClock svg{width:16px;height:16px}
+.brokerPanel{background:#151112;padding:14px;border:1px solid #723137;border-radius:8px}
+.brokerPanel .ticketActions{justify-content:flex-start;align-items:end;margin-bottom:10px}
+.brokerPanel h3{align-self:center}
+.brokerPanel .ticketActions label{flex:1 1 180px}
+.brokerPanel button{max-width:100%;overflow-wrap:anywhere}
+.brokerPanel .ticketNumbers:empty{display:none}
+.brokerPanel .ticketNumbers>small{align-self:center;letter-spacing:0}
+.brokerPanel .ticketNumbers>div{background:#0b090a}
+@media(max-width:620px){.brokerPanel{padding:8px}.brokerPanel .ticketNumbers{grid-template-columns:repeat(2,minmax(0,1fr))}}

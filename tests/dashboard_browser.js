@@ -28,7 +28,7 @@
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
         {strategy:'long_call',contract_symbol:contract,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,details:[{expiry:'2026-12-18',legs:[{bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{expiry:'2026-12-18',legs:[{bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -36,6 +36,15 @@
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url==='/dashboard/schwab') {
+      check(options.method==='POST' && options.headers.Authorization==='Bearer synthetic','broker auth')
+      const body=JSON.parse(options.body)
+      if (!body.account) return Response.json({accounts:[{id:'mask',suffix:'1234'}]})
+      check(body.account==='mask','selected account')
+      if (body.draft) check(body.draft.ref==='fresh' && body.draft.cents===52 && body.draft.quantity===1,'bound draft')
+      return Response.json({at:new Date().toISOString(),balances:{buyingPower:15800,maintenanceRequirement:85},
+        preview:body.draft?{status:'projection',commission:1.25,buying_power:15700,fees:.08}:null})
+    }
     check(!options.method || options.method==="GET","read-only dashboard")
     last = url
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
@@ -247,10 +256,23 @@
     press('Place order')
     const draft=document.querySelector('dialog')
     check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Execution disabled'),'draft')
+    check(/E[DS]T/.test(get('eastern').textContent) && get('utc').textContent.includes('UTC') &&
+      get('countdown').textContent==='Market open','session clocks')
+    press('Load Schwab accounts')
+    await tick()
+    const selector=draft.querySelector('.brokerPanel select')
+    selector.value='mask'
+    selector.dispatchEvent(new Event('change'))
+    await tick()
+    check(draft.textContent.includes('•••• 1234') && draft.textContent.includes('$15,800.00'),'masked balances')
+    press('Preview with Schwab')
+    await tick()
+    check(draft.textContent.includes('$15,700.00') && draft.textContent.includes('$1.25'),'projection')
     const [qty,limit,fee,balance]=draft.querySelectorAll('input')
     qty.value='2'
     balance.value='100'
     qty.dispatchEvent(new Event('input'))
+    check(!draft.textContent.includes('$15,700.00'),'edit invalidates projection')
     check(draft.textContent.includes('$105.30') && draft.textContent.includes('$2.60') &&
       draft.textContent.includes('exceeds the entered') && draft.textContent.includes('exceeds displayed'),'impact')
     check(draft.scrollWidth<=draft.clientWidth+1,'dialog width')
@@ -397,6 +419,7 @@
     closed = true
     nav('Discovery')
     await tick()
+    check(get('marketClock').textContent.includes('Until Market Open') && get('countdown').textContent.includes(':'),'countdown')
     const fields = form.elements
     check(fields.symbol.value==='QQQ' && fields.strategies.value==='all_strategies' &&
       fields.maximum_loss.value==='5000' && fields.minimum_probability_of_profit.value==='40' &&

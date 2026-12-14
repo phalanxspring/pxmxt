@@ -94,3 +94,7 @@ Ranked snapshots are selective, may overlap and accumulate only during active Qw
 ## L.27 Ticket limits
 
 The ticket has no brokerage buying-power preview, fee schedule, routing or submission. A selected trade must remain in the refreshed rankings to update. Live updates depend on feed availability. Scan prices and estimates are distinct from editable limit scenarios.
+
+## L.28 Broker validation
+
+Live balances and preview field coverage require owner pairing and verification. Trading entitlements and broker response coverage are unconfirmed. No order-specific margin assumption follows from the account-wide maintenance requirement. No closing commission or actual fill charge is known in advance.

@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI
 
+from app.api.routes.ticket import router as ticket_router
 from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.signin import router as signin_router
 from app.api.routes.paper import router as paper_router
@@ -21,6 +22,7 @@ app = FastAPI(
 )
 
 app.include_router(signin_router)
+app.include_router(ticket_router)
 app.include_router(dashboard_router)
 app.include_router(paper_router)
 app.include_router(alerts_router)

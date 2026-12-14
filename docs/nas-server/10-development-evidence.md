@@ -319,3 +319,7 @@ Base 262f5dc. Isolated tests used synthetic credentials, an in-memory database, 
 ## L.27 Order input
 
 Base 6cdd736. Isolated focused tests passed 39 cases. Full regression passed 18,867 tests and 25 subtests with two dependency warnings in 133.14 seconds. Synthetic Firefox checks passed at 320, 768 and 1280 pixels, including a vertical credit calculation, one-time scan to live feed, single-leg fee and quantity changes, contract replacement, stale draft, preserved limit and execution lock. Reviewed a synthetic credit ticket render. Node syntax, file comparisons and diff checks passed. No authenticated production user, live provider, account or order calls in testing. Evidence in ~/Downloads/l27-ticket.txt.
+
+## L.28 Ticket and market clocks
+
+Base c98df67. Isolated synthetic Schwab mapping, owner, validation, projection and hosted checks passed. Full Python regression passed 18,870 tests and 25 subtests with two dependency warnings in 132.09 seconds. Firefox smoke checks passed at 320, 768 and 1280 pixels including masked selection, draft invalidation, clocks and countdown. Inspected a synthetic desktop rendering. JavaScript syntax, tested-source comparisons and diff whitespace checks passed. No authenticated production account request or live preview during tests. Evidence in ~/Downloads/l28-balances.txt.

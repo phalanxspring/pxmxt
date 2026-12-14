@@ -152,3 +152,7 @@ Four Research views replace manual run entry. Start live Discovery with Qwen ena
 ## L.27 Order input
 
 The Discovery ticket supports local single-leg and vertical what-if previews. Both modes retain the L.25 hosted execution lock. No broker account access, submission, schema or credential change.
+
+## L.28 Schwab observations and clocks
+
+A single paired Authentik owner can choose a masked Schwab account in a ticket, retrieve balances and request a non-executing preview of a fresh ranked draft. See document 16 for pairing. Both trading modes remain locked. UTC, Eastern time and the market countdown are shown together.
