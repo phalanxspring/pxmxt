@@ -445,3 +445,7 @@ Added within-scan pinning and reranking, threshold probabilities for worthless e
 ### Discovery display follow-up · 2026-12-14
 
 Independent scroll areas, retrieval time and request-slot utilization implemented. Future observability could record sanitized per-slot rejection categories and direct model-host hardware telemetry.
+
+### Qwen recovery · 2026-12-14
+
+Delivered durable missing-review detection and retrospective analysis for saved QQQ forecasts, quarter-hour regimes and archived owner Discovery samples. Further work could add pagination for older replay results and archived point-in-time context where available.

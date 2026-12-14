@@ -379,3 +379,7 @@ Base 5b167d9. UI-only changes. Isolated Firefox passed 320, 768 and 1280 widths 
 ### 2026-12-14 · Continuous Discovery during navigation
 
 Base 4271968. In isolated Firefox, simulated QQQ quotes and multiple Qwen reviews arrived during Holdings. Verified no foreground overwrite, retained ranking, no duplicate picks or second subscription on return, market open presets, stream rotation, and shutdown at session expiry. The expanded sequential harness reached its original 25-second timeout after two passing widths. With a 45-second harness timeout all assertions passed at 320, 768 and 1280. Node syntax, eight forecasts and 57 targeted Python tests passed. No server code changes or full suite rerun. Tests used synthetic streams. Release evidence in ~/Downloads/continuous-discovery.txt.
+
+### 2026-12-14 · Automatic Qwen replay
+
+Log ~/Downloads/qwen-backfill.txt. Isolated suite passed 18,932 tests and 25 subtests with two dependency warnings in 144.36 s. Targeted suite passed 32 tests. Tests cover timeout, retry after worker replacement, duplicate suppression, malformed archive isolation, missing regime reports, owner scoping, protected prospective metrics and absence of contemporary news. Firefox passed at 320, 768 and 1280 widths. Already loaded Qwen3-14B completed a synthetic QQQ three-pass job without transport failures and a separate 25-row synthetic Discovery replay in 5.55 s. Outage was mocked. No shutdown of the user's model or additional brokerage requests. Release files matched the tested copies.

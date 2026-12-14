@@ -31,7 +31,8 @@ def sample(session, owner, symbol, at, stale, evidence, details, review, quantit
         if (delta if focus != "maximum_loss" else -delta) > 0:
             pick = dict(rank=a, other=b, focus=focus, emphasis=review.get("emphasis"))
     return record(session, owner, KIND, symbol, at, dict(
-        stale=stale, rows=rows, pick=pick, quantity=quantity))
+        stale=stale, rows=rows, pick=pick, quantity=quantity,
+        review_source="qwen" if review and review.get("source")=="qwen" else "fallback"))
 
 
 def archive(*args):

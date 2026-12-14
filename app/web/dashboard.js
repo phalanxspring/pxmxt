@@ -2682,6 +2682,25 @@
     add(activity,'summary','Inference activity · Last '+time(s.last))
     add(activity,'p','Most recent 256 requests since restart. Throughput includes request overhead. Transport success does not establish a valid model choice.')
     if (s.calls) table(['Request','Count'],Object.entries(s.types),activity)
+    if (data.backfill) {
+      const b=data.backfill
+      add(results,'h2','Qwen backfill · Retrospective')
+      stats({'Pending':b.pending,'Completed':b.completed,'Pending retries':b.retrying})
+      if (b.skipped) note(b.skipped+' invalid archive entries skipped.')
+      if (data.archive_error) note('Archive indexing interrupted. Counts may be incomplete. Retrying automatically.')
+      note('Latest 20 catch-up reviews · Archived data only. Excluded from live picks, alerts and performance. Original news and order flow may be missing.')
+      for (const r of b.recent) {
+        const box=add(results,'details',null,'aiReport')
+        const decision=r.kind==='regime'?label(r.regime):r.pick?'Preferred #'+r.pick:'Abstained'
+        add(box,'summary',r.symbol+' · '+time(r.at)+' · '+label(r.kind)+' · '+decision)
+        add(box,'p','Reviewed '+time(r.completed)+' · '+r.model+' · Focus '+label(r.focus))
+        if (r.stale) add(box,'p','Originally a stale preview.','amber')
+        if (r.legacy) add(box,'p','Older sample without a saved pick. Original model availability unknown.')
+        if (r.rows.length) table(['Rank','Strategy','Net POP','Expected P/L','Max loss','Strength','Concern'],
+          r.rows.map(x=>[x.rank,label(x.strategy),percent(x.probability??x.net_pop),money(x.expectancy??x.expected_net_pnl),
+            money(x.loss??x.maximum_loss),label(x.strength),label(x.concern)]),box)
+      }
+    }
     add(results,'h2','Three-pass reviews · Archived QQQ')
     note('The analyst chooses a strength. A separate risk pass can veto one rank without seeing the first pick. The final pass can abstain. All three use the same local model.')
     const issues={coverage:'Check sample size and missed follow-ups before comparing strategies.',

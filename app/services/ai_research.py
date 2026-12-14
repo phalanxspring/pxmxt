@@ -242,7 +242,7 @@ def write(root,job,body,created):
 
 async def process(job):
     at = datetime.fromtimestamp(job["at"],timezone.utc)
-    news = await discovery_news.headlines("QQQ",at) if job["kind"] in ("review","regime","preopen") else []
+    news = await discovery_news.headlines("QQQ",at) if not job.get("retrospective") and job["kind"] in ("review","regime","preopen") else []
     if job["kind"]=="review":
         result = await deliberate(job["rows"],job["memory"],news)
     else:
@@ -275,9 +275,38 @@ class Research:
         self.last = None
         self.failures = 0
         self.last_error = None
+        self.next_index = 0
+        self.archive_error = None
+        self.retry_at = 0
 
     def enabled(self):
         return (self.root/"enabled").is_file() and not (self.root/"pause-ai").exists()
+
+    async def catch_up(self,now):
+        from app.services import ai_backfill
+        from app.services.model_scheduler import scheduler
+        if now<self.retry_at:
+            self.state = "backfill retry pending"
+            return 10
+        if scheduler.pending or scheduler.active.total():
+            self.state = "yielding to active work"
+            return 5
+        task = await asyncio.to_thread(ai_backfill.next_job,self.root,now)
+        if not task:
+            self.state = "waiting for scheduled work"
+            return 20
+        scope,key,job = task
+        self.state = "backfilling "+job["kind"]
+        try:
+            result = await ai_backfill.evaluate(job)
+        except Exception:
+            self.retry_at = time.time()+60
+            await asyncio.to_thread(ai_backfill.finish,self.root,scope,key,None,time.time())
+            raise
+        if self.enabled() and (scope=="qqq" or scope==ai_backfill.owner()):
+            await asyncio.to_thread(ai_backfill.finish,self.root,scope,key,result,time.time())
+            self.last = "backfill "+job["kind"]
+        return 4
 
     async def step(self):
         if not self.enabled():
@@ -289,10 +318,17 @@ class Research:
         if shutil.disk_usage(self.root).free<RESERVE:
             self.state = "storage paused"
             return 300
+        from app.services import ai_backfill
+        if time.monotonic()>=self.next_index:
+            try:
+                await asyncio.to_thread(ai_backfill.index,self.root,time.time())
+                self.archive_error = None
+            except Exception as exc:
+                self.archive_error = type(exc).__name__
+            self.next_index = time.monotonic()+45
         job = await asyncio.to_thread(plan,self.root,datetime.now(timezone.utc))
         if not job:
-            self.state = "waiting for scheduled work"
-            return 20
+            return await self.catch_up(time.time())
         # Independent serial background lane. Leave the interactive slot free.
         if inference_stats.report()["active"]:
             self.state = "yielding to interactive work"
@@ -315,7 +351,8 @@ class Research:
             await asyncio.sleep(delay)
 
     def dashboard(self):
-        data = dict(state=self.state,last=self.last,last_error=self.last_error,failures=self.failures,stats=inference_stats.report(),
+        from app.services import ai_backfill
+        data = dict(backfill=ai_backfill.status(self.root),archive_error=self.archive_error,state=self.state,last=self.last,last_error=self.last_error,failures=self.failures,stats=inference_stats.report(),
                     reviews=[],briefs=[])
         if not (self.root/"ai-research.sqlite").is_file():
             return data

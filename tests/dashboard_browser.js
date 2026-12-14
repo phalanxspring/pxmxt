@@ -92,6 +92,9 @@
     if (url==='/dashboard/ai-research') {
       const memory={total:1,matched:1,abstained:0,positive:1,compared:0,strategies:{long_call:{count:1,positive:1,net:2}}}
       return Response.json({state:'running',failures:0,stats:{active:0,calls:1,types:{challenge:1},p95:1.5,rate:25,failed:0},
+        backfill:{pending:3,completed:1,retrying:1,recent:[{at:1780000000,completed:1780000100,
+          symbol:'QQQ',kind:'discovery',model:'Qwen',stale:true,legacy:true,focus:'exposure',pick:1,
+          rows:[{rank:1,strategy:'long_call',net_pop:.61,maximum_loss:45,expected_net_pnl:1,strength:'exposure',concern:'loss'}]}]},
         performance:memory,reviews:[{at:new Date().toISOString(),pick:1,veto:0,initial:1,focus:'exposure',headlines:[],memory,
           rows:[{strategy:'long_call',rank:1,strength:'exposure',concern:'loss',loss:200,probability:.6,expectancy:5,dte:3}]}],
         briefs:[{kind:'regime',theme:'event',days:30,at:new Date().toISOString(),memory,change:1.3,regime:'rising',
@@ -628,6 +631,8 @@
     await tick()
     check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')
     for (const section of desk.querySelectorAll('.aiReport,.aiReport details')) section.open=true
+    check(desk.textContent.includes('Qwen backfill') && desk.textContent.includes('Preferred #1') &&
+      desk.textContent.includes('Originally a stale preview') && desk.textContent.includes('Pending retries'),'backfill isolation')
     layout('AI Research')
     nav('Operations')
     await tick()

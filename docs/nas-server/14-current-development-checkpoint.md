@@ -200,3 +200,7 @@ Discovery now defaults to Today only. Each workspace retains its filter controls
 ### 2026-12-14 · Continuous Discovery
 
 Supersedes the prior foreground-only behavior. An active dashboard Discovery scan now remains subscribed while navigating to Holdings or other dashboard tabs. The Discovery navigation item displays Live or Retry while away. Current marks and reviewed selections update in memory. Return renders the latest still-valid snapshot and marks missing picks stale. Reopening a tab never repeats a confirmation or opens a ticket. Use Pause live to stop. The authenticated page owns the scan. Logout, session expiry and page unload end it. The server-side scheduled QQQ worker remains independent.
+
+### 2026-12-14 · Automatic review recovery
+
+Base bcf63ae. QQQ and paired Discovery catch-up runs on the hosted research worker without a browser. Research → AI Research displays pending, retrying and completed retrospective reviews on refresh. Existing five-minute QQQ collection, comparison quote permissions, issuer configuration and execution restrictions remain unchanged. Source details in document 16 and limitations in document 12.

@@ -8,12 +8,12 @@ import os
 from time import monotonic
 
 PRIORITY = {"position_review":0,"assistant":1,"stress":1,"comparison":2,"brief":3,
-            "analyst":4,"challenge":4,"arbitration":4,"committee":4,"hypothesis":5}
+            "analyst":4,"challenge":4,"arbitration":4,"committee":4,"hypothesis":5,"backfill":6}
 DEFAULT = "qwen/qwen3-14b"
 
 
 def model_for(name, default=DEFAULT):
-    if name in {"analyst","challenge","arbitration","hypothesis","committee","benchmark"}:
+    if name in {"analyst","challenge","arbitration","hypothesis","committee","benchmark","backfill"}:
         return os.getenv("DASHBOARD_RESEARCH_MODEL") or default
     return default
 
