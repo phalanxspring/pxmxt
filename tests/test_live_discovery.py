@@ -1,0 +1,102 @@
+import asyncio
+import json
+import time
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.auth import get_current_user
+from app.api.routes import live
+from app.main import app
+from tests.test_discovery_intraday import freeze, intraday_chain
+from tests.test_opportunity_api import api_client
+from tests.test_single_discovery import AT, OPTIONS
+
+ROOT = "/api/v1/opportunities/live/"
+
+
+def events(response):
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def test_requires_auth():
+    with TestClient(app) as client:
+        for path in ("SPY", "standalone/SPY"):
+            assert client.get(ROOT+path).status_code == 401
+
+
+@pytest.fixture
+def desk(api_client, monkeypatch):
+    freeze(monkeypatch, AT)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":time.time()+60})
+    monkeypatch.setattr(live, "INTERVAL", 0)
+    monkeypatch.setattr(live, "BATCH", 2)
+    client, provider = api_client
+    provider.get_option_chain.return_value = intraday_chain(AT)
+    return client, provider
+
+
+@pytest.mark.parametrize("path,strategy", [("SPY","bull_put"),("standalone/SPY","long_put")])
+def test_refresh(desk, path, strategy):
+    client, provider = desk
+    args = dict(OPTIONS, strategies=strategy)
+    response = client.get(ROOT+path,params=args)
+    first, second, end = events(response)
+    assert first["snapshot"] == second["snapshot"]
+    assert first["snapshot"]["opportunities"]
+    assert end == {"status":204}
+    assert provider.get_option_chain.call_count == 2
+    assert first["snapshot"] == client.get("/api/v1/opportunities/"+path,params=args).json()
+
+
+def test_failure_stops_stream(desk):
+    client, provider = desk
+    chain = intraday_chain(AT)
+    provider.get_option_chain.side_effect = [chain,chain.model_copy(update={"underlying_observations":()})]
+    first, error = events(client.get(ROOT+"SPY",params=OPTIONS))
+    assert first["status"] == 200 and error["status"] == 503
+    assert error["detail"]["code"] == "market_data_quality_rejected"
+    assert "snapshot" not in error
+
+
+def test_invalid_or_expired(desk, monkeypatch):
+    client, provider = desk
+    assert client.get(ROOT+"SPY?min_dte=8&max_dte=1").status_code == 422
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":time.time()-1})
+    assert client.get(ROOT+"SPY").status_code == 401
+    provider.get_option_chain.assert_not_called()
+
+
+def test_disconnect_and_expiry():
+    async def run():
+        request = AsyncMock()
+        request.is_disconnected.return_value = True
+        scan = Mock()
+        assert not [x async for x in live._events(request,time.time()+10,scan,"SPY",None,None)]
+        request.is_disconnected.return_value = False
+        assert [x async for x in live._events(request,0,scan,"SPY",None,None)] == [live._event({"status":401})]
+        scan.assert_not_called()
+    asyncio.run(run())
+
+
+def test_capacity_released(desk,monkeypatch):
+    from threading import BoundedSemaphore
+    client, provider = desk
+    limiter = BoundedSemaphore(1)
+    monkeypatch.setattr(live,"_slots",limiter)
+    with limiter:
+        assert events(client.get(ROOT+"SPY",params=OPTIONS)) == [{"status":429}]
+    provider.get_option_chain.assert_not_called()
+    snapshots = events(client.get(ROOT+"SPY",params=dict(OPTIONS,max_quote_age_seconds=4)))
+    assert snapshots[0]["valid_for"] == 4
+    assert limiter.acquire(blocking=False)
+
+
+def test_token_expires_during_refresh(desk,monkeypatch):
+    client, provider = desk
+    monkeypatch.setitem(app.dependency_overrides,get_current_user,lambda: {"exp": 300})
+    monkeypatch.setattr(live,"time",Mock(time=Mock(side_effect=[100,101,301])))
+    assert events(client.get(ROOT+"SPY",params=OPTIONS)) == [{"status":401}]
+    assert provider.get_option_chain.call_count == 1

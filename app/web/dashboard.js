@@ -24,6 +24,7 @@
   }
   let ticker
   function reset() {
+    stopFeed()
     clearInterval(ticker)
     controller?.abort()
     controller = null
@@ -274,8 +275,154 @@
       if (rows.length===20) button(results,'Next',()=>orders(page+1))
     })
   }
+  let feed, debounce, resumeVisible = false
+  function stopFeed() {
+    clearTimeout(debounce)
+    resumeVisible = false
+    if (feed) {
+      clearTimeout(feed.expiry)
+      clearTimeout(feed.retry)
+      feed.request?.abort()
+      feed = null
+    }
+    const pause = $('stopLive')
+    if (pause) pause.hidden = true
+  }
+  function pauseFeed() {
+    reset()
+    message('Updates paused. Start live to resume.')
+  }
+  function queueFeed() {
+    reset()
+    if (!filters.elements.symbol.value.trim()) return
+    message('Waiting for ticker and filters…')
+    $('stopLive').hidden = false
+    debounce = setTimeout(()=>{
+      if (document.hidden) {
+        resumeVisible = true
+        return
+      }
+      if (filters.matches(':invalid')) return message('Check the ticker and scan settings.',true)
+      filters.requestSubmit()
+    },550)
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden && feed) {
+      pauseFeed()
+      resumeVisible = true
+    } else if (!document.hidden && resumeVisible && active==='Discovery' && token) queueFeed()
+  })
+  function liveSnapshot(run, frame) {
+    const data = frame.snapshot
+    if (data.symbol !== run.symbol) throw Error()
+    const age = Math.max(0, Date.now()-Date.parse(data.evaluated_at))
+    const remaining = 1000*frame.valid_for-age
+    clearTimeout(run.expiry)
+    if (!(remaining>0)) {
+      results.replaceChildren()
+      return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
+    }
+    const previous = new Map(Array.from(results.querySelectorAll('details'),row=>[row.dataset.key,row]))
+    const opened = new Set(Array.from(previous.values()).filter(row=>row.open).map(row=>row.dataset.key))
+    const focused = document.activeElement
+    const key = focused?.closest('details')?.dataset.key
+    results.replaceChildren()
+    discovery(data)
+    for (const row of results.querySelectorAll('details')) {
+      const old = previous.get(row.dataset.key)
+      if (old) {
+        const difference = Math.round((Number(row.dataset.pop)-Number(old.dataset.pop))*10000)/100
+        const moved = Number(old.dataset.rank)-Number(row.dataset.rank)
+        const changes = []
+        if (moved) changes.push('Rank '+(moved>0?'↑':'↓')+Math.abs(moved))
+        if (difference) changes.push('POP '+(difference>0?'+':'')+difference+' pp')
+        if (changes.length) add(row.querySelector('summary'),'span',changes.join(' · '),'movement')
+      } else if (previous.size) add(row.querySelector('summary'),'span','New','movement')
+      if (opened.has(row.dataset.key)) row.open = true
+      if (key === row.dataset.key) row.querySelector(focused.tagName)?.focus({preventScroll:true})
+    }
+    message('Live · '+data.symbol+' · Ranked '+stamp(data.evaluated_at)+' · Refreshing about every 8 s')
+    $('status').classList.add('streaming')
+    run.expiry = setTimeout(()=>{
+      if (feed !== run) return
+      results.replaceChildren()
+      message('Snapshot expired. Waiting for fresh quotes…',true)
+    },remaining)
+  }
+  function retryFeed(run, delay) {
+    run.retry = setTimeout(()=>{ if (feed===run) readFeed(run) },delay)
+  }
+  function feedFailure(run, status, detail, headers) {
+    clearTimeout(run.expiry)
+    results.replaceChildren()
+    if (status===401) {
+      disconnect()
+      return message('Session expired. Sign in again.',true)
+    }
+    const next = Date.parse(headers.get('X-Discovery-Next-Open'))
+    const closed = headers.get('X-Discovery-Session')==='closed' && next>Date.now()
+    const reason = status===503 ? discoveryUnavailable({headers},detail) :
+      ({403:'Access denied by server policy.',422:'Check the ticker, date range and scan settings.',
+        429:'Live scan capacity reached.',502:'Market data unavailable.'})[status] || 'Stream interrupted.'
+    if (![429,502,503,504,0].includes(status)) {
+      stopFeed()
+      return message(reason,true)
+    }
+    if (detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
+    const delay = closed ? Math.min(2147483647,next-Date.now()+1500) :
+      Math.max(15000, Math.min(300000, Number(headers.get('Retry-After'))*1000 || 0))
+    message(reason.replace('Scan again when fresh quotes are available.','')+
+      (closed?' Live updates resume at the scheduled open.':' Retrying in '+Math.ceil(delay/1000)+' seconds.'),true)
+    retryFeed(run,delay)
+  }
+  async function readFeed(run) {
+    const request = run.request = new AbortController()
+    let watchdog
+    const arm = ()=>{
+      clearTimeout(watchdog)
+      watchdog = setTimeout(()=>request.abort(),30000)
+    }
+    arm()
+    try {
+      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream'},
+        signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
+      if (feed !== run) return
+      if (!response.ok) {
+        const body = await response.json().catch(()=>null)
+        if (feed===run) feedFailure(run,response.status,body?.detail,response.headers)
+        return
+      }
+      if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw Error()
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let pending = ''
+      while (feed===run) {
+        const {done,value} = await reader.read()
+        if (feed!==run) return
+        if (done) throw Error()
+        pending += decoder.decode(value,{stream:true})
+        if (pending.length>8000000) throw Error()
+        let end
+        while ((end=pending.indexOf('\n\n'))>=0) {
+          const line = pending.slice(0,end)
+          pending = pending.slice(end+2)
+          if (!line.startsWith('data: ')) continue
+          const frame = JSON.parse(line.slice(6))
+          arm()
+          if (frame.status===204) return retryFeed(run,8000)
+          if (frame.status!==200) return feedFailure(run,frame.status,frame.detail,new Headers(frame.headers))
+          liveSnapshot(run,frame)
+        }
+      }
+    } catch {
+      if (feed===run) feedFailure(run,0,null,new Headers())
+    } finally {
+      clearTimeout(watchdog)
+      request.abort()
+    }
+  }
   function discovery(data) {
-    note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+' · Snapshot only')
+    note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+ (feed?'':' · Snapshot only'))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
       Eligible:data.eligible_count, Returned:data.opportunities.length})
     const policy = data.applied_policy
@@ -287,8 +434,19 @@
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
       const details = add(results,'details')
+      details.dataset.key = JSON.stringify([leg.strategy,leg.expiration,leg.contract_symbol,
+        leg.long_quote?.contract.contract_symbol,leg.short_quote?.contract.contract_symbol])
+      details.dataset.rank = index+1
+      details.dataset.pop = leg.net_probability_of_profit
       add(details,'summary','#'+(index+1)+'  '+label(leg.strategy)+'  ·  '+leg.expiration+
         '  ·  '+percent(leg.net_probability_of_profit)+' net POP  ·  '+money(leg.expected_net_pnl)+' expected')
+      if (feed) {
+        const prices = item.opportunity ?
+          'Long '+leg.long_quote.contract.contract_symbol+' ask '+money(leg.long_quote.ask)+
+          ' · Short '+leg.short_quote.contract.contract_symbol+' bid '+money(leg.short_quote.bid) :
+          leg.contract_symbol+' · Entry '+money(leg.entry_price)
+        add(details.querySelector('summary'),'span',prices,'legPrices')
+      }
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
         ' · Commission '+money(leg.commission_cost)+' · Expected return on risk '+percent(leg.expected_return_on_risk))
       if (item.opportunity) {
@@ -464,11 +622,16 @@
       field('Min DTE','min_dte',7)
       field('Max DTE','max_dte',60)
       settings()
-      note('Choose a strategy and expiration range. Short options require server permission. Unbounded losses are excluded.')
+      note('Type a ticker or change a filter to start live rankings. Short options require server permission.')
+      const pause = button(filters,'Pause live',pauseFeed)
+      pause.id = 'stopLive'
+      pause.hidden = true
+
     } else if (research[view]) {
       field(research[view][1],'key',view==='Market context'?'SPY':'')
     }
-    add(filters,'button',view==='Discovery'?'Scan':research[view]?'Load archive':'Refresh')
+    add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh')
+    if (view==='Discovery') add(filters,'button','Scan once').value = 'once'
     if (view==='Paper orders') orders()
     if (view==='Alerts') alerts()
     if (view==='Health') health()
@@ -484,7 +647,7 @@
     if (active==='Alerts') return alerts()
     if (active==='Health') return health()
     if (active==='Discovery') {
-      const symbol = args.get('symbol').toUpperCase()
+      const symbol = args.get('symbol').trim().toUpperCase()
       args.delete('symbol')
       const pop = 'minimum_probability_of_profit'
       args.set(pop,(Number(args.get(pop))/100).toFixed(4))
@@ -493,7 +656,13 @@
         return message('Check symbol and DTE range.',true)
       }
       const single = /^(long|short)_/.test(args.get('strategies'))
-      load('/api/v1/opportunities/'+(single?'standalone/':'')+symbol+'?'+args, discovery)
+      const suffix = (single?'standalone/':'')+symbol+'?'+args
+      if (event.submitter?.value==='once') return load('/api/v1/opportunities/'+suffix, discovery)
+      reset()
+      $('stopLive').hidden = false
+      message('Connecting to live discovery for '+symbol+'…')
+      feed = {symbol,url:'/api/v1/opportunities/live/'+suffix}
+      readFeed(feed)
     } else {
       const key = args.get('key')
       if (key==='.' || key==='..') return message('Invalid archive key.',true)
@@ -501,7 +670,7 @@
       load('/api/v1/research/'+path+'/'+encodeURIComponent(key)+(active==='Risk'?'/risk':''),render)
     }
   }
-  filters.oninput = reset
+  filters.oninput = () => active==='Discovery' ? queueFeed() : reset()
   for (const view of views) button(document.querySelector('nav'),view,()=>show(view))
   callback()
 })()

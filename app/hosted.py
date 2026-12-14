@@ -44,6 +44,8 @@ async def hosted(scope, receive, send):
         if message["type"] == "http.response.start":
             out = MutableHeaders(scope=message)
             out["Cache-Control"] = "private, no-store"
+            if out.get("content-type", "").startswith("text/event-stream"):
+                out["Cache-Control"] += ", no-transform"
             out["Referrer-Policy"] = "no-referrer"
             out["X-Content-Type-Options"] = "nosniff"
             out["X-Frame-Options"] = "DENY"

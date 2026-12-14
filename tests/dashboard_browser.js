@@ -3,6 +3,7 @@
   const original = window.originalFetch
   const check = (value, label) => { if (!value) throw Error(label) }
   const tick = () => new Promise(resolve => setTimeout(resolve,30))
+  const activeSubmit = form => form.querySelector('button[value="once"]') || undefined
   const get = id => document.getElementById(id)
   const nav = name => Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name).click()
   function layout(view) {
@@ -13,6 +14,16 @@
       if (bounds.width) check(bounds.left>=0 && bounds.right<=root.clientWidth+1,view+' control')
     }
   }
+  const streams = []
+  function pushFrame(index,symbol,pop,contract='C110') {
+    const stamp = new Date().toISOString()
+    const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
+      profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
+        {strategy:'long_call',contract_symbol:contract,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,valid_for:20})+'\n\n')
+    streams[index].stream.enqueue(frame.slice(0,12))
+    streams[index].stream.enqueue(frame.slice(12))
+  }
   let last, expired = false, preview, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
@@ -21,6 +32,12 @@
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
     if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (url.includes('/opportunities/live/')) {
+      const channel = {signal:options.signal}
+      streams.push(channel)
+      return new Response(new ReadableStream({start(stream){ channel.stream=stream }}),
+        {headers:{'Content-Type':'text/event-stream'}})
+    }
     if (failure && url.startsWith('/api/v1/opportunities/')) return failure
     if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
       quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
@@ -84,7 +101,7 @@
     form.elements.strategies.value = 'long_put'
     form.elements.minimum_probability_of_profit.value = '72.25'
     form.elements.maximum_loss.value = '340'
-    form.requestSubmit()
+    form.requestSubmit(activeSubmit(form))
     await tick()
     check(last.includes('minimum_probability_of_profit=0.7225') && last.includes('maximum_loss=340') &&
       !last.includes('research_mode'),'scan settings')
@@ -100,7 +117,7 @@
     layout('quote')
     form.elements.symbol.value = 'SPY'
     form.elements.strategies.value = 'bull_put'
-    form.requestSubmit()
+    form.requestSubmit(activeSubmit(form))
     await tick()
     get('results').querySelector('summary').click()
     press('Preview paper order')
@@ -128,7 +145,7 @@
       nav(view)
       if (view !== 'Health') {
         if (view !== 'Market context') form.elements.key.value = 'demo'
-        form.requestSubmit()
+        form.requestSubmit(activeSubmit(form))
       }
       await tick()
       check(get('results').textContent.includes(expected),view)
@@ -149,7 +166,7 @@
       observation_reasons:['underlying_observation_stale'],reasons:['no_eligible_underlying_observation']}},
       {status:503,headers:{'X-Discovery-Session':'closed','X-Discovery-Next-Open':'2026-12-14T14:30:00Z',
       'X-Discovery-Stale-At':'2026-12-12T00:59:59.802Z'}})
-    form.requestSubmit()
+    form.requestSubmit(activeSubmit(form))
     await tick()
     for (const text of ['session is closed','2026-12-12 00:59:59 UTC','Next scheduled open'])
       check(get('status').textContent.includes(text),'503 '+text)
@@ -157,15 +174,48 @@
     layout('stale')
     failure = Response.json({detail:{code:'market_data_quality_rejected',reasons:['chain_delayed']}},
       {status:503,headers:{'X-Discovery-Session':'open'}})
-    form.requestSubmit()
+    form.requestSubmit(activeSubmit(form))
     await tick()
     check(get('status').textContent.includes('delayed data') &&
       !get('status').textContent.includes('closed'),'delayed feed')
     failure = new Response('upstream-private-data',{status:503})
-    form.requestSubmit()
+    form.requestSubmit(activeSubmit(form))
     await tick()
     check(get('status').textContent.includes('temporarily unavailable') &&
       !get('results').textContent,'upstream fallback')
+    failure = null
+    form.elements.strategies.value = 'long_call'
+    const type = symbol => {
+      form.elements.symbol.value = symbol
+      form.elements.symbol.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+    type('Q')
+    type('QQ')
+    type('qqq')
+    await new Promise(resolve=>setTimeout(resolve,720))
+    check(streams.length===1 && last.includes('/live/standalone/QQQ?'),'automatic subscription')
+    pushFrame(0,'QQQ',.52)
+    await tick()
+    get('results').querySelector('summary').click()
+    pushFrame(0,'QQQ',.69)
+    await tick()
+    check(get('results').querySelector('details').open && get('results').textContent.includes('69.00%') &&
+      !get('results').textContent.includes('52.00%') &&
+      get('results').textContent.includes('POP +17 pp'),'open row updates')
+    pushFrame(0,'QQQ',.48,'C115')
+    await tick()
+    check(!get('results').querySelector('details').open && !get('results').textContent.includes('C110'),'replacement')
+    layout('live')
+    type('SPY')
+    check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')
+    press('Start live')
+    await tick()
+    pushFrame(0,'QQQ',.81)
+    pushFrame(1,'SPY',.57)
+    await tick()
+    check(get('results').textContent.includes('57.00%') && !get('results').textContent.includes('QQQ'),'late response')
+    press('Pause live')
+    check(streams[1].signal.aborted && !get('results').textContent,'pause')
     expired = true
     nav('Alerts')
     await tick()

@@ -7,6 +7,7 @@ from app.api.routes.paper import router as paper_router
 from app.api.routes.alerts import router as alerts_router
 from app.api.routes.research import router as research_router
 from app.api.routes.market_data import router as market_data_router
+from app.api.routes.live import router as live_router
 from app.api.routes.opportunities import router as opportunities_router
 
 
@@ -25,6 +26,7 @@ app.include_router(paper_router)
 app.include_router(alerts_router)
 app.include_router(research_router)
 app.include_router(market_data_router)
+app.include_router(live_router)
 app.include_router(opportunities_router)
 
 

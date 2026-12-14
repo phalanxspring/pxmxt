@@ -104,3 +104,7 @@ Use https://api.nasdaq.it.com/dashboard for the single running application. The 
 ## Discovery availability
 
 The hosted dashboard distinguishes stale underlying observations from other service failures. After-hours scans can still reject stale data by design. See documents 10 and 16.
+
+## Automatic discovery
+
+The hosted dashboard now streams periodic ranked snapshots on ticker and filter edits. See document 16 for controls and document 10 for tests. Authenticated tunnel timing and real market-hour feed behavior remain to be observed.

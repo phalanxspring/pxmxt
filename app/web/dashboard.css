@@ -50,3 +50,9 @@ summary{padding-block:9px}
 #login #signin{margin:0 0 20px}
 #manual button{background:#36555f}
 #login details{padding-bottom:0}
+#status.streaming{color:#006759;font-weight:600}
+#status.streaming::before{content:'●';margin-right:8px}
+#stopLive{background:#36555f}
+#filters button[value=once]{color:#006759;background:#d2eee7}
+.legPrices{display:block;color:#48636b;font-size:14px;font-weight:500;margin:4px 0 0 18px}
+.movement{display:inline-block;background:#d2eee7;color:#00594e;font-size:13px;padding:3px 9px;border-radius:6px;margin:4px 0 0 18px}
