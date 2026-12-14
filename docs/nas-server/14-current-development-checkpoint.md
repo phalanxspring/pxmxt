@@ -176,3 +176,7 @@ QQQ regular-session read-only collection authorized at five-minute cadence inclu
 ## L.41 research checkpoint
 
 Research → Model Lab reads archived QQQ snapshots only. Latest sample advances the observation. Collection remains independent of sign-in. No new broker scopes, data sources or trading authorizations. Prior to the first sample the lab waits. See documents 10, 12 and 16 for validation, assumptions and coverage.
+
+## L.51 checkpoint
+
+Use Research → AI Research for inference telemetry and QQQ background reviews. Discovery displays row-level Qwen tags and Holdings shows trend and reason indicators. Research remains read-only. See documents 10, 12 and 16 for test evidence, operational assumptions and limits. Authorization remains unchanged for Schwab and execution.

@@ -69,6 +69,14 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/ai-research') {
+      const memory={total:1,matched:1,abstained:0,positive:1,compared:0,strategies:{long_call:{count:1,positive:1,net:2}}}
+      return Response.json({state:'running',failures:0,stats:{active:0,calls:1,types:{challenge:1},p95:1.5,rate:25,failed:0},
+        performance:memory,reviews:[{at:new Date().toISOString(),pick:1,veto:0,initial:1,focus:'exposure',headlines:[],memory,
+          rows:[{strategy:'long_call',rank:1,strength:'exposure',concern:'loss',loss:200,probability:.6,expectancy:5,dte:3}]}],
+        briefs:[{kind:'regime',theme:'event',days:30,at:new Date().toISOString(),memory,change:1.3,regime:'rising',
+          headline:1,event:'policy',headlines:[{time:new Date().toISOString(),title:'<img> news'}]}]})
+    }
     if (url.startsWith('/dashboard/model-lab?')) {
       const metrics={pop:.65,sampling_error:.009,expiry:15,managed:10,target:.35,stop:.1,hours:7,touch:.5,downside:-50}
       return Response.json({state:'archived',slot:100,recent:[[100,new Date().toISOString(),1]],prices:[{contract:'QQQ',bs:1,crr:1,midpoint:.95,blend:null}],spot:525,at:new Date().toISOString(),
@@ -437,12 +445,13 @@
       expiry:'2027-01-15T21:00:00Z',curves:[[0,10,20],[0,0,-10],[0,-15,-40]]}}))
     send(stale)
     send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss',
-      context_used:true,emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
+      context_used:true,notes:Array(25).fill('PE'),emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
     await tick()
     const full = desk.querySelector('.liveReview').textContent
     check(full.includes('Qwen favors #25') && full.includes('maximum loss is $240.00 lower') &&
       full.includes('24.00 percentage points lower') && full.includes('Reviewed 25') &&
       full.includes('Stale · View only') && locked(),'full stale comparison')
+    check(desk.querySelectorAll('.rowAssessment').length===25,'individual notes')
     check(desk.querySelectorAll('.comparison').length===25 &&
       desk.querySelector('.chosen .aiCell').textContent.includes('Pick') &&
       desk.querySelector('div[data-rank="12"] .comparison').textContent.includes('$130.00 higher'),'row explanations')
@@ -524,6 +533,11 @@
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
+    nav('AI Research')
+    await tick()
+    check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')
+    for (const section of desk.querySelectorAll('.aiReport,.aiReport details')) section.open=true
+    layout('AI Research')
     nav('Model Lab')
     await tick()
     check(desk.textContent.includes('Qwen highlights') && desk.textContent.includes('Bates 55.00%'),'model comparison')

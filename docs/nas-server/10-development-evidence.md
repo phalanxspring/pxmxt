@@ -349,3 +349,9 @@ From 3c260c3. Isolated synthetic run passed 19 focused checks and 18,892 full te
 ## L.34–41 validation from 454f558
 
 Private isolated runs with fake market, auth and model responses. Fixed a syntax error in the initial path module. Final 20 focused checks passed. Full Python regression 18,902 passed, 25 subtests passed, two dependency warnings, 132.93 seconds. Firefox Model Lab test passed at 320, 768 and 1280 pixels. Node forecast suite passed all eight strategies. Synthetic 60-day two-leg run took 1.377 seconds for four 10,000-path scenarios with 83 pre-expiration checks. Separate synthetic fill tool verified the sample floor, rejection of duplicates, 120 training samples and 30 held-out labels. No live account, Schwab or model calls. No performance improvement established. Evidence in ~/Downloads/l34-41.txt.
+
+## L.42–51 validation from 1bb13a1
+
+Private endpoint advertised Qwen3-14B, max context 32768, loaded context 8192. Synthetic 64-token request 1.80s, paired requests 1.92s each. Context-enabled 25-row review 3.86s, separated three-stage review 8.84s. Concurrent live request initially 5.31s exceeded the former five-second budget. Increased to 6.5s capped by remaining refresh time, freshness and authentication deadlines. Concurrent retest returned all 25 row tags in 4.37s and three background passes in 8.08s. Saved synthetic decision and validated veto, regime response and five transport observations in isolated storage. No real brokerage data used.
+
+Fixed test fixture attribute mismatch (asset). Final isolated suite 18,917 passed, 25 subtests, two dependency warnings in 133.25s. Focused 71 passed. Firefox synthetic checks passed at 320/768/1280 and Node ticket tests passed for eight strategies. Compared candidate files against tested copies. No broker execution. Terminal evidence in ~/Downloads/l42-51.txt.

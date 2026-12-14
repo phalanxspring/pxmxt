@@ -65,6 +65,11 @@ async def _select(model, evidence, regime, *, endpoint="http://127.0.0.1:1234/v1
 
 
 async def _completion(endpoint, request):
+    from app.services.inference_stats import measured
+    return await measured(_send,endpoint,request)
+
+
+async def _send(endpoint, request):
     """Bounded transport shared by offline evidence and live comparisons."""
     from ipaddress import ip_address, ip_network
     from urllib.parse import urlsplit
@@ -75,7 +80,7 @@ async def _completion(endpoint, request):
             or endpoint != f"http://{host}:1234/v1"):
         raise ValueError("Expected private inference endpoint")
     # Live comparisons can also include bounded public headlines as untrusted data.
-    async with httpx.AsyncClient(trust_env=False, timeout=3) as client:
+    async with httpx.AsyncClient(trust_env=False, timeout=12 if request.get("max_tokens",0)>80 else 3) as client:
         async with client.stream("POST", endpoint + "/chat/completions",
                                  json=request, headers={"Accept-Encoding": "identity"}) as reply:
             reply.raise_for_status()
@@ -84,7 +89,7 @@ async def _completion(endpoint, request):
                 if len(data) + len(chunk) > 16384:
                     raise ValueError("Oversized inference")
                 data.extend(chunk)
-    return json.loads(data)["choices"][0]["message"]["content"]
+    return json.loads(data)
 
 
 def _evidence(rank, item):

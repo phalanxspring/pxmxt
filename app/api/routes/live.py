@@ -143,8 +143,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     if context is not None and min(refresh,deadline-time.time())>2:
                         news = await discovery_news.headlines(symbol,result.evaluated_at)
                         context["headlines"] = [x["title"] for x in news]
-                    budget = min(5 if context else 4.5, deadline-time.time())
-                    if preview and preview["next_open"]:
+                    budget = min(6.5 if context else 4.5, deadline-time.time())
+                    if refresh > 0:
                         budget = min(budget, refresh-(loop.time()-started))
                     if budget > 0:
                         review = await asyncio.wait_for(live_analysis.analyze(

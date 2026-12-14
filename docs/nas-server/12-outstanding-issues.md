@@ -118,3 +118,7 @@ Verify the first regular-session QQQ retrieval and follow-up in the collector pa
 ## L.34–L.41 limitations
 
 Research rollout only. Verify session coverage, private inference, rate and dividend assumptions, holdouts and prospective error before changing production rankings. IV and jump stresses are uncalibrated. There is no event calendar feed or verified empirical fill cohort. Exposure to early exercise and missing settlement labels remain open. SVI fits may be sparse, HAR and GARCH require long uninterrupted collection. Blending price marks cannot establish the real-world probability of a profitable exit. No trade execution.
+
+## L.51 validation gaps
+
+Confirm actual session sampler, local inference and subsequent marks after sufficient collector history. Synthetic inference tests establish connectivity and response shape only. The two concurrent request test does not establish sustained capacity. Background jobs may miss a window if the model, credentials, market data or host are unavailable. Single-model reviewers can share biases. Public ticker headlines are incomplete, and regime inference is limited to short-window movement. No weight training, realized trading results or automatic order generation.

@@ -171,6 +171,15 @@ def evaluate(snapshot, previous, now):
             metrics["declining"] = bool(old.get("signal") not in (None, "unavailable") and (
                 (len(recent) >= 2 and recent[-2] > 0 >= pnl) or
                 (len(recent) == 3 and recent[0] > recent[1] > pnl)))
+            streak = old.get("valid_streak",0) if old.get("signal") not in (None,"unavailable") else 0
+            if len(recent)==3 and not metrics["related"] and streak>=2:
+                # Only share a direction and a bounded fraction, never account amounts.
+                metrics["trend"] = "up" if recent[-1]>recent[0] else "down" if recent[-1]<recent[0] else "flat"
+                peak = max(recent)
+                if peak>0:
+                    metrics["giveback_pct"] = round(100*min(1,(peak-pnl)/peak),1)
+            if metrics.get("giveback_pct",0)>=50 and metrics.get("trend")=="down":
+                metrics["declining"] = True
             exit_side = "bid" if size > 0 else "ask"
             available = contract[exit_side+"_size"] or 0
             favorable = (contract[exit_side]-avg)*size > 0
@@ -183,7 +192,8 @@ def evaluate(snapshot, previous, now):
                          value=float(h.market_value) if h.market_value is not None else None, pnl=pnl, strike=strike,
                          expiry=option.expiration.isoformat() if option else None,
                          contract=contract, underlying=underlying, metrics=metrics, until=until,
-                         prices=prices, profits=profits, signal=signal, why=why, ai=None))
+                         prices=prices, profits=profits, signal=signal, why=why, ai=None,
+                         valid_streak=min(3,streak+1) if not reason else 0))
     if skipped:
         for row in rows:
             row.update(signal="unavailable", why="Incomplete inventory. Review missing positions.")
@@ -192,6 +202,8 @@ def evaluate(snapshot, previous, now):
 
 def assess(m):
     """Illustrative review thresholds on signed premium changes, never trade instructions."""
+    if m.get("giveback_pct",0)>=50 and m.get("trend")=="down":
+        return "close", "At least half the recent open profit has eroded across three samples."
     if m["declining"]:
         return "close", "Open P/L fell twice in succession or crossed from profit to zero or loss."
     if m["dte"] == 0:
@@ -222,13 +234,17 @@ async def review(rows, offset=0):
     if not live_analysis._capacity.acquire(blocking=False):
         return
     try:
-        schema = dict(type="object", additionalProperties=False, required=["reviews"], properties={
+        schema = dict(type="object", additionalProperties=False, required=["reviews","reasons"], properties={
+            "reasons":dict(type="array",minItems=len(group),maxItems=len(group),
+                           items=dict(type="string",enum=["trend","liquidity","expiry","profit","exposure","uncertain"])),
             "reviews":dict(type="array", minItems=len(group), maxItems=len(group),
                            items=dict(type="string", enum=["monitor","close","roll"]))})
         task = dict(model=live_analysis.MODEL, temperature=0, max_tokens=150,
                     response_format=dict(type="json_schema", json_schema=dict(
                         name="position_review", strict=True, schema=schema)), messages=[
                         dict(role="system", content=(
+                            "Give one reason tag per row. trend spans three observations. giveback_pct is the "
+                            "percentage of the recent positive peak lost, capped at 100. Missing is unknown. "
                             "Review each row in order. Classify as monitor, close review or roll review. "
                             "Return one label per row. No execution. move is percent underlying change, "
                             "distance is percent above strike, return_pct is signed mark change versus "
@@ -238,10 +254,14 @@ async def review(rows, offset=0):
                             "leg based on price alone.")),
                         dict(role="user",content=json.dumps([r["metrics"] for r in group],allow_nan=False))])
         raw = await asyncio.wait_for(live_analysis._completion(f"http://{host}:1234/v1", task), 5)
-        labels = json.loads(raw)["reviews"]
+        reply = json.loads(raw)
+        labels = reply["reviews"]
+        reasons = reply.get("reasons",[])
+        if not isinstance(reasons,list) or len(reasons)!=len(group):
+            reasons = [None]*len(group)
         if not isinstance(labels, list) or len(labels) != len(group):
             return
-        for row, label in zip(group, labels):
+        for row, label, reason in zip(group, labels, reasons):
             m = row["metrics"]
             if label not in ("monitor", "close", "roll") or row["until"] <= time.time():
                 continue
@@ -250,6 +270,11 @@ async def review(rows, offset=0):
             if m["related"] and label != "monitor" and row["signal"] == "monitor":
                 continue
             row["ai"] = label
+            if reason in ("trend","liquidity","expiry","profit","exposure","uncertain"):
+                if ((reason=="expiry" and m["dte"] is None) or
+                        (reason=="trend" and "trend" not in m and not m["declining"])):
+                    reason="uncertain"
+                row["ai_reason"] = reason
     except Exception:
         pass  # No inferred model opinion on timeout or malformed output.
     finally:
@@ -298,7 +323,8 @@ class Monitor:
                 self.events.insert(0, dict(kind=kind, symbol=row["symbol"], at=report["at"],
                     pnl=row["pnl"], previous=row["profits"][-2][1] if len(row["profits"])>1 else None,
                     side=side, price=row["contract"][side], related=m["related"],
-                    signal=row["signal"], ai=row["ai"], why=row["why"]))
+                    signal=row["signal"], ai=row["ai"], why=row["why"],
+                    ai_reason=row.get("ai_reason"),giveback=m.get("giveback_pct")))
         self.events = self.events[:100]
         self.active = current
 

@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -36,6 +36,7 @@
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
+    'AI Research':'M4 18V7h16v11H4zM8 11h8m-8 3h5M12 4v3',
     'Model Lab':'M3 20h18M5 17V9m5 8V4m5 13V7m5 10v-5',
     'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
     'Strategy Backtesting':'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
@@ -254,7 +255,9 @@
       add(card,'strong',gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
       add(card,'p',e.symbol+' · '+watchTime(e.at)+' · '+(current?'Still detected':'Historical'))
       add(card,'p','Open P/L '+(e.previous==null?'':money(e.previous)+' → ')+money(e.pnl)+' · '+e.side+' '+money(e.price))
-      if (!gain) add(card,'p','P/L fell twice in succession or crossed from profit to zero or loss. Further losses are uncertain.')
+      if (!gain) add(card,'p',e.why || 'P/L fell twice in succession or crossed from profit to zero or loss.')
+      if (e.giveback!=null) add(card,'p',e.giveback+'% of recent open profit lost at observation (capped at 100%)')
+      if (e.ai && e.ai_reason) add(card,'p','Qwen focus at observation · '+label(e.ai_reason))
       if (e.related) add(card,'p','Individual leg only. Review all related positions together.','amber')
       add(card,'p','Python · '+watchLabels[e.signal]+'   /   Qwen · '+(watchLabels[e.ai] || 'Unavailable'))
       if (row) button(card,'View holding',()=>{currentHolding=e.symbol;show('Holdings')}).dataset.focus='event'+i
@@ -286,6 +289,10 @@
     add(advice,'strong','Python · '+watchLabels[row.signal])
     add(advice,'p',row.why)
     add(advice,'strong','Qwen · '+(watchLabels[row.ai] || (row.signal==='unavailable'?'Paused':'Unavailable for this sample')),'aiCell')
+    if (row.ai && row.ai_reason) add(advice,'p','Qwen focus · '+label(row.ai_reason))
+    if (row.signal!=='unavailable' && m.trend) add(advice,'p','Three-sample P/L trend · '+m.trend+
+      (m.giveback_pct==null?'':' · '+m.giveback_pct+'% of recent positive peak lost (capped at 100%)'))
+    if (row.ai && row.ai!==row.signal) add(advice,'p','Python and Qwen differ. Review the exposure and current quotes.','amber')
     if (m.related) add(advice,'p','Related holdings detected. A leg’s result does not establish profit for a spread.','amber')
     const graphs=add(watchBox,'div',null,'holdingPlots')
     for (const [name,series,spot] of [[row.root+' midpoint',row.prices,true],['Open P/L',row.profits,false]]) {
@@ -870,6 +877,17 @@
       if (!box) continue
       box.querySelector('.pending')?.remove()
       if (!box.querySelector('.comparison')) add(box,'p','No verified preference for this snapshot.')
+      if (review.source==='qwen' && review.notes?.length===review.count && all[index]) {
+        const code=review.notes[index], row=all[index]
+        const factors={P:'Net POP '+percent(row.net_pop),E:'Expected P/L '+money(row.expected_net_pnl),
+          L:'Maximum loss '+money(row.maximum_loss),N:'Inconclusive'}
+        if (typeof code==='string' && /^[PELN]{2}$/.test(code)) {
+          const assessment=add(box,'div',null,'rowAssessment')
+          add(assessment,'strong','Qwen · Individual review')
+          add(assessment,'p','Relative strength · '+factors[code[0]])
+          add(assessment,'p','Concern · '+factors[code[1]])
+        }
+      }
       renderContext(detail,current.details?.[index],review)
     }
     if (ticket) ticketReview(ticket)
@@ -2249,7 +2267,92 @@
     add(guide,'p','P/L is the average for one position at archived terms. Managed exits use model marks less the observed half-spread and matching closing fees. Unresolved paths settle at intrinsic value. Mean time includes closed hours on paths hitting the profit target first. A target needs finite positive max profit. Strike touches are sampled before expiry. Worst mark P5 is the fifth percentile of the lowest observed managed P/L.')
     add(guide,'p','Zero rates and dividends. Constant IV starts from mean leg IV. Heston uses mean reversion 3, long-run variance equal to initial variance, volatility of variance 0.35 and correlation −0.65. Merton adds 2 jumps per year or 12 under elevated risk, with log jump mean −2.5% and standard deviation 4%. Bates combines both effects. The event setting is manual. No exercise, assignment or guaranteed fills.')
   }
+  function researchAI() {
+    add(filters,'button','Refresh research','primary')
+    return load('/dashboard/ai-research',drawAI)
+  }
+  function drawAI(data) {
+    const {stats:s,performance:p}=data
+    const time=t=>t?stamp(new Date(t*1000).toISOString()):'—'
+    const pick=i=>i?'#'+i:'None'
+    add(results,'h2','QQQ · Research desk')
+    note('Background worker · '+data.state+' · '+data.failures+' failed cycles since restart')
+    if (data.last_error) note('Last failed cycle · '+time(data.last_error.at)+' · '+data.last_error.category)
+    stats({'Active requests':s.active,'Model calls':s.calls,'Transport failures':s.failed,
+      'P95 latency':s.p95==null?'—':s.p95+' s','Output tokens / s':s.rate})
+    const activity=add(results,'details')
+    add(activity,'summary','Inference activity · Last '+time(s.last))
+    add(activity,'p','Most recent 256 requests since restart. Throughput includes request overhead. Transport success does not establish a valid model choice.')
+    if (s.calls) table(['Request','Count'],Object.entries(s.types),activity)
+    add(results,'h2','Three-pass reviews · Archived QQQ')
+    note('The analyst chooses a strength. A separate risk pass can veto one rank without seeing the first pick. The final pass can abstain. All three use the same local model.')
+    const issues={coverage:'Check sample size and missed follow-ups before comparing strategies.',
+      losses:'Examine negative changes and loss size alongside the positive rate.',
+      dispersion:'Compare the model errors against the prior midpoint baseline.',
+      event:'Review the selected headline and its timestamp before interpreting the move.',
+      uncertain:'The available evidence does not support a clear interpretation.'}
+    if (!data.reviews.length) note('Waiting for a ranked regular-session sample and a completed review.')
+    for (const r of data.reviews) {
+      const box=add(results,'details',null,'aiReport')
+      add(box,'summary',stamp(r.at)+' · '+r.rows.length+' reviewed · '+(r.pick?'Final #'+r.pick:'Abstained'))
+      add(box,'p','Analyst '+pick(r.initial)+' · Risk veto '+pick(r.veto)+' · Final '+pick(r.pick)+' · Focus '+label(r.focus))
+      const selected=r.rows.find(row=>row.rank===r.pick)
+      if (selected) {
+        add(box,'strong',label(selected.strategy)+' · '+selected.dte+' DTE')
+        const prior=r.memory.strategies[selected.strategy]
+        add(box,'p',prior?prior.positive+' of '+prior.count+' earlier matched picks in this strategy had a positive five-minute mark.':'No prior matched picks for this strategy.')
+        add(box,'p',r.outcome==null?'Five-minute outcome pending or unmatched.':
+          'Five-minute change '+money(r.outcome)+' · Original #1 '+money(r.baseline))
+      }
+      for (const row of r.rows) {
+        const detail=add(box,'details')
+        add(detail,'summary','#'+row.rank+' · '+label(row.strategy)+' · '+row.dte+' DTE · '+label(row.strength)+' / '+label(row.concern))
+        const strengths={probability:'Modeled probability of profit '+percent(row.probability),
+          expectancy:'Expected expiration P/L '+money(row.expectancy),exposure:'Maximum modeled loss '+money(row.loss),
+          uncertain:'No clear advantage identified'}
+        const risks={loss:'Review the maximum loss of '+money(row.loss)+' against expected P/L of '+money(row.expectancy)+'.',
+          liquidity:'Displayed opening size '+row.size+' with combined bid/ask width '+money(row.spread)+' per share. Recheck executable prices.',
+          expiry:row.dte+' calendar days remaining. Reassess time value and exercise exposure.',
+          event:'Review the associated headlines before relying on the model assumptions.',
+          payoff:'Compare expected P/L of '+money(row.expectancy)+' with the modeled loss limit of '+money(row.loss)+'.',
+          uncertain:'Evidence is inconclusive. Reassess after the next observation.'}
+        add(detail,'p','Analyst · '+strengths[row.strength])
+        add(detail,'p','Risk review · '+risks[row.concern])
+        add(detail,'small','POP '+percent(row.probability)+' · EV '+money(row.expectancy)+' · Max loss '+money(row.loss))
+      }
+      for (const n of r.headlines) add(box,'p',stamp(n.time)+' · '+n.title)
+    }
+    add(results,'h2','Five-minute outcomes · 30 days')
+    if (p) {
+      stats({'Reviews':p.total,'Abstained':p.abstained,'Matched':p.matched,'Unmatched':p.total-p.abstained-p.matched,
+        'Positive':p.positive,'Beat #1':p.compared?p.beat_first+' / '+p.compared:'—'})
+      note('Changes use archived entry prices and later midpoints. Only different picks with both marks are compared. Overlapping observations are possible. These results do not measure fills or expiration accuracy.')
+      if (p.cases?.length) {
+        const cases=add(results,'details')
+        add(cases,'summary','Recent matched examples used for research memory')
+        table(['Scored','Strategy','Analyst','Risk','Change'],p.cases.map(c=>[time(c.time),label(c.strategy),label(c.strength),label(c.concern),money(c.change)]),cases)
+      }
+      if (p.matched) table(['Strategy','Matched','Positive','Mean change'],Object.entries(p.strategies).map(
+        ([name,v])=>[label(name),v.count,v.positive,money(v.net/v.count)]))
+    }
+    add(results,'h2','Latest scheduled reports')
+    note('Session updates use 15-minute spot changes. Headline categories are model interpretations, not a verified event calendar.')
+    if (!data.briefs.length) note('No session, pre-open, closing, overnight or weekly reports yet.')
+    for (const b of data.briefs) {
+      const card=add(results,'article',null,'panel')
+      add(card,'h3',label(b.kind)+' · '+stamp(b.at))
+      add(card,'p','Qwen focus · '+label(b.theme)+' · '+b.days+'-day window · '+b.memory.matched+' matched reviews')
+      if (issues[b.theme]) add(card,'p',issues[b.theme])
+      if (b.change!=null) add(card,'p','Underlying '+b.change+'% in 15 minutes · '+b.regime)
+      if (b.pricing) add(card,'p','Mean price error across '+b.pricing.pairs+' pairs · Black–Scholes '+money(b.pricing.bs)+' · Tree '+money(b.pricing.tree)+' · Prior midpoint '+money(b.pricing.midpoint))
+      if (b.memory.matched) add(card,'p',b.memory.positive+' positive marks · Mean change '+money(b.memory.net/b.memory.matched))
+      const n=b.headlines[b.headline-1]
+      if (n) add(card,'p',b.event+' · '+stamp(n.time)+' · '+n.title)
+      else if (['regime','preopen'].includes(b.kind)) add(card,'p','No relevant headline selected.')
+    }
+  }
   function researchTools(view) {
+    if (view==='AI Research') return researchAI()
     if (view==='Model Lab') return labControls()
     field('Symbol','symbol',recent[0]?.symbol || 'QQQ')
     const symbol=filters.elements.symbol
@@ -2293,6 +2396,7 @@
       'Compare Qwen picks with their alternatives by strategy and day. Stale previews remain unscored.')
   }
   function runResearch(args) {
+    if (active==='AI Research') return load('/dashboard/ai-research',drawAI)
     if (active==='Model Lab') {
       if (filters.dataset.snapshot) args.set('slot',filters.dataset.snapshot)
       return load('/dashboard/model-lab?'+args,labResults)

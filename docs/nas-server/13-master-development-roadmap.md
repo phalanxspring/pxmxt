@@ -419,3 +419,7 @@ L.32 initial unattended collection and five-minute comparisons implemented. L.33
 ## L.34–L.41 research implementation
 
 Implemented sampled SVI slices, session-aware managed paths, HAR/GARCH estimators, Heston/Merton/Bates stresses, liquidity diagnostics and offline fill analysis, forward-scored price ensemble, and Model Lab with Qwen-assisted comparison. See documents 12 and 16 for calibration gaps. Promotion to Discovery or Holdings remains subject to prospective tests and review.
+
+## L.42–51 research release
+
+Added transport measurements, per-opportunity comparisons, independent risk prompts, veto-constrained consolidation, private research memory, prospective midpoint comparisons, scheduled background jobs, regime and headline classification, holdings trend assessments and AI Research. Next measure session reliability, outcome coverage and comparative error before any ranking change.

@@ -148,3 +148,18 @@ async def model_lab(rank: int = 1, target: int = 50, stop: int = 50,
         raise HTTPException(503,"Research unavailable") from None
     finally:
         _lab_slot.release()
+
+
+@router.get("/ai-research")
+def ai_dashboard(claims: dict = Depends(get_current_user)):
+    from app.services.ai_research import research
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    try:
+        return JSONResponse(research.dashboard(),headers={"Cache-Control":"private, no-store"})
+    except Exception:
+        raise HTTPException(503,"AI research unavailable") from None

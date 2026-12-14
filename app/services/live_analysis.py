@@ -20,7 +20,12 @@ class Comparison(BaseModel):
     compare_rank: int = Field(ge=1, le=MAX_REVIEW)
 
 
+ATTRIBUTES = {"P":"probability", "E":"expectancy", "L":"exposure", "N":"uncertain"}
+NOTES = [a+b for a in ATTRIBUTES for b in ATTRIBUTES if a!=b or a=="N"]
+
+
 class ContextComparison(Comparison):
+    notes: list[str] = Field(default_factory=list,max_length=25)
     emphasis: Literal["volume", "open_interest", "pressure", "depth", "flow", "news", "none"]
 
 
@@ -50,7 +55,13 @@ async def _choose(rows, prior, host, stale, context):
         schema["properties"][key].update(maximum=len(rows))
     extra = ""
     if context:
+        schema["properties"]["notes"] = dict(type="array",minItems=len(rows),maxItems=len(rows),
+            items=dict(type="string",enum=NOTES))
+        schema["required"].append("notes")
         extra = (
+            "For notes return one two-letter code per row in original order. "
+            "First letter is relative strength, second is independent concern. "
+            "P=profit probability, E=expected net pnl, L=max loss (smaller is better), N=uncertain. "
             "Use market evidence in your preferences. Legs correspond to each rank in order: "
             "[zero-based expiry group, signed contract IDs (positive long, negative short)]. "
             "Contracts=[id,strike,volume,open interest,displayed bid-minus-ask size imbalance %, "
@@ -64,7 +75,7 @@ async def _choose(rows, prior, host, stale, context):
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
     request = dict(
-        model=MODEL, temperature=0, max_tokens=80,
+        model=MODEL, temperature=0, max_tokens=160 if context else 80,
         response_format={"type":"json_schema","json_schema":{
             "name":"comparison", "strict":True, "schema":schema}},
         messages=[
@@ -110,6 +121,8 @@ async def analyze(rows, previous, *, stale=False, context=None):
         choice = await _choose(rows, {_match(x): x for x in previous}, host, stale, context)
         result = summary(rows, previous, choice)
         if context:
+            if len(choice.notes)==len(rows) and all(n in NOTES for n in choice.notes):
+                result["notes"] = choice.notes
             index = {"volume":2, "open_interest":3, "pressure":4, "depth":5, "flow":6}
             factor = choice.emphasis
             ids = context["legs"][choice.preferred_rank-1][1:]
