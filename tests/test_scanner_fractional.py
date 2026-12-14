@@ -62,7 +62,12 @@ def test_fractional_time_reaches_all_models(strategy):
 
     assert pricing.call_count == 2
     assert all(call.args[3] == expected for call in pricing.call_args_list)
-    assert pop.call_count == 2
+    # Gross and net break-even calls plus the distinct expiry thresholds.
+    strikes = {opportunity.short_quote.contract.strike}
+    if strategy in ("bull_call","bear_put"):
+        strikes.add(opportunity.long_quote.contract.strike)
+    assert pop.call_count == 2 + len(strikes)
+    assert strikes <= {call.kwargs["breakeven"] for call in pop.call_args_list}
     assert all(call.kwargs["time_to_expiry"] == expected for call in pop.call_args_list)
     assert ev.call_args.kwargs["time_to_expiry"] == expected
     assert result.diagnostics.evaluated_pair_count == 1

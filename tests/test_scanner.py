@@ -262,3 +262,19 @@ def test_scanner_probability_uses_interpolated_volatility(sample_chain):
         assert opportunity.probability_volatility == pytest.approx(
             (long_iv + short_iv) / 2
         )
+
+
+def test_expiry_thresholds(sample_chain):
+    from math import log, sqrt
+    from statistics import NormalDist
+    chain,now=sample_chain
+    for row in scan_opportunities(chain,min_volume=0,min_open_interest=0,now=now):
+        t=row.expiration_timing.time_to_expiry
+        def below(k):
+            return NormalDist().cdf((log(k/100)+.25**2*t/2)/(.25*sqrt(t)))
+        short=row.short_quote.contract.strike
+        long=row.long_quote.contract.strike
+        zero=below(min(long,short)) if row.strategy.endswith("call") else 1-below(max(long,short))
+        maximum=1-below(short) if row.strategy.startswith("bull") else below(short)
+        assert row.worthless_probability==pytest.approx(zero)
+        assert row.max_profit_probability==pytest.approx(maximum)

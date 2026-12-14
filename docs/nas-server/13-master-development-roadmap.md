@@ -437,3 +437,7 @@ Added transport measurements, per-opportunity comparisons, independent risk prom
 | L.66–67 | Research → Operations dashboard, citation regression cases and statistical gates for manual review |
 
 Future work includes independently measured remote GPU utilization, a second-model comparison, richer document extraction and prospective validation. No upgrade or automatic promotion authorized.
+
+### Discovery usability · 2026-12-14
+
+Added within-scan pinning and reranking, threshold probabilities for worthless expiry and maximum profit, a confirmed paper-only vertical ticket and expandable grouped positions. Further work could add explicit external execution linkage, historical simulation exits and model comparison across snapshots with synchronized market marks.

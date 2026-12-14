@@ -139,6 +139,8 @@ class SpreadOpportunityResponse(BaseModel):
     )
     economics: SpreadEconomicsResponse
 
+    worthless_probability: float | None = Field(default=None,ge=0,le=1)
+    max_profit_probability: float | None = Field(default=None,ge=0,le=1)
     probability_volatility: float
 
     expected_gross_pnl: float

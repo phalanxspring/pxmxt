@@ -78,18 +78,28 @@ def price(ticket, factory):
             raise HTTPException(409, "Inconsistent premium")
         return dict(net_credit=str(credit), max_loss=leg.economics.net_max_loss,
                     opening_fees=leg.commission_cost, buy_ask=buy.ask, sell_bid=sell.bid,
-                    long_strike=buy.contract.strike, short_strike=sell.contract.strike,
+                    long_bid=buy.bid, short_ask=sell.ask, long_strike=buy.contract.strike, short_strike=sell.contract.strike,
                     oldest_observation=min(times).isoformat(), evaluated_at=now.isoformat())
     raise HTTPException(409, "No eligible match under paper policy")
 
 
 @router.post("/preview")
 def preview(ticket: Ticket, owner: Owner, session: Database, factory: Factory):
+    return create_preview(ticket,owner,session,factory)
+
+
+def create_preview(ticket,owner,session,factory,limit_cents=None):
     quote = price(ticket, factory)
+    if limit_cents is not None:
+        direction = 1 if ticket.strategy in ("bull_put","bear_call") else -1
+        if Decimal(quote["net_credit"])*100 < direction*limit_cents:
+            raise HTTPException(409,"Paper market outside limit")
     at = clock()
     key = str(uuid4())
     payload = dict(id=key, ticket=ticket.model_dump(mode="json"), quote=quote,
                    expires_at=(at + timedelta(seconds=30)).isoformat(), mode="paper")
+    if limit_cents is not None:
+        payload["limit_cents"] = limit_cents
     record(session, owner, "paper_preview", key, at, payload)
     session.commit()
     return payload

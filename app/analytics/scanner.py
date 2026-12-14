@@ -45,6 +45,8 @@ class SpreadOpportunity:
     expiration_timing: ExpirationTiming
     economics: SpreadEconomics | None = None
     net_probability_of_profit: float | None = None
+    worthless_probability: float | None = None
+    max_profit_probability: float | None = None
 
     @property
     def risk_reward_ratio(self) -> float:
@@ -252,6 +254,21 @@ def scan_opportunities(
     cached_pricing = lru_cache(maxsize=None)(black_scholes)
 
     opportunities = []
+    # Same underlying and expiry. Both options have zero intrinsic value
+    # beyond the nearer OTM boundary. Never multiply marginal probabilities.
+    strike_probabilities = {}
+
+    def worthless(q, years):
+        key = q.contract.contract_symbol
+        if key not in strike_probabilities:
+            strike_probabilities[key] = calculate_probability_of_profit(
+                spot=chain.underlying_price, breakeven=q.contract.strike,
+                time_to_expiry=years, volatility=q.implied_volatility,
+                direction="below" if q.contract.option_type=="call" else "above",
+                risk_free_rate=risk_free_rate, dividend_yield=dividend_yield,
+            )
+        return strike_probabilities[key]
+
     evaluated = missing_iv = invalid_expiration = calculation_rejections = 0
 
     for strategy, option_type, matching_groups in strategy_groups:
@@ -358,6 +375,9 @@ def scan_opportunities(
                         dividend_yield=dividend_yield,
                     )
 
+                    credit = strategy in ("bear_call","bull_put")
+                    short_zero = worthless(short_quote,time_to_expiry)
+                    both_zero = short_zero if credit else worthless(long_quote,time_to_expiry)
                     economics = calculate_spread_economics(
                         analysis,
                         commission_per_contract_per_leg=commission_per_contract_per_leg,
@@ -424,6 +444,8 @@ def scan_opportunities(
                         expiration_timing=timing,
                         economics=economics,
                         net_probability_of_profit=net_pop,
+                        worthless_probability=both_zero,
+                        max_profit_probability=short_zero if credit else 1-short_zero,
                     )
                 )
 

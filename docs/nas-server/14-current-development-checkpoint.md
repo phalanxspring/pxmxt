@@ -184,3 +184,7 @@ Use Research → AI Research for inference telemetry and QQQ background reviews.
 ### L.52–L.67 · 2026-12-13 local
 
 Starting release 8ded35e. Research → Operations contains the first bounded implementation described in documents 13 and 16. Authorization covers one verified paper restart, comparison quotes and official feeds. TRADE history is limited to the selected account, on demand, preceding 30 days. No order path enabled. Check deployed REVISION and service health against the release log in ~/Downloads/l52-67.txt. See document 12 before interpreting model results.
+
+### 2026-12-14 · Discovery and paper holdings
+
+Base eb78ace. The owner requested confirmed simulations in Paper Trading only and authorized one deployment restart. Live execution stays disabled. Discovery retains up to 50 selected contracts and Qwen winners within a running scan, marks departed quotes stale, and orders current picks ahead of prior snapshots by modeled net POP, expected net P/L and selection count. This is deterministic comparison of Qwen selections. Open a fresh vertical ticket in paper mode, use Place paper trade, review the server price and confirm. Holdings lists each persisted simulated fill as an expandable strategy. Source and validation notes are in documents 10 and 16.

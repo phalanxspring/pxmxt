@@ -482,3 +482,11 @@ nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
 .opsForm input {min-width:0;width:100%;box-sizing:border-box}
 .opsForm button {max-width:100%;white-space:normal}
 .privateStudy {overflow-wrap:anywhere}
+
+#pickBoard,#paperHoldings,.paperAction {margin:12px 0;padding:12px;border:1px solid #974249;background:#100608;overflow-wrap:anywhere;min-width:0}
+#pickBoard details,#paperHoldings details,.holdingList details {margin-top:8px;border-top:1px solid #743237;padding:8px 0;min-width:0}
+#pickBoard summary,#paperHoldings summary,.holdingList summary {cursor:pointer;color:#ff8585;font-weight:600;white-space:normal}
+#pickBoard button,.holdingList details button {margin:4px;max-width:95%}
+.paperAction button {width:100%;min-height:46px}
+.paperAction small {display:block;margin-top:8px}
+.paperAction p:empty {display:none}

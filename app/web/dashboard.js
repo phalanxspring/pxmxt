@@ -89,7 +89,7 @@
   }
   async function privateRead(path,body,signal) {
     const headers={Authorization:'Bearer '+token}
-    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':path==='operations'?'operations':'holdings'})
+    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
     const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       credentials:'omit',redirect:'error',cache:'no-store',signal})
     if (!response.ok) throw response.status
@@ -201,7 +201,8 @@
     if (!data || !['Holdings','Notifications'].includes(active)) return
     const listSelector='.noticeList,.holdingList'
     const scroll=watchBox.querySelector(listSelector)?.scrollTop
-    const expanded=watchBox.querySelector('details')?.open
+    const expanded=watchBox.querySelector('details:not([data-group])')?.open
+    const opened=new Set([...watchBox.querySelectorAll('details[data-group][open]')].map(d=>d.dataset.group))
     const focused=watchBox.contains(document.activeElement)?document.activeElement.dataset.focus:null
     watchBox.hidden=false
     watchBox.replaceChildren()
@@ -223,10 +224,10 @@
     if (data.skipped) add(watchBox,'p',data.skipped+' unverified positions. Coverage incomplete.','amber')
     if (data.running) add(watchBox,'small','Server active after sign-out · Execution disabled')
     if (active==='Notifications') drawNotices(data)
-    else if (data.rows) drawPositions(data)
+    else if (data.rows) drawPositions(data,opened)
     const list=watchBox.querySelector(listSelector)
     if (list && scroll) list.scrollTop=scroll
-    if (expanded && watchBox.querySelector('details')) watchBox.querySelector('details').open=true
+    if (expanded && watchBox.querySelector('details:not([data-group])')) watchBox.querySelector('details:not([data-group])').open=true
     if (focused) Array.from(watchBox.querySelectorAll('button')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
     if (!data.rows) return
     const expiry=Math.min(...data.rows.filter(r=>r.signal!=='unavailable').map(r=>r.until))
@@ -268,13 +269,32 @@
     }
     add(watchBox,'h2','Monitoring alerts')
   }
-  function drawPositions(data) {
+  function drawPositions(data,opened) {
     if (!data.rows.length) return add(watchBox,'p',data.skipped?'No verified positions.':'Schwab returned no open positions. Drafts and unfilled orders are excluded.')
     const list=add(watchBox,'div',null,'holdingList')
     const row=data.rows.find(r=>r.symbol===currentHolding)||data.rows[0]
     currentHolding=row.symbol
+    const remaining=new Set(data.rows)
     for (const r of data.rows) {
-      const pick=button(list,'',()=>{currentHolding=r.symbol;drawWatch()})
+      if (!remaining.has(r)) continue
+      const pair=data.rows.filter(x=>x.asset==='OPTION' && x.root===r.root && x.expiry===r.expiry && x.metrics.kind===r.metrics.kind)
+      const [low,high]=pair.sort((a,b)=>a.strike-b.strike)
+      if (!data.skipped && r.asset==='OPTION' && r.expiry && r.root && pair.length===2 && low.strike>0 &&
+          high.strike>low.strike && low.quantity===-high.quantity && ['call','put'].includes(r.metrics.kind)) {
+        remaining.delete(low)
+        remaining.delete(high)
+        const group=add(list,'details')
+        group.dataset.group=JSON.stringify(pair.map(x=>x.symbol))
+        group.open=opened.has(group.dataset.group)
+        const total=pair.every(x=>Number.isFinite(x.pnl))?low.pnl+high.pnl:null
+        add(group,'summary',r.root+' · Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread · '+
+          low.strike+' / '+high.strike+' · '+r.expiry+' · '+money(total))
+        add(group,'p','Inferred from offsetting quantities · Combined open P/L '+money(total)+' · Select a leg for its chart and review.')
+        pair.forEach(x=>legButton(group,x))
+      } else legButton(list,r)
+    }
+    function legButton(parent,r) {
+      const pick=button(parent,'',()=>{currentHolding=r.symbol;drawWatch()})
       pick.dataset.focus=r.symbol
       pick.setAttribute('aria-pressed',String(r===row))
       add(pick,'strong',r.symbol)
@@ -327,7 +347,9 @@
   let liveView = false, paperScreen = false
   function selectMode(live) {
     if (liveView===live) return
+    closeTicket()
     liveView = live
+    if (active==='Holdings') paperHoldings()
     $('liveMode').setAttribute('aria-pressed',String(live))
     $('paperMode').setAttribute('aria-pressed',String(!live))
     $('liveNotice').hidden = !live
@@ -413,6 +435,7 @@
     reset()
     selectMode(false)
     token = ''
+    paperHoldings()
     $('token').value = ''
     filters.replaceChildren()
     recent.length = 0
@@ -624,6 +647,182 @@
   function premium(value) {
     return value == null ? '—' : money(Math.abs(Number(value)))+(Number(value)>0?' credit':' debit')
   }
+  const paperBox=add($('desk'),'section')
+  paperBox.hidden=true
+  paperBox.id='paperHoldings'
+  let paperGeneration=0
+  async function paperHoldings(page=0) {
+    const version=++paperGeneration
+    paperBox.replaceChildren()
+    paperBox.hidden=liveView||active!=='Holdings'||!token
+    if (paperBox.hidden) return
+    watchBox.before(paperBox)
+    add(paperBox,'h2','Paper holdings · simulated fills')
+    try {
+      const response=await fetch(paperPath+'/orders?fills_only=true&offset='+20*page,{
+        headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)})
+      if (version!==paperGeneration) return
+      if (response.status===401) return disconnect()
+      if (!response.ok) throw Error()
+      const rows=await response.json()
+      if (version!==paperGeneration) return
+      if (!rows.length) add(paperBox,'p',page?'End of fills.':'No simulated fills yet.')
+      for (const r of rows) {
+        const t=r.ticket,q=r.final_quote||r.quote
+        const group=add(paperBox,'details')
+        add(group,'summary',t.symbol+' · '+label(t.strategy)+' × '+t.quantity+' · '+t.expiration+' · '+premium(r.fill_credit))
+        add(group,'p','Filled '+stamp(r.processed_at)+' · Opening fees '+money(q.opening_fees)+' · Max loss at fill '+money(q.max_loss))
+        add(group,'p','Long '+t.long_contract+' @ '+money(q.buy_ask)+' · Short '+t.short_contract+' @ '+money(q.sell_bid))
+        const result=add(group,'p','Entry record only. No automatic settlement or exit assumed.')
+        const mark=button(group,'Refresh spread P/L',async()=>{
+          if (liveView || version!==paperGeneration) return
+          mark.disabled=true
+          try {
+            const x=await privateRead('paper',{action:'mark',id:r.id},AbortSignal.timeout(25000))
+            result.textContent='Estimated exit P/L '+money(x.pnl)+' after fees · '+premium(x.close_credit)+' to close · Snapshot '+stamp(x.at)
+          } catch(e) {
+            if (e===401) return disconnect()
+            result.textContent='No eligible fresh spread quote. Entry record preserved.'
+          } finally {mark.disabled=false}
+        })
+      }
+      if (page) button(paperBox,'Previous fills',()=>paperHoldings(page-1))
+      if (rows.length===20) button(paperBox,'More fills',()=>paperHoldings(page+1))
+    } catch {if (version===paperGeneration) add(paperBox,'p','Unable to load paper fills.')}
+  }
+  function paperControls(t,order) {
+    if (liveView) return
+    const box=add(order,'section',null,'paperAction')
+    order.querySelector('.ticketInputs').after(box)
+    const status=add(box,'p')
+    status.setAttribute('role','status')
+    let pending=false,done=false,preview=null,generation=0,expiry
+    const submit=button(box,'Place paper trade',async()=>{
+      if (liveView || ticket!==t || pending || done || !t.valid || !t.liveQuotes || submit.disabled) return
+      const before=generation
+      const confirming=!!preview
+      const body=confirming?{action:'confirm_paper_fill',id:preview.id}:{
+        symbol:t.symbol,strategy:t.leg.strategy,expiration:t.leg.expiration,quantity:t.count.valueAsNumber,
+        long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,limit_cents:Math.round(t.limit.valueAsNumber*100)}
+      pending=submit.disabled=true
+      status.textContent=confirming?'Recording simulation…':'Checking fresh prices…'
+      try {
+        const r=await privateRead('paper',body,AbortSignal.timeout(30000))
+        if (ticket!==t) return
+        if (confirming) {
+          done=true
+          clearTimeout(expiry)
+          status.textContent=r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):'Simulation cancelled · price moved.'
+          if (r.state==='simulated_fill') button(box,'View paper holdings',()=>show('Holdings'))
+          return
+        }
+        if (before!==generation || !t.liveQuotes || liveView) {
+          status.textContent='Ticket changed. Request another preview.'
+          return
+        }
+        preview=r
+        status.textContent='Simulate '+r.ticket.quantity+' × '+label(r.ticket.strategy)+' at '+premium(r.quote.net_credit)+' or better · Fees '+money(r.quote.opening_fees)+' · Max loss '+money(r.quote.max_loss)
+        submit.textContent='Confirm paper trade'
+        expiry=setTimeout(()=>t.paperReset('Preview expired.'),Math.max(0,Date.parse(r.expires_at)-Date.now()))
+      } catch(e) {
+        if (e===401) return disconnect()
+        if (confirming && e!==409) {
+          done=true
+          status.textContent='Confirmation uncertain. Check Paper orders before retrying.'
+        } else t.paperReset('No fill. Check the limit, session and fresh quotes.')
+      } finally {
+        pending=false
+        t.paperReady()
+      }
+    })
+    submit.className='primary'
+    const hint=add(box,'small')
+    t.paperReset=(reason='')=>{
+      if (done) return
+      generation++
+      clearTimeout(expiry)
+      preview=null
+      submit.textContent='Place paper trade'
+      status.textContent=reason
+      t.paperReady()
+    }
+    t.paperReady=()=>{
+      const reason=t.quotes?.length!==2?'Paper simulator supports vertical spreads only.':
+        !t.liveQuotes?'Requires fresh streaming quotes.':
+        !t.valid||t.count.valueAsNumber>10||t.tif.value!=='Day'?'Use valid Day terms and 1–10 spreads.':''
+      hint.textContent=done?'':reason||'Simulation only · Immediate fill or cancel · $0.65 per leg per contract · Preview first'
+      submit.disabled=!!reason||pending||done||liveView
+    }
+  }
+  const picks=add($('desk'),'section')
+  picks.id='pickBoard'
+  results.before(picks)
+  picks.hidden=true
+  function drawPicks(run,frame,chosen) {
+    if (!run || feed!==run || run.intelligence) return
+    const pool=run.picks??=new Map()
+    if (frame) {
+      run.latest=frame
+      for (const [key,r] of pool) {
+        const index=frame.snapshot.opportunities.findIndex(x=>opportunityKey(x)===key)
+        r.current=index>=0
+        if (r.current) Object.assign(r,{item:frame.snapshot.opportunities[index],info:frame.details?.[index],
+          data:frame.snapshot,preview:frame.session_preview})
+      }
+    }
+    if (chosen) {
+      const {data,index,info,preview,pin}=chosen
+      const item=data.opportunities[index],key=opportunityKey(item)
+      const row=pool.get(key)||{count:0}
+      Object.assign(row,{item,data,info,preview,current:true,key})
+      if (pin) run.pin=key
+      else if (row.review!==run.review.id) {
+        row.count++
+        row.review=run.review.id
+      }
+      pool.set(key,row)
+      if (pool.size>50) pool.delete([...pool.keys()].find(k=>k!==run.pin&&k!==key))
+    }
+    const expanded=new Set([...picks.querySelectorAll('details[open]')].map(d=>d.dataset.pick))
+    if (chosen?.pin) expanded.add(run.pin)
+    picks.replaceChildren()
+    picks.hidden=!pool.size
+    if (!pool.size) return
+    add(picks,'h2','Qwen picks · '+run.symbol)
+    add(picks,'small','This scan · Up to 50 unique picks and selections · Current first, then net POP, expected P/L and pick count. Prior marks are view only.')
+    const leg=r=>r.item.opportunity||r.item
+    const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
+      leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
+      (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
+    let rank=0
+    for (const r of ordered) {
+      const l=leg(r),selected=run.pin===r.key
+      const d=add(picks,'details')
+      d.dataset.pick=r.key
+      d.open=expanded.has(r.key)
+      const quotes=ticketQuotes(r.item,r.info)
+      const state=!r.current?'Left rankings · Stale':r.preview?'Stale':'In scan'
+      add(d,'summary',(selected?'Pinned · ':'')+(r.count?'#'+(++rank)+' · ':'Selected · ')+label(l.strategy)+' '+
+        quotes.map(q=>q.strike).join(' / ')+' · '+l.expiration+' · '+percent(l.net_probability_of_profit)+' · '+state)
+      add(d,'p','Worthless '+percent(l.worthless_probability)+' · Max profit probability '+percent(l.max_profit_probability))
+      add(d,'p','Qwen picks '+r.count+' · Expected P/L '+money(l.expected_net_pnl)+' · Max loss '+money(l.economics?.net_max_loss??l.maximum_loss)+' · '+stamp(r.data.chain_as_of))
+      for (const q of quotes) add(d,'p',q.name+' · Bid '+money(q.bid)+' / Ask '+money(q.ask))
+      button(d,'Open ticket',()=>{
+        run.pin=r.key
+        openTicket(r.data,r.item,r.info,r.preview)
+        if (!r.current) ticketUnavailable('Selected contracts left the rankings')
+      })
+      button(d,'Remove',()=>{
+        pool.delete(r.key)
+        if (selected) run.pin=null
+        drawPicks(run)
+      })
+    }
+  }
+  function stalePicks(run) {
+    for (const row of run.picks?.values()||[]) row.current=false
+    drawPicks(run)
+  }
   function orders(page=0) {
     load(paperPath+'/orders?offset='+page*20+(active==='Fills'?'&fills_only=true':''),rows=>{
       note('Simulations only · Most recent first · Page '+(page+1))
@@ -639,6 +838,8 @@
   function stopFeed() {
     clearTimeout(debounce)
     resumeVisible = false
+    picks.hidden=true
+    picks.replaceChildren()
     if (feed) {
       clearTimeout(feed.expiry)
       clearTimeout(feed.retry)
@@ -849,6 +1050,10 @@
       return {rank,strategy:leg.strategy,net_pop:leg.net_probability_of_profit,expected_net_pnl:leg.expected_net_pnl,
         maximum_loss:leg.economics?.net_max_loss ?? leg.maximum_loss}
     })
+    if (review.source==='qwen') {
+      const index=review.ranks[0]-1
+      drawPicks(run,null,{data,index,info:current.details?.[index],preview:current.preview})
+    }
     const rows = review.ranks.map(rank=>all[rank-1])
     const source = review.source==='qwen' ? 'Qwen3 14B' :
       'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
@@ -973,6 +1178,7 @@
     clearTimeout(run.expiry)
     if (!(remaining>0)) {
       results.replaceChildren()
+      stalePicks(run)
       ticketUnavailable('Quote expired')
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
@@ -990,6 +1196,7 @@
         note('Qwen needs at least one ranked opportunity. Individual quotes are for viewing only.')
     }
     run.ticketRefs=new Map(data.opportunities.map((x,i)=>[opportunityKey(x),frame.ticket_refs?.[i]]))
+    drawPicks(run,frame)
     discovery(data,preview,frame.details)
     if (ticket) {
       const i=data.opportunities.findIndex(item=>opportunityKey(item)===ticket.key)
@@ -1014,7 +1221,7 @@
         if (moved) changes.push('Rank '+(moved>0?'↑':'↓')+Math.abs(moved))
         if (difference) changes.push('POP '+(difference>0?'+':'')+difference+' pp')
         if (changes.length) add(row.line.cells[1],'span',changes.join(' · '),'movement')
-        if (Array.from(row.line.cells).slice(0,7).some((cell,i)=>
+        if (Array.from(row.line.cells).slice(0,9).some((cell,i)=>
             i===1 ? cell.querySelector('button').textContent!==old.line.cells[i].querySelector('button').textContent :
             cell.textContent!==old.line.cells[i].textContent)) row.line.classList.add('updated')
       } else if (previous.size) add(row.line.cells[1],'span','New','movement')
@@ -1040,6 +1247,7 @@
     run.expiry = setTimeout(()=>{
       if (feed !== run) return
       results.replaceChildren()
+      stalePicks(run)
       ticketUnavailable('Quote expired')
       message('Snapshot expired. Waiting for fresh quotes…',true)
     },remaining)
@@ -1048,6 +1256,7 @@
     run.retry = setTimeout(()=>{ if (feed===run) readFeed(run) },delay)
   }
   function feedFailure(run, status, detail, headers) {
+    stalePicks(run)
     ticketUnavailable('Feed interrupted')
     clearTimeout(run.expiry)
     results.replaceChildren()
@@ -1124,8 +1333,8 @@
       request.abort()
     }
   }
-  const columnNames = ['Rank','Strategy','Expiration','Net POP','Max profit','Max loss','Expected P/L','AI']
-  // A ticket is an in-memory scenario. It has no submit handler or order endpoint.
+  const columnNames = ['Rank','Strategy','Expiration','Net POP','Worthless %','Max profit %','Max profit','Max loss','Expected P/L','AI']
+  // Only the paper adapter can record simulated fills.
   let ticket=null
   function opportunityKey(item) {
     const leg=item.opportunity || item
@@ -1150,6 +1359,7 @@
     ticket.status.className='amber'
     ticket.mid.disabled=ticket.natural.disabled=true
     ticket.liveQuotes=false
+    ticket.paperReset?.(reason)
     fillOutlook(ticket)
     ticket.ref=null
     ticket.brokerUpdate(true)
@@ -1374,7 +1584,7 @@
     dialog.oncancel=e=>{e.preventDefault();closeTicket()}
     const head=add(dialog,'div',null,'ticketHead')
     const left=add(head,'div')
-    add(left,'small',(liveView?'Live Trading':'Paper Trading')+' · Execution disabled','amber')
+    add(left,'small',liveView?'Live Trading · Execution disabled':'Paper Trading · Simulation only','amber')
     add(left,'h2',data.symbol+' · '+label(leg.strategy)+' · '+leg.expiration).id='orderTitle'
     add(left,'div',ticketQuotes(item,info).map(q=>(q.buy?'Buy ':'Sell ')+money(q.strike)).join(' / '),'ticketStrikes')
     button(head,'Close',closeTicket)
@@ -1469,6 +1679,7 @@
     const ai=add(analysis,'div')
     ticket={forecast,distribution,scenario,fill,slip,ai,dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
       mid,natural,market,status,outlook,impact,legs,detail,summary}
+    paperControls(ticket,order)
     brokerPanel(broker,ticket)
     updateTicket(data,info,item,preview)
     dialog.showModal()
@@ -1679,6 +1890,8 @@
     if (!t) return
     fillOutlook(t)
     t.valid=false
+    if (changed) t.paperReset?.()
+    t.paperReady?.()
     t.estimate=null
     t.forecast.replaceChildren()
     t.distribution.replaceChildren()
@@ -1707,6 +1920,7 @@
     if ((vertical && price>=width) || (!vertical && !call && price>=quotes[0].strike))
       return add(impact,'p','Limit must be below '+(vertical?'the spread width.':'the put strike.'),'amber')
     t.valid=true
+    t.paperReady?.()
     t.brokerUpdate(false)
     const cash=price*units*(credit?1:-1)-fees
     const bound=vertical?width*units:call?Infinity:quotes[0].strike*units
@@ -1778,7 +1992,7 @@
       const th=add(head,'th')
       th.scope='col'
       const control=button(th,name,()=>{
-        sort.dir=sort.index===index ? -sort.dir : [3,4,6,7].includes(index)?-1:1
+        sort.dir=sort.index===index ? -sort.dir : [3,4,5,6,8,9].includes(index)?-1:1
         sort.index=index
         reorder()
         region.scrollTop=0
@@ -1795,7 +2009,7 @@
       tr.className='rankLine'
       const rank=index+1
       const values=[rank,leg.strategy,leg.expiration,leg.net_probability_of_profit,
-        unbounded?Infinity:profit,loss,leg.expected_net_pnl,0]
+        leg.worthless_probability,leg.max_profit_probability,unbounded?Infinity:profit,loss,leg.expected_net_pnl,0]
       const group={body,values}
       groups.push(group)
       const cell=(value,cls)=>add(tr,'td',value,cls)
@@ -1803,6 +2017,7 @@
       const strategy=cell(null,'strategy')
       const toggle=button(strategy,label(leg.strategy),()=>{
         expand(detail.hidden)
+        if (!detail.hidden) detail.pin?.()
         if (!detail.hidden) detail.querySelector('.orderAction').scrollIntoView({block:'nearest',inline:'nearest'})
       })
       toggle.className='rowToggle'
@@ -1811,6 +2026,8 @@
       if (strikes.every(Number.isFinite)) add(strategy,'span',strikes.join(' / '),'strikes')
       cell(leg.expiration)
       cell(percent(leg.net_probability_of_profit))
+      cell(percent(leg.worthless_probability)).title='Zero intrinsic value at expiry for all legs'
+      cell(percent(leg.max_profit_probability)).title='Maximum expiry payoff probability where applicable'
       cell(unbounded?'Unlimited':money(profit),profit>0 || unbounded?'gain':profit<0?'loss':'')
       cell(money(loss),'loss')
       cell(money(leg.expected_net_pnl),leg.expected_net_pnl>0?'gain':leg.expected_net_pnl<0?'loss':'')
@@ -1830,8 +2047,8 @@
         ai.textContent='★ Pick'
         toggle.setAttribute('aria-label',label(leg.strategy)+' · Qwen pick, rank '+rank)
         body.classList.add('chosen')
-        values[7]=1
-        if (sort.index===7) reorder()
+        values[9]=1
+        if (sort.index===9) reorder()
       }
       function expand(open) {
         detail.hidden=more.hidden=!open
@@ -1862,12 +2079,13 @@
     add(intro,'h2','Opportunities')
     add(intro,'span',(data.scanned_strategies?'Scanned '+data.scanned_strategies.length+' strategies · ':'')+
       'Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile)))
-    add(intro,'span','Modeled figures · Portfolio review required')
+    add(intro,'span','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
     if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
     const grid = data.opportunities.length ? rankGrid(data,preview) : null
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
       const details = grid.append(item,index)
+      details.pin=()=>drawPicks(feed,null,{data,index,info:context?.[index],preview,pin:true})
       details.dataset.key = opportunityKey(item)
       details.dataset.rank = index+1
       details.dataset.pop = leg.net_probability_of_profit
@@ -1878,7 +2096,7 @@
       const profitLabel=leg.strategy==='long_call' && profit==null ? 'Unlimited' : money(profit)
       add(details,'p','Net POP '+percent(leg.net_probability_of_profit)+' · Expected P/L '+money(leg.expected_net_pnl)+
         ' · Max profit '+profitLabel,'mobileMetrics')
-      add(identity,'small','Draft only · Execution disabled','amber')
+      add(identity,'small','Live Execution disabled','amber')
       const order=button(action,'Place order',()=>openTicket(data,item,context?.[index],preview,suffix))
       order.className='placeOrder primary'
       order.setAttribute('aria-haspopup','dialog')
@@ -2695,6 +2913,7 @@
     if (view==='Holdings') filters.before(watchBox)
     else results.before(watchBox)
     active = view
+    paperHoldings()
     watchBox.replaceChildren()
     watchBox.hidden=true
     watchReport=null

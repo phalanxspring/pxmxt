@@ -236,3 +236,45 @@ async def study(request: Request,owner: str = Depends(paired)):
         raise HTTPException(503,"Study unavailable") from None
     finally:
         _study_slot.release()
+
+
+from app.api.routes import paper
+from uuid import UUID
+
+
+class PaperPreview(paper.Ticket):
+    limit_cents: int = Field(strict=True,gt=0,le=100000000)
+
+
+class PaperAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["confirm_paper_fill","mark"]
+    id: UUID
+
+
+@router.post("/paper")
+def paper_action(request: Request, body: PaperPreview | PaperAction, session: paper.Database,
+                 factory: paper.Factory, owner: str = Depends(paired)):
+    """Paper-only adapter. The existing ledger owns preview expiry and idempotency."""
+    if (not os.getenv("DASHBOARD_ORIGIN") or request.headers.get("origin")!=os.environ["DASHBOARD_ORIGIN"]
+            or request.headers.get("x-dashboard")!="paper"
+            or request.headers.get("content-type")!="application/json"):
+        raise HTTPException(403)
+    if isinstance(body,PaperPreview):
+        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"limit_cents"}))
+        return paper.create_preview(ticket,owner,session,factory,limit_cents=body.limit_cents)
+    if body.action=="confirm_paper_fill":
+        return paper.execute(body.id,paper.Confirmation(action=body.action),owner,session,factory)
+    row = session.scalar(paper.snapshots(owner,"paper_order",str(body.id),paper.clock()).limit(1))
+    if not row or row.payload["state"]!="simulated_fill":
+        raise HTTPException(404)
+    receipt = row.payload
+    ticket = paper.Ticket.model_validate(receipt["ticket"])
+    session.rollback()
+    quote = paper.price(ticket,factory)
+    if any(quote[k]!=receipt["final_quote"][k] for k in ("long_strike","short_strike")):
+        raise HTTPException(409)
+    close_credit = quote["long_bid"]-quote["short_ask"]
+    change = (float(receipt["fill_credit"])+close_credit)*100*ticket.quantity
+    return dict(at=quote["oldest_observation"],close_credit=close_credit,
+                pnl=round(change-receipt["final_quote"]["opening_fees"]-quote["opening_fees"],2))

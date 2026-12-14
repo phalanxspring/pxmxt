@@ -49,7 +49,7 @@ async def hosted(scope, receive, send):
         return await Response(status_code=403)(scope, receive, send)
     path = scope["path"]
     if scope["method"] == "POST":
-        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings"}:
+        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings"}:
             return await Response(status_code=405, headers={"Allow":"GET"})(scope, receive, send)
         if headers.getlist("origin") != [origin]:
             return await Response(status_code=403)(scope, receive, send)
@@ -61,7 +61,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

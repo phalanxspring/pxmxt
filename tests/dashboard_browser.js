@@ -38,6 +38,13 @@
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url==='/dashboard/paper') {
+      check(options.headers['X-Dashboard']==='paper' && options.method==='POST','paper header')
+      const body=JSON.parse(options.body)
+      if (body.action==='confirm_paper_fill' && body.id==='sim') return Response.json({state:'simulated_fill',fill_credit:'1.90'})
+      check(body.limit_cents===190 && body.long_contract==='P90','limit')
+      return Response.json({id:'sim',ticket:body,quote:{net_credit:'1.90'},expires_at:new Date(Date.now()+30000).toISOString()})
+    }
     if (url.startsWith('/dashboard/operations')) {
       check(options.headers.Authorization==='Bearer synthetic','operations auth')
       if (options.method==='POST') {
@@ -56,10 +63,10 @@
       const now=Date.now()/1000
       const row={symbol:'QQQ   261218P00500000',asset:'OPTION',root:'QQQ',quantity:-1,average:2,
         value:-110,pnl:90,strike:500,signal:'roll',ai:'close',why:'Short option near strike.',until:now+30,
-        metrics:{spread:5,move:-.08,return_pct:45,dte:4,distance:.4,related:false,profit_window:true},
+        expiry:'2026-12-18',metrics:{kind:'put',spread:5,move:-.08,return_pct:45,dte:4,distance:.4,related:false,profit_window:true},
         prices:[[now-15,501],[now,502]],profits:[[now-15,75],[now,90]],contract:{mark:1.1}}
       return Response.json({state:watching?'open':'paused',running:watching,server_time:now,at:now,
-        suffix:'1234',selected:'persist',count:watching?1:0,rows:watching?[row]:undefined,
+        suffix:'1234',selected:'persist',count:watching?1:0,rows:watching?[row,{...row,symbol:'QQQ   261218P00495000',strike:495,quantity:1,pnl:-15}]:undefined,
         events:[{symbol:row.symbol,kind:'profit_window',signal:'roll',ai:'close',at:now,pnl:90,price:1.12,side:'ask'},
           {symbol:row.symbol,kind:'declining',signal:'close',at:now-120,pnl:-2,previous:5,price:2.04,side:'ask'}]})
     }
@@ -211,6 +218,7 @@
       locked() && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
     press('Place order')
     const credit=document.querySelector('dialog')
+    check(!credit.querySelector('.paperAction'),'live excludes paper action')
     check(credit.textContent.includes('$311.30') && credit.textContent.includes('$188.70') &&
       credit.textContent.includes('$93.11') && credit.textContent.includes('$2.60') &&
       credit.textContent.includes('Live Trading · Execution disabled'),'vertical impact')
@@ -220,6 +228,22 @@
     press('Close')
     layout('live trading')
     press('Paper Trading')
+    const sample=await (await fetch('/api/v1/opportunities/?strategies=bull_put',{headers:{Authorization:'Bearer synthetic'}})).json()
+    const at=new Date().toISOString()
+    Object.assign(sample,{chain_as_of:at,evaluated_at:at})
+    streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot:sample,valid_for:30})+'\n\n'))
+    await tick()
+    get('results').querySelector('.rowToggle').click()
+    press('Place order')
+    press('Place paper trade')
+    await tick()
+    press('Confirm paper trade')
+    await tick()
+    check(document.querySelector('.paperAction').textContent.includes('Paper fill saved'),'paper confirmed')
+    press('View paper holdings')
+    await tick()
+    check(get('paperHoldings').querySelectorAll('details').length===1,'paper grouped')
+    check(get('watchBox').textContent.includes('Possible bull put spread'),'paired holding')
     nav('Paper orders')
     check(streams.pop().signal.aborted,'ticket stream ends on navigation')
     await tick()
@@ -322,7 +346,7 @@
     get('results').querySelector('.rowToggle').click()
     press('Place order')
     const draft=document.querySelector('dialog')
-    check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Execution disabled'),'draft')
+    check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Simulation only') && draft.querySelector('.paperAction button').disabled,'draft')
     check(/E[DS]T/.test(get('eastern').textContent) && get('utc').textContent.includes('UTC') &&
       get('countdown').textContent==='Market open','session clocks')
     check(!get('orderDraft').hidden && get('orderSchwab').hidden,'order overview')
@@ -397,6 +421,7 @@
     review('0.69','qwen')
     await tick()
     check(panel.textContent.includes('Qwen3') && panel.textContent.includes('69.00%'),'current review')
+    check(get('pickBoard').textContent.includes('C110'),'retained pick')
     layout('review')
     pushFrame(0,'QQQ',.48,'C115')
     await tick()
@@ -404,6 +429,10 @@
     press('Close')
     check(!document.querySelector('dialog'),'closed')
     check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='false' && !get('results').textContent.includes('C110'),'replacement')
+    check(get('pickBoard').textContent.includes('Left rankings'),'prior pick marked stale')
+    review('0.48','qwen')
+    await tick()
+    check(get('pickBoard').querySelector('details').textContent.includes('C115') && get('pickBoard').textContent.includes('C110'),'new and older picks ranked')
     review('0.48','rules')
     await tick()
     check(get('results').textContent.includes('Rule-based comparison'),'analysis fallback')
@@ -444,7 +473,7 @@
     stale.snapshot_id = 'full'
     stale.snapshot.opportunities = Array.from({length:25},(_,i)=>({
       strategy:'long_put',contract_symbol:'P'+i,expiration:quotes[0].expiration,quote_timestamp:prior,
-      net_probability_of_profit:.8-i*.01,expected_net_pnl:10+i,maximum_loss:500-i*10}))
+      worthless_probability:.1+i*.01,net_probability_of_profit:.8-i*.01,expected_net_pnl:10+i,maximum_loss:500-i*10}))
     function send(frame) {
       streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(frame)+'\n\n'))
     }
@@ -468,12 +497,15 @@
     check(!streams[0].signal.aborted && locked() && !get('liveNotice').hidden,'live stale')
     const topRow = desk.querySelector('div[data-rank="1"]')
     const ranked=desk.querySelector('.rankGrid')
-    check(ranked.tBodies.length===25 && ranked.querySelectorAll('thead button').length===9,'table')
+    check(ranked.tBodies.length===25 && ranked.querySelectorAll('thead button').length===11,'table')
+    check(ranked.tBodies[0].rows[0].cells[4].textContent==='10.00%','worthless column')
+    ranked.querySelector('[data-column="4"]').click()
+    check(ranked.tBodies[0].rows[0].cells[4].textContent==='34.00%','worthless sort')
     check(getComputedStyle(ranked.querySelector('th')).position==='sticky','sticky rankings')
-    ranked.querySelector('[data-column="6"]').click()
+    ranked.querySelector('[data-column="8"]').click()
     check(ranked.tBodies[0].querySelector('.rankNumber').textContent==='#25' &&
       ranked.tBodies[0].classList.contains('chosen'),'profit sort keeps pick')
-    ranked.querySelector('[data-column="6"]').click()
+    ranked.querySelector('[data-column="8"]').click()
     check(ranked.tBodies[0].querySelector('.rankNumber').textContent==='#1','ascending sort')
     topRow.closest('tbody').querySelector('.rowToggle').click()
     topRow.querySelector('.plGraph').open=true
@@ -495,7 +527,7 @@
     send(stale)
     send({status:200,snapshot_id:'unsupported',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'net_pop'}})
     await tick()
-    check(desk.querySelector('th[aria-sort=ascending] [data-column="6"]'),'sort persisted')
+    check(desk.querySelector('th[aria-sort=ascending] [data-column="8"]'),'sort persisted')
     check(desk.querySelector('.plGraph[open] svg')?.querySelectorAll('circle').length===2 &&
       desk.querySelector('.plGraph[open]').textContent.includes('$8.00') && desk.querySelector('.explanation[open]'),'observed marks')
     check(desk.textContent.includes('comparison only') && !desk.querySelector('.chosen'),'unsupported reason')

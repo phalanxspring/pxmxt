@@ -32,6 +32,8 @@ class SingleLeg:
     maximum_loss: float | None
     maximum_profit: float | None
     expected_return_on_risk: float | None
+    worthless_probability: float | None = None
+    max_profit_probability: float | None = None
 
 
 def evaluate_leg(
@@ -82,10 +84,13 @@ def evaluate_leg(
         raise ValueError("Expected payoff outside attainable bounds")
     if not all(isfinite(x) for x in (pop, pnl, z, ratio or 0)):
         raise ValueError("Nonfinite standalone economics")
+    strike_z = (log(spot/k) + (rate-dividend-sigma**2/2)*t) / (sigma*sqrt(t))
+    worthless = float(ndtr(-strike_z if call else strike_z))
     return SingleLeg(
         strategy, contract.contract_symbol, contract.expiration, k, quantity,
         contract.multiplier, quote.quote_timestamp, item.timing.remaining_seconds,
         price, costs, threshold, pop, pnl, loss, profit, ratio,
+        worthless, worthless if short else None,
     )
 
 

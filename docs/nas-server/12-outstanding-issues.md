@@ -129,3 +129,7 @@ Confirm actual session sampler, local inference and subsequent marks after suffi
 - No remote hardware agent, semantic embedding service, 30B validation, unrestricted chat, generated strategy code or automatic model promotion. Same-model perspectives can agree for the wrong reasons.
 - Verify selected-account history only on owner demand. A 30-day broker response can omit realized P/L or be truncated. No lot reconstruction, position matching or extrapolation. Stress requires fresh supported marks and verified standard option terms. Missing metadata suppresses the total. European zero-rate shocks omit assignment, dividends, slippage and changing skew.
 - Monitor local file growth. Current read windows are bounded but historical storage has no automatic purge.
+
+### 2026-12-14 · Paper holdings boundaries
+
+No automatic import of thinkorswim trades. Paper holdings are saved entry receipts with optional fresh indicative exit marks. The simulator has no automatic settlement, closing or GTC queue. Exact paper grouping comes from the recorded strategy and both contracts. Open broker positions without execution linkage are shown as possible spreads only for two opposite equal quantities of the same root, right and expiry with distinct strikes and complete inventory. This inference cannot establish original trade intent. Review the legs individually. Discovery history is limited to the active scan and clears when stopped or replaced.
