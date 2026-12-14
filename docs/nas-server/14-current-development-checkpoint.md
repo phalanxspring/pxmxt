@@ -164,3 +164,7 @@ The paired owner sees explicit Schwab account authorization errors in the Schwab
 ## L.30
 
 Select a masked account in the header to start read-only monitoring. It continues after logout until paused in Holdings. Both execution modes remain locked. See documents 10, 12 and 16 for evidence, limits and process state.
+
+## L.31
+
+Open Forecast in a live discovery ticket for side-by-side scan and draft metrics. Risk & fees controls local assumptions. Both execution modes remain locked. See documents 10, 12 and 16.

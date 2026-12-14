@@ -28,6 +28,7 @@ def _plot(quotes, sides, result, item, params):
     mark = units * sum(s*(q.ask+q.bid)/2 for q,s in zip(quotes,sides))
     times = [q.quote_timestamp for q in quotes]
     plot = dict(entry=entry, mark=mark, observed=max(times).isoformat(),
+                years=timing.time_to_expiry, rate=params.risk_free_rate, dividend=params.dividend_yield,
                 expiry=(at+timedelta(seconds=seconds)).isoformat(), curves=[])
     if not all(q.implied_volatility and q.implied_volatility>0 for q in quotes):
         return plot

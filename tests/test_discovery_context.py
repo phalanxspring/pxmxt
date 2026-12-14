@@ -41,6 +41,7 @@ def test_context(desk,monkeypatch,path):
             assert leg["bid_price"] <= leg["ask_price"]
             assert abs(leg["greeks"]["delta"]) <= 1
         plot = detail["plot"]
+        assert plot["years"] > 0 and plot["rate"] == plot["dividend"] == 0
         assert len(plot["curves"])==3 and len(plot["curves"][0])==13
         assert plot["entry"]>plot["mark"]
         assert len({line[0] for line in plot["curves"]})==1

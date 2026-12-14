@@ -28,7 +28,7 @@
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
         {strategy:'long_call',contract_symbol:contract,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{expiry:'2026-12-18',legs:[{bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -316,6 +316,15 @@
     check(!get('orderLegs').hidden && get('orderLegs').textContent.includes('45.00%'),'leg view')
     press('Risk & fees')
     check(!get('orderRisk').hidden && get('orderRisk').textContent.includes('Position Greeks'),'risk view')
+    press('Forecast')
+    const forecast=get('orderForecast')
+    check(!forecast.hidden && forecast.querySelectorAll('.profitBin').length===10,'distribution')
+    check(forecast.textContent.includes('Unbounded') && forecast.textContent.includes('Requires a finite'),'long call')
+    const [chance,cost]=forecast.querySelectorAll('input')
+    chance.value='0'
+    cost.value='0.01'
+    cost.dispatchEvent(new Event('input'))
+    check(forecast.textContent.includes('Execution-adjusted expected P/L · $0.00'),'no fills')
     const [qty,limit,fee,balance]=draft.querySelectorAll('input[type=number]')
     press('Order')
     qty.value='2'
@@ -338,6 +347,7 @@
     check(draft.querySelector('.fillOutlook').textContent.includes('Favorable'),'natural fill outlook')
     qty.value='0'
     qty.dispatchEvent(new Event('input'))
+    check(!forecast.querySelector('.profitBin'),'invalid clears projection')
     check(draft.textContent.includes('Check quantity'),'invalid quantity')
     await tick()
     check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='true' && get('results').textContent.includes('69.00%') &&

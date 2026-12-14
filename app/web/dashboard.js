@@ -871,6 +871,7 @@
       if (!box.querySelector('.comparison')) add(box,'p','No verified preference for this snapshot.')
       renderContext(detail,current.details?.[index],review)
     }
+    if (ticket) ticketReview(ticket)
     const old = review.previous
     const changes = []
     if (review.changed_leader) changes.push(old?'#1 moved up from #'+old.rank:'New leader in the reviewed set')
@@ -1381,6 +1382,7 @@
     const broker=pane('Schwab','orderSchwab')
     const legs=pane('Legs','orderLegs')
     const risk=pane('Risk & fees','orderRisk')
+    const analysis=pane('Forecast','orderForecast')
     const market=add(order,'div',null,'ticketNumbers quoteStrip')
     const actions=add(order,'div',null,'ticketActions')
     const credit=['bull_put','bear_call','short_call','short_put'].includes(leg.strategy)
@@ -1426,7 +1428,23 @@
     const detail=add(risk,'section')
     add(risk,'p','Estimates exclude slippage, exercise fees and early assignment. Short legs can be assigned independently.','ticketHint')
     const summary=add(broker,'p',null,'ticketHint')
-    ticket={dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
+    add(analysis,'h3','Expiration outcomes')
+    const forecast=add(analysis,'section')
+    const graph=add(analysis,'details')
+    add(graph,'summary','Profit distribution')
+    const distribution=add(graph,'div')
+    add(analysis,'h3','Execution scenario · Optional')
+    const fields=add(analysis,'div',null,'ticketInputs')
+    const fill=number('Full fill in 60 s (%)','',0,100,.01)
+    const slip=number('Extra cost per share ($)','',0,1000000,.01)
+    fields.append(fill.parentElement,slip.parentElement)
+    fill.required=slip.required=false
+    fill.oninput=slip.oninput=()=>executionScenario(ticket)
+    const scenario=add(analysis,'p')
+    add(analysis,'p','Your assumptions only. Unfilled orders earn zero. Extra cost is total slippage per share across legs, beyond modeled fees. Partial fills are excluded.','ticketHint')
+    add(analysis,'h3','Qwen · Scan outlook')
+    const ai=add(analysis,'div')
+    ticket={forecast,distribution,scenario,fill,slip,ai,dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
       mid,natural,market,status,outlook,impact,legs,detail,summary}
     brokerPanel(broker,ticket)
     updateTicket(data,info,item,preview)
@@ -1446,7 +1464,7 @@
     t.midPrice=complete?net('mid'):null
     t.mid.disabled=!(t.midPrice>0)
     t.natural.disabled=!(t.naturalPrice>0)
-    Object.assign(t,{leg,quotes,liveQuotes:!!feed && !preview,asOf:data.chain_as_of,ref:!preview && feed?.ticketRefs?.get(t.key)})
+    Object.assign(t,{spot:data.underlying_price,model:info?.plot,leg,quotes,liveQuotes:!!feed && !preview,asOf:data.chain_as_of,ref:!preview && feed?.ticketRefs?.get(t.key)})
     t.status.textContent=(preview?'Stale quotes · View only':feed?'Live scan · Fresh at evaluation':'Single scan · Snapshot only')+
       ' · '+stamp(data.chain_as_of)
     t.status.className=preview?'amber':feed?'gain':''
@@ -1476,7 +1494,133 @@
     }
     add(t.legs,'p','Worthless means zero intrinsic value for that leg at expiration. Net POP and expected P/L use the original scan price, fees and quantity. These are model estimates.','ticketHint')
     if (!feed) add(t.legs,'p','Start live prices for ongoing updates and per-leg probabilities.')
+    ticketReview(t)
     calculateTicket(false)
+  }
+  // Normal CDF, Abramowitz & Stegun 26.2.17.
+  function normalCdf(x) {
+    const k=1/(1+.2316419*Math.abs(x))
+    const tail=.3989422804014327*Math.exp(-x*x/2)*k*
+      (.319381530+k*(-.356563782+k*(1.781477937+k*(-1.821255978+k*1.330274429))))
+    return x<0?tail:1-tail
+  }
+  function forecastDraft(t,{cash,units,profit,loss,call,fees}) {
+    const {spot,quotes,model,leg}=t
+    const {years,rate,dividend}=model||{}
+    const sigma=quotes.length===2?leg.probability_volatility:quotes[0].iv
+    if (![spot,years,sigma].every(v=>Number.isFinite(v)&&v>0) ||
+        ![rate,dividend,cash,units].every(Number.isFinite)) return null
+    const side=call?1:-1
+    const drift=rate-dividend-sigma*sigma/2
+    const root=sigma*Math.sqrt(years)
+    function value(s,time,discount) {
+      let total=0
+      for (const q of quotes) {
+        const k=q.strike
+        let price=Math.max(0,side*(s-k))
+        if (time>0) {
+          const vol=sigma*Math.sqrt(time)
+          const d2=(Math.log(s/k)+drift*time)/vol
+          price=side*(s*Math.exp((rate-dividend)*time)*normalCdf(side*(d2+vol))-
+            k*normalCdf(side*d2))
+          if (discount) price*=Math.exp(-rate*time)
+        }
+        total+=(q.buy?1:-1)*price
+      }
+      return cash+units*total
+    }
+    const ev=value(spot,years,false)
+    if (!Number.isFinite(ev) || ev>profit+.01 || ev< -loss-.01) return null
+    const strikes=quotes.map(q=>q.strike)
+    const low=Math.min(...strikes), high=Math.max(...strikes)
+    const below=k=>normalCdf((Math.log(k/spot)-drift*years)/root)
+    const rising=call===quotes.find(q=>q.strike===(call?low:high)).buy
+    const best=Number.isFinite(profit)?(rising?1-below(high):below(low)):null
+    const worst=Number.isFinite(loss)?(rising?below(low):1-below(high)):null
+    // Fixed paths keep changes across edits attributable to the draft.
+    const paths=1024, steps=32, dt=years/steps
+    let seed=713, hits=0, elapsed=0
+    function random() {
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0
+      return (seed+.5)/4294967296
+    }
+    const target=Number.isFinite(profit)&&profit>0?profit/2:null
+    const outcomes=[]
+    for (let i=0;i<paths;i++) {
+      let s=spot, hit=false
+      for (let j=1;j<=steps;j++) {
+        const z=Math.sqrt(-2*Math.log(random()))*Math.cos(2*Math.PI*random())
+        s*=Math.exp(drift*dt+sigma*Math.sqrt(dt)*z)
+        if (target!==null && !hit && j<steps &&
+            value(s,(steps-j)*dt,true)-fees>=target) {
+          hit=true
+          hits++
+          elapsed+=j*dt
+        }
+      }
+      outcomes.push(value(s,0,false))
+    }
+    if (!outcomes.every(Number.isFinite)) return null
+    return {ev,best,worst,sigma,target,frequency:hits/paths,hours:hits?elapsed*8760/hits:null,outcomes}
+  }
+  function executionScenario(t) {
+    const {fill,slip,scenario,estimate}=t
+    scenario.textContent='Enter both assumptions for a hypothetical execution-adjusted P/L.'
+    if (!estimate || !fill.validity.valid || !slip.validity.valid ||
+        !Number.isFinite(fill.valueAsNumber) || !Number.isFinite(slip.valueAsNumber)) return
+    const pnl=(estimate.ev-slip.valueAsNumber*estimate.units)*fill.valueAsNumber/100
+    scenario.textContent='Execution-adjusted expected P/L · '+money(pnl)
+  }
+  function displayForecast(t,terms) {
+    const {forecast,distribution,quick}=t
+    const result=forecastDraft(t,terms)
+    if (!result) {
+      add(forecast,'p','Missing or inconsistent valuation inputs. Start live prices for scan timing and volatility.','amber')
+      return
+    }
+    const {ev,best,worst,sigma,target,frequency,hours,outcomes}=result
+    const {loss,units}=terms
+    t.estimate={ev,units}
+    executionScenario(t)
+    ticketMetric(quick,'Expected P/L at limit',money(ev))
+    const metrics=add(forecast,'div',null,'ticketNumbers')
+    ticketMetric(metrics,'Scan expected P/L',money(t.leg.expected_net_pnl))
+    ticketMetric(metrics,'At your limit',money(ev))
+    ticketMetric(metrics,'Expected return on risk',Number.isFinite(loss)&&loss>0?percent(ev/loss):'N/A')
+    ticketMetric(metrics,'Chance of max profit',best===null?'Unbounded':percent(best))
+    ticketMetric(metrics,'Chance of max loss',worst===null?'Unbounded':percent(worst))
+    add(forecast,'p','Risk-neutral expiration model · Fixed scan IV '+percent(sigma)+
+      ' · Opening fees included. Assumes full fill at your limit. Scan uses original price, size and fees.','ticketHint')
+    add(forecast,'h3','Before expiration · 50% profit target')
+    if (target===null) add(forecast,'p','Requires a finite, positive maximum profit.')
+    else {
+      const targets=add(forecast,'div',null,'ticketNumbers')
+      ticketMetric(targets,'Target after closing fees',money(target))
+      ticketMetric(targets,'Chance of reaching target','≈ '+(100*frequency).toFixed(1)+'%')
+      ticketMetric(targets,'Mean time when reached',hours===null?'No hits':hours<1?(hours*60).toFixed(1)+' min':hours.toFixed(1)+' h')
+      add(forecast,'p','1,024 simulated paths with 31 checks before expiration. Calendar time includes closed hours. Model marks assume equal opening and closing fees. Actual exit liquidity and early assignment are excluded.','ticketHint')
+    }
+    const min=Math.min(...outcomes), max=Math.max(...outcomes)
+    const bins=Array(max===min?1:10).fill(0)
+    for (const value of outcomes) bins[max===min?0:Math.min(9,Math.floor(10*(value-min)/(max-min)))]++
+    const step=(max-min)/bins.length
+    bins.forEach((n,i)=>{
+      const row=add(distribution,'div',null,'profitBin')
+      add(row,'span',money(min+i*step)+' to '+money(min+(i+1)*step))
+      const bar=add(row,'div')
+      add(bar,'i').style.width=(100*n/outcomes.length)+'%'
+      add(row,'b',(100*n/outcomes.length).toFixed(1)+'%')
+    })
+    add(distribution,'p','Share of simulated expiration outcomes by net P/L. Sampled range can miss rare losses.','ticketHint')
+  }
+  function ticketReview(t) {
+    const row=[...results.querySelectorAll('.rankDetail')].find(el=>el.dataset.key===t.key)
+    const text=row?.querySelector('.explanation .comparison')?.textContent
+    t.ai.textContent=text?text+' Original ranking only. Draft edits do not rerank the scan.':'No Qwen comparison for this snapshot.'
+    if (text) {
+      const context=[...row.querySelectorAll('.explanation p')].find(p=>p.textContent.startsWith('Qwen highlighted'))
+      if (context) add(t.ai,'p',context.textContent)
+    }
   }
   function fillOutlook(t) {
     clearTimeout(t.fillTimer)
@@ -1512,6 +1656,10 @@
     if (!t) return
     fillOutlook(t)
     t.valid=false
+    t.estimate=null
+    t.forecast.replaceChildren()
+    t.distribution.replaceChildren()
+    t.scenario.textContent='Check order terms or valuation inputs.'
     t.brokerUpdate(changed)
     const {impact,leg,quotes,credit}=t
     impact.replaceChildren()
@@ -1550,6 +1698,8 @@
     ticketMetric(metrics,'Max loss',Number.isFinite(loss)?money(loss):'Unlimited','loss')
     ticketMetric(metrics,'Max profit',Number.isFinite(profit)?money(profit):'Unlimited',profit>0?'gain':'loss')
     ticketMetric(metrics,'Break-even',profit>0?money(breakeven):'None')
+    t.quick=metrics
+    displayForecast(t,{cash,units,profit,loss,call,fees})
     add(t.detail,'h3','Local impact')
     const extra=add(t.detail,'div',null,'ticketNumbers')
     ticketMetric(extra,'Scan expected P/L',money(leg.expected_net_pnl))

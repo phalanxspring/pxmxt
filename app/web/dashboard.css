@@ -462,3 +462,10 @@ nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
 .fillOutlook{border:1px solid #853436;padding:10px 12px;margin:10px 0}
 .fillOutlook p{margin:4px 0 0}
 @media(min-width:1000px){#watchBox>.ticketNumbers{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.ticketSwitch{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:540px){.ticketSwitch{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#orderForecast h3{border-top:1px solid #873137;padding-top:12px}
+.profitBin{display:grid;grid-template-columns:45% 1fr 4em;align-items:center;gap:6px;font-size:13px;margin:8px 0;font-variant-numeric:tabular-nums}
+.profitBin div{background:#361719}
+.profitBin i{display:block;height:12px;background:#ff636b}
+.profitBin b{text-align:right}

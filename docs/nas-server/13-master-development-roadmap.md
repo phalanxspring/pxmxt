@@ -407,3 +407,7 @@ Owner-scoped balance and non-executing preview integration implemented. Confirm 
 ## L.30
 
 Implemented server Holdings monitoring, private reviews, paired charts, persistent masked choice, exit alerts, square section dividers and a qualitative full-fill outlook. Future work includes validation against execution outcomes subject to authorization.
+
+## L.31
+
+Implemented draft valuation, terminal payoff probabilities, target timing, distribution, execution sensitivity and a separate scan-bound Qwen comparison. Empirical calibration remains future work.

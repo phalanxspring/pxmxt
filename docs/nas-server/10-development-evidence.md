@@ -337,3 +337,7 @@ The expanded opportunity starts with a bright red Place order button and a draft
 ## L.30 Holdings and ticket liquidity
 
 Isolated Python regression on the final backend passed 18,879 tests and 25 subtests with two warnings in 131.44 seconds. Initial Decimal conversion failures and a JS name collision were corrected. Node syntax and synthetic Firefox at 320, 768 and 1280 passed including masked selection, chart rendering, notifications, pause/resume, sign-out and quantity-sensitive fill outlook. No real account or model verification in this run. Terminal evidence in ~/Downloads/l30-holdings.txt.
+
+## L.31 Ticket forecasts
+
+Isolated context tests 7 passed. Full backend regression 18,879 passed with 25 subtests and two dependency warnings in 133.03s. Firefox synthetic ticket checks passed at 320, 768 and 1280 pixels. Node tests/ticket_forecast.js verified all eight payoff shapes, theoretical reference values, tail probabilities, sampled bounds and unavailable inputs. Initial test incorrectly required a hit for a distant long-put target. Corrected to verify zero sampled hits and null conditional time. No live broker or Qwen calls. Evidence in ~/Downloads/l31-ticket.txt.
