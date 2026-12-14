@@ -133,3 +133,7 @@ Confirm actual session sampler, local inference and subsequent marks after suffi
 ### 2026-12-14 · Paper holdings boundaries
 
 No automatic import of thinkorswim trades. Paper holdings are saved entry receipts with optional fresh indicative exit marks. The simulator has no automatic settlement, closing or GTC queue. Exact paper grouping comes from the recorded strategy and both contracts. Open broker positions without execution linkage are shown as possible spreads only for two opposite equal quantities of the same root, right and expiry with distinct strikes and complete inventory. This inference cannot establish original trade intent. Review the legs individually. Discovery history is limited to the active scan and clears when stopped or replaced.
+
+### Unattended collection coverage · 2026-12-14
+
+At 15:40 UTC, 12 of 15 QQQ discovery attempts had payloads. Two returned 502 and one returned 503. The archived status alone cannot distinguish the specific 503 cause. Rejected slots remain gaps. Do not substitute stale quotes or infer a successful observation from a scheduled attempt.

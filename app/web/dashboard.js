@@ -338,7 +338,49 @@
     add(guide,'p','Illustrative review triggers include expiry today, a long option within two days, a short option near or in the money within seven days, and consecutive P/L declines. Standalone mark changes of −25% or +50% also trigger review. Mark change uses average price, not account equity. Qwen reviews anonymous metrics when available. No replacement contract, fill or roll is assumed.')
   }
 
+  let usageTimer,usageJob
+  const usage=$('inferenceUsage')
+  function stopUsage() {
+    clearTimeout(usageTimer)
+    usageJob?.abort()
+    usageJob=null
+    $('usageValue').textContent='Unavailable'
+    $('usageMeter').hidden=true
+  }
+  async function pollUsage() {
+    if (!token || document.hidden || usageJob) return
+    const job=usageJob=new AbortController()
+    const timer=setTimeout(()=>job.abort(),4000)
+    let delay=2000
+    try {
+      const q=await privateRead('operations?usage=true',null,job.signal)
+      if (job!==usageJob) return
+      if (![q.active,q.capacity,q.waiting].every(Number.isInteger) || q.capacity<1 ||
+          q.active<0 || q.active>q.capacity || q.waiting<0) throw Error()
+      $('usageValue').textContent=q.active+'/'+q.capacity+' active · '+q.waiting+' queued'
+      Object.assign($('usageMeter'),{hidden:false,max:q.capacity,value:q.active})
+    } catch(e) {
+      if (job!==usageJob) return
+      if (e===401) return disconnect()
+      $('usageMeter').hidden=true
+      $('usageValue').textContent='Unavailable'
+      delay=e===403?0:8000
+    } finally {
+      clearTimeout(timer)
+      if (usageJob===job) {
+        usageJob=null
+        if (delay) usageTimer=setTimeout(pollUsage,delay)
+      }
+    }
+  }
+  document.addEventListener('visibilitychange',()=>{
+    stopUsage()
+    if (!document.hidden) pollUsage()
+  })
   function workspace(visible) {
+    stopUsage()
+    usage.hidden=!visible
+    if (visible) pollUsage()
     for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode','executionLock','ownerButton']) $(id).hidden = !visible
     $('login').hidden = visible
     menu(false)
@@ -756,7 +798,17 @@
   }
   const picks=add($('desk'),'section')
   picks.id='pickBoard'
-  results.before(picks)
+  results.after(picks)
+  picks.tabIndex=0
+  picks.setAttribute('aria-label','Qwen picks')
+  const retrieved=new WeakMap()
+  function retrievalTime(data) {
+    if (!retrieved.has(data)) retrieved.set(data,new Date().toISOString())
+    return retrieved.get(data)
+  }
+  function scrollPosition(el) {
+    return [el?.scrollLeft||0,el?.scrollTop||0]
+  }
   picks.hidden=true
   function drawPicks(run,frame,chosen) {
     if (!run || feed!==run || run.intelligence) return
@@ -783,6 +835,9 @@
       pool.set(key,row)
       if (pool.size>50) pool.delete([...pool.keys()].find(k=>k!==run.pin&&k!==key))
     }
+    const scroll=scrollPosition(picks)
+    const focused=document.activeElement
+    const focusedKey=focused.closest('#pickBoard details')?.dataset.pick
     const expanded=new Set([...picks.querySelectorAll('details[open]')].map(d=>d.dataset.pick))
     if (chosen?.pin) expanded.add(run.pin)
     picks.replaceChildren()
@@ -804,6 +859,7 @@
       const state=!r.current?'Left rankings · Stale':r.preview?'Stale':'In scan'
       add(d,'summary',(selected?'Pinned · ':'')+(r.count?'#'+(++rank)+' · ':'Selected · ')+label(l.strategy)+' '+
         quotes.map(q=>q.strike).join(' / ')+' · '+l.expiration+' · '+percent(l.net_probability_of_profit)+' · '+state)
+      add(d,'p','Time Retrieved · '+stamp(retrievalTime(r.data)))
       add(d,'p','Worthless '+percent(l.worthless_probability)+' · Max profit probability '+percent(l.max_profit_probability))
       add(d,'p','Qwen picks '+r.count+' · Expected P/L '+money(l.expected_net_pnl)+' · Max loss '+money(l.economics?.net_max_loss??l.maximum_loss)+' · '+stamp(r.data.chain_as_of))
       for (const q of quotes) add(d,'p',q.name+' · Bid '+money(q.bid)+' / Ask '+money(q.ask))
@@ -817,7 +873,13 @@
         if (selected) run.pin=null
         drawPicks(run)
       })
+      if (focusedKey===r.key) {
+        const target=[...d.querySelectorAll('summary,button')].find(el=>el.tagName===focused.tagName &&
+          (el.tagName==='SUMMARY'||el.textContent===focused.textContent))
+        target?.focus({preventScroll:true})
+      }
     }
+    picks.scrollTo(...scroll)
   }
   function stalePicks(run) {
     for (const row of run.picks?.values()||[]) row.current=false
@@ -1115,6 +1177,7 @@
     if (changes.length) add(panel,'p','#1 since last refresh · '+changes.join(' · '))
     for (const row of rows) if (row.expected_net_pnl<0)
       add(panel,'strong','Rank #'+row.rank+' has negative modeled expected net P&L.')
+    if (run.reviewScroll) panel.scrollTo(...run.reviewScroll)
 
   }
   function updateAges() {
@@ -1173,6 +1236,7 @@
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
     if (data.symbol !== run.symbol) throw Error()
+    retrievalTime(data)
     const age = Math.max(0, Date.now()-Date.parse(data.evaluated_at))
     const remaining = 1000*frame.valid_for-age
     clearTimeout(run.expiry)
@@ -1187,17 +1251,22 @@
     const focused = document.activeElement
     const key = focused?.closest('.rankGrid tbody')?.querySelector('[data-key]')?.dataset.key
     const lastRegion = results.querySelector('.rankRegion')
-    const scroll = [lastRegion?.scrollLeft || 0,lastRegion?.scrollTop || 0]
+    const guideOpen=results.querySelector('.rankIntro details')?.open
+    const scroll=scrollPosition(lastRegion)
+    const quotesScroll=scrollPosition(results.querySelector('.sessionQuotes .panel'))
+    const reviewPanel=results.querySelector('.liveReview')
+    if (reviewPanel?.scrollTop || reviewPanel?.scrollHeight>reviewPanel?.clientHeight)
+      run.reviewScroll=scrollPosition(reviewPanel)
     results.replaceChildren()
     const preview = frame.session_preview
     if (preview) {
       previewNotice(preview,data)
-      if (run.qwen && !data.opportunities.length)
-        note('Qwen needs at least one ranked opportunity. Individual quotes are for viewing only.')
+
     }
     run.ticketRefs=new Map(data.opportunities.map((x,i)=>[opportunityKey(x),frame.ticket_refs?.[i]]))
     drawPicks(run,frame)
     discovery(data,preview,frame.details)
+    if (guideOpen) results.querySelector('.rankIntro details').open=true
     if (ticket) {
       const i=data.opportunities.findIndex(item=>opportunityKey(item)===ticket.key)
       updateTicket(data,frame.details?.[i],data.opportunities[i],preview)
@@ -1208,7 +1277,9 @@
     if (run.qwen && data.opportunities.length) {
       const panel = add(results,'article',frame.analyzing?'Qwen · Comparing ranked results…':
         'Analysis unavailable for this snapshot.','panel liveReview')
-      results.querySelector('.stats').after(panel)
+      panel.tabIndex=0
+      panel.setAttribute('aria-label','Latest comparison')
+      results.querySelector('.rankRegion')?.after(panel)
       if (frame.snapshot_id && frame.analyzing)
         run.review = {panel,data,preview,details:frame.details,id:frame.snapshot_id,deadline:Date.now()+remaining}
     }
@@ -1238,6 +1309,8 @@
     }
     const region = results.querySelector('.rankRegion')
     region?.scrollTo(...scroll)
+    const quotePanel=results.querySelector('.sessionQuotes .panel')
+    quotePanel?.scrollTo(...quotesScroll)
     if (focused?.dataset.column) region?.querySelector('[data-column="'+focused.dataset.column+'"]')?.focus({preventScroll:true})
     if (preview) {
       message('')
@@ -1333,7 +1406,7 @@
       request.abort()
     }
   }
-  const columnNames = ['Rank','Strategy','Expiration','Net POP','Worthless %','Max profit %','Max profit','Max loss','Expected P/L','AI']
+  const columnNames = ['Rank','Strategy','Expiration','Net POP','Worthless %','Max profit %','Max profit','Max loss','Expected P/L','AI','Time Retrieved']
   // Only the paper adapter can record simulated fills.
   let ticket=null
   function opportunityKey(item) {
@@ -2018,7 +2091,11 @@
       const toggle=button(strategy,label(leg.strategy),()=>{
         expand(detail.hidden)
         if (!detail.hidden) detail.pin?.()
-        if (!detail.hidden) detail.querySelector('.orderAction').scrollIntoView({block:'nearest',inline:'nearest'})
+        if (!detail.hidden) {
+          const action=detail.querySelector('.orderAction').getBoundingClientRect()
+          const bounds=region.getBoundingClientRect()
+          region.scrollTop+=Math.max(0,action.bottom-bounds.bottom+8)
+        }
       })
       toggle.className='rowToggle'
       toggle.setAttribute('aria-controls','opportunity-'+rank)
@@ -2032,6 +2109,11 @@
       cell(money(loss),'loss')
       cell(money(leg.expected_net_pnl),leg.expected_net_pnl>0?'gain':leg.expected_net_pnl<0?'loss':'')
       const ai=cell('—','aiCell')
+      const received=retrievalTime(data)
+      const at=add(cell(null,'retrieved'),'time',stamp(received))
+      at.dateTime=received
+      at.title='Received by this browser. Quote timestamps may be older.'
+      values.push(Date.parse(received))
       if (preview) {
         const age=cell(null,'ageCell')
         ageBadge(age,data.chain_as_of,data.quality.underlying_observation.observed_at,...quoteTimes(item))
@@ -2064,6 +2146,7 @@
     return {append,reorder}
   }
   function discovery(data,preview=null,context=null,suffix=null) {
+    retrievalTime(data)
     if (!preview) remember(data)
     if (!feed) note('Snapshot only · '+stamp(data.evaluated_at))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
@@ -2077,10 +2160,14 @@
       maximum_expected_value:'expected net P&L'}
     const intro=add(results,'div',null,'rankIntro')
     add(intro,'h2','Opportunities')
+    const received=add(intro,'time','Time Retrieved · '+stamp(retrievalTime(data)))
+    received.dateTime=retrievalTime(data)
     add(intro,'span',(data.scanned_strategies?'Scanned '+data.scanned_strategies.length+' strategies · ':'')+
       'Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile)))
-    add(intro,'span','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
-    if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
+    const guide=add(intro,'details')
+    add(guide,'summary','Probability guide')
+    add(guide,'p','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
+    if (!data.opportunities.length) add(results,'p','No eligible opportunities returned for these filters.','rankRegion emptyScan')
     const grid = data.opportunities.length ? rankGrid(data,preview) : null
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item

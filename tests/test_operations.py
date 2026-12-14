@@ -111,6 +111,9 @@ def test_gate(public,monkeypatch,tmp_path):
     monkeypatch.setattr(watch.broker,"authorized",lambda _:True)
     monkeypatch.setattr(ops.operations,"root",tmp_path)
     assert public.get(path).status_code==200
+    response = public.get(path+"?usage=true")
+    assert response.json()==dict(active=0,capacity=2,waiting=0)
+    assert "no-store" in response.headers["cache-control"]
     assert public.post(path,json={}).status_code==403
     headers = {"x-dashboard":"operations"}
     assert public.post(path,json={"action":"order"},headers=headers).status_code==422

@@ -188,3 +188,7 @@ Starting release 8ded35e. Research → Operations contains the first bounded imp
 ### 2026-12-14 · Discovery and paper holdings
 
 Base eb78ace. The owner requested confirmed simulations in Paper Trading only and authorized one deployment restart. Live execution stays disabled. Discovery retains up to 50 selected contracts and Qwen winners within a running scan, marks departed quotes stale, and orders current picks ahead of prior snapshots by modeled net POP, expected net P/L and selection count. This is deterministic comparison of Qwen selections. Open a fresh vertical ticket in paper mode, use Place paper trade, review the server price and confirm. Holdings lists each persisted simulated fill as an expandable strategy. Source and validation notes are in documents 10 and 16.
+
+### 2026-12-14 · Stable live Discovery
+
+Starting release 38ffd6a. Added bounded scrolling, UTC receipt timestamps and scheduler usage to the signed-in dashboard. Verified the existing QQQ all-strategy 0–60 DTE worker starts with the hosted service independently of sign-in. The original five-minute regular-session schedule and peer quote permissions remain unchanged. No second scan worker, broker writes or database migration.

@@ -19,6 +19,8 @@ def model_for(name, default=DEFAULT):
 
 
 class Scheduler:
+    capacity = 2
+
     def __init__(self):
         self.pending = []
         self.active = Counter()
@@ -26,7 +28,7 @@ class Scheduler:
         self.rejected = 0
 
     def drain(self):
-        while self.pending and self.active.total()<2:
+        while self.pending and self.active.total()<self.capacity:
             priority,serial,name,when,ready = self.pending[0]
             if priority>=3 and any(k>=3 and n for k,n in self.active.items()):
                 return

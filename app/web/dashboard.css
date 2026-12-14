@@ -490,3 +490,34 @@ nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
 .paperAction button {width:100%;min-height:46px}
 .paperAction small {display:block;margin-top:8px}
 .paperAction p:empty {display:none}
+
+/* Keep live content in bounded, independently scrollable regions. */
+.rankRegion,#pickBoard,.sessionQuotes .panel,#results .liveReview {
+  overflow:auto;
+  overscroll-behavior:contain;
+  overflow-anchor:none;
+  scrollbar-gutter:stable;
+  scrollbar-color:#94383e #141414;
+}
+#results:has(.rankRegion) {overflow-anchor:none}
+.rankRegion {height:clamp(255px,49svh,610px);max-height:none}
+.emptyScan {padding:16px;margin:0}
+#results .liveReview {height:clamp(150px,23svh,255px);min-height:0}
+#pickBoard,.sessionQuotes .panel {max-height:clamp(180px,35svh,410px)}
+.rankIntro time,.retrieved time {font:13px/1.5 var(--mono);color:var(--ink);font-variant-numeric:tabular-nums}
+.rankIntro details {margin:0;min-width:0}
+.rankIntro summary {cursor:pointer;color:#ff8585}
+.rankIntro details[open] {flex-basis:100%}
+.rankIntro details p {margin:6px 0}
+.rankRegion:focus-visible,#pickBoard:focus-visible,.liveReview:focus-visible {outline:2px solid var(--bright)}
+.rankIntro time,.retrieved time {display:inline}
+#inferenceUsage {display:grid;grid-template-columns:auto 55px;align-items:center;gap:1px 8px;width:196px;padding:4px 8px;border-left:2px solid #94383e;font:12px/1.4 var(--mono)}
+#inferenceUsage span {color:#ff8585;font-weight:700}
+#usageValue {grid-column:1/-1;white-space:nowrap;font-variant-numeric:tabular-nums}
+#usageMeter {width:55px;height:12px;background:#35171b;accent-color:#ff555c}
+#usageMeter::-moz-meter-bar {background:#ff555c}
+#usageMeter::-webkit-meter-optimum-value {background:#ff555c}
+@media(max-width:760px){
+  #inferenceUsage {order:7;flex:1 1 100%;display:flex;justify-content:center;width:auto;padding:2px 0;gap:6px;font-size:11px}
+  #usageMeter {width:30px}
+}

@@ -185,7 +185,12 @@ def paired(claims: dict = Depends(get_current_user)):
 
 
 @router.get("/operations")
-async def overview(cost: float = 0,owner: str = Depends(paired)):
+async def overview(cost: float = 0,owner: str = Depends(paired),usage: bool = False):
+    if usage:
+        from app.services.model_scheduler import scheduler
+        stats = scheduler.status()
+        return JSONResponse(dict(active=stats["active"],capacity=scheduler.capacity,
+                                 waiting=stats["waiting"]),headers={"Cache-Control":"private, no-store"})
     from app.services.operations import operations
     if not 0<=cost<=500:
         raise HTTPException(422)

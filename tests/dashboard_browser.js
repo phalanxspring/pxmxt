@@ -45,6 +45,10 @@
       check(body.limit_cents===190 && body.long_contract==='P90','limit')
       return Response.json({id:'sim',ticket:body,quote:{net_credit:'1.90'},expires_at:new Date(Date.now()+30000).toISOString()})
     }
+    if (url==='/dashboard/operations?usage=true') {
+      check(options.headers.Authorization==='Bearer synthetic','meter auth')
+      return Response.json({active:1,capacity:2,waiting:3})
+    }
     if (url.startsWith('/dashboard/operations')) {
       check(options.headers.Authorization==='Bearer synthetic','operations auth')
       if (options.method==='POST') {
@@ -170,6 +174,7 @@
     }
     await tick()
     check(!get('desk').hidden && !get('token').value,'login')
+    check(!get('inferenceUsage').hidden && get('usageValue').textContent==='1/2 active · 3 queued','usage')
     check(document.activeElement === get('title'),'sign-in focus')
     const form = get('filters')
     form.querySelector('details').open = true
@@ -497,7 +502,9 @@
     check(!streams[0].signal.aborted && locked() && !get('liveNotice').hidden,'live stale')
     const topRow = desk.querySelector('div[data-rank="1"]')
     const ranked=desk.querySelector('.rankGrid')
-    check(ranked.tBodies.length===25 && ranked.querySelectorAll('thead button').length===11,'table')
+    check(ranked.tBodies.length===25 && ranked.querySelectorAll('thead button').length===12,'table')
+    const when=ranked.querySelector('.retrieved time')
+    check(ranked.textContent.includes('Time Retrieved') && when.offsetHeight && Date.parse(when.dateTime)>Date.parse(prior),'retrieval time')
     check(ranked.tBodies[0].rows[0].cells[4].textContent==='10.00%','worthless column')
     ranked.querySelector('[data-column="4"]').click()
     check(ranked.tBodies[0].rows[0].cells[4].textContent==='34.00%','worthless sort')
@@ -523,10 +530,17 @@
     stale.details[0].plot.observed=now
     stale.details[0].plot.mark=108
     stale.details[0].plot.entry=110
+    const region=desk.querySelector('.rankRegion')
+    region.scrollTop=80
+    region.scrollLeft=30
+    const scroll=[region.scrollTop,region.scrollLeft,region.getBoundingClientRect().top,window.scrollY]
     stale.snapshot_id = 'unsupported'
     send(stale)
     send({status:200,snapshot_id:'unsupported',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'net_pop'}})
     await tick()
+    const updated=desk.querySelector('.rankRegion')
+    check(updated.scrollTop===scroll[0] && updated.scrollLeft===scroll[1] &&
+      updated.getBoundingClientRect().top===scroll[2] && window.scrollY===scroll[3],'stable scan')
     check(desk.querySelector('th[aria-sort=ascending] [data-column="8"]'),'sort persisted')
     check(desk.querySelector('.plGraph[open] svg')?.querySelectorAll('circle').length===2 &&
       desk.querySelector('.plGraph[open]').textContent.includes('$8.00') && desk.querySelector('.explanation[open]'),'observed marks')
@@ -638,6 +652,7 @@
     await tick()
     check(document.activeElement===get('signin'),'expired focus')
     check(get('paperMode').getAttribute('aria-pressed')==='true' && get('tradingMode').hidden,'mode cleared')
+    check(get('inferenceUsage').hidden && get('usageMeter').hidden,'meter logout')
     check(get('ownerButton').hidden && !get('watchBox').textContent,'clear private data')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
   } catch (error) { result = error.message }
