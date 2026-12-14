@@ -2,7 +2,7 @@
   'use strict'
   const $ = id => document.getElementById(id)
   const results = $('results'), filters = $('filters')
-  const views = ['Discovery','Holdings','Alerts','Market context','Assessments','Replays','Health']
+  const views = ['Discovery','Holdings','Risk','Alerts','Market context','Assessments','Replays','Health']
   let token = '', active, controller
 
   function add(parent, tag, text, className) {
@@ -22,7 +22,9 @@
     $('status').textContent = text
     $('status').className = error ? 'error' : ''
   }
+  let ticker
   function reset() {
+    clearInterval(ticker)
     controller?.abort()
     controller = null
     results.replaceChildren()
@@ -112,6 +114,10 @@
     note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+' · Snapshot only')
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
       Eligible:data.eligible_count, Returned:data.opportunities.length})
+    const policy = data.applied_policy
+    if (policy) note('Applied policy · Net POP ≥ '+percent(policy.minimum_probability_of_profit)+
+      ' · Maximum loss '+money(policy.maximum_loss)+' · Minimum volume '+policy.minimum_volume+
+      ' · Minimum open interest '+policy.minimum_open_interest+' · Leg spread ≤ '+policy.maximum_leg_spread_pct+'%')
     note('Ranked by '+label(data.profile)+'. Probabilities and net P&L are model estimates. Portfolio review required.')
     if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
     data.opportunities.forEach((item,index) => {
@@ -154,7 +160,52 @@
       if (identity ? rows.length===20 : (page+1)*20<data.total) button(results,'Next',()=>alerts(page+1,identity))
     })
   }
+  function risk(data) {
+    const number = value => value == null ? '—' : Number(value).toLocaleString('en-US',{maximumSignificantDigits:6})
+    note('Archived analysis '+stamp(data.evaluated_at)+' · Account imported '+stamp(data.account_at))
+    note('Each holding is modeled separately. Spread offsets are excluded. No trade clearance.')
+    const age = note('')
+    if (data.unlimited_risk_positions) {
+      add(results,'strong','Unlimited loss exposure · '+data.unlimited_risk_positions+' positions','warning')
+    }
+    stats({'Modeled max loss':data.unlimited_risk_positions?'Unbounded':money(data.total_max_loss),
+      'Net delta (shares)':number(data.net_delta),'Net gamma (Δ/$)':number(data.net_gamma)})
+    add(results,'h2','Local sensitivities')
+    table(['Theta / day','Vega / IV point','Rho / rate point'],[
+      [money(data.theta_per_day),money(data.vega_per_volatility_point),money(data.rho_per_rate_point)]])
+    add(results,'h2','Stress scenarios')
+    table(['Instantaneous shock','Modeled P&L change'],data.shocks.map(s=>[s.name,money(s.pnl_change)]))
+    add(results,'h2','Risk limits')
+    note(data.coverage_complete?'All configured checks represented. Review each observation state.':
+      'Incomplete check coverage. Risk evaluation unavailable.')
+    table(['Scope','Metric','Observed','Limit','Unit','State','Status'],data.checks.map(c=>
+      [c.scope,label(c.metric),number(c.observed),number(c.limit),c.unit,label(c.state),c.status]))
+    add(results,'h2','Positions and model cutoffs')
+    note('Countdown uses your device clock and the exchange session cutoff supplied by the server. Broker deadlines may differ.')
+    table(['Contract','Qty','Model cutoff','Remaining','Spot','IV','Mark time'],data.positions.map(p=>
+      [p.contract,p.quantity,stamp(p.valuation_expiry_at),'—',money(p.mark.spot),percent(p.mark.volatility),stamp(p.mark.observed_at)]))
+    const rows = results.lastElementChild.querySelectorAll('tbody tr')
+    function update() {
+      const now = Date.now()
+      const seconds = Math.floor((now-Date.parse(data.evaluated_at))/1000)
+      age.textContent = seconds < 0 ? 'Check device clock.' :
+        'Snapshot age · '+Math.floor(seconds/86400)+'d '+Math.floor(seconds/3600)%24+'h '+
+        Math.floor(seconds/60)%60+'m '+seconds%60+'s · Values do not refresh automatically.'
+      let running = false
+      rows.forEach((row,index)=>{
+        const left = Math.ceil((Date.parse(data.positions[index].valuation_expiry_at)-now)/1000)
+        running ||= left > 0
+        row.cells[3].textContent = !Number.isFinite(left) ? 'Unavailable' : left <= 0 ?
+          'Cutoff passed · reconcile' : Math.floor(left/86400)+'d '+Math.floor(left/3600)%24+
+          'h '+Math.floor(left/60)%60+'m '+left%60+'s'
+      })
+      if (!running && rows.length) age.textContent += ' All model cutoffs have passed.'
+    }
+    update()
+    ticker = setInterval(update,1000)
+  }
   const research = {
+    Risk:['accounts','Account alias',risk],
     Holdings:['accounts','Account alias',data=>{
       const i = data.inventory
       note('Imported '+stamp(i.observed_at)+' · Pending reviews '+data.pending_review.length)
@@ -201,6 +252,25 @@
       input.pattern = '[A-Za-z0-9_.\\-]{1,64}'
     }
   }
+  function settings() {
+    const panel = add(filters,'details')
+    add(panel,'summary','Scan settings')
+    add(panel,'p','Applies to this search. Leaving Discovery restores defaults. Portfolio limits remain unchanged.')
+    const grid = add(panel,'div',null,'settings')
+    for (const [title,name,value,min,max,step] of [
+      ['Quantity','quantity',1,1,100,1],
+      ['Minimum net POP (%)','minimum_probability_of_profit',60,0,100,0.01],
+      ['Maximum loss ($)','maximum_loss',500,0.01,100000,0.01],
+      ['Minimum volume','minimum_volume',50,0,1000000,1],
+      ['Minimum open interest','minimum_open_interest',500,0,1000000,1],
+      ['Max leg spread (%)','maximum_leg_spread_pct',15,0,100,0.01],
+      ['Quote age limit (s)','max_quote_age_seconds',30,0,30,0.01]
+    ]) {
+      const input = add(add(grid,'label',title),'input')
+      Object.assign(input,{name,type:'number',required:true,min,max,step,value})
+      input.oninvalid = () => { panel.open = true }
+    }
+  }
   function show(view) {
     reset()
     active = view
@@ -214,6 +284,7 @@
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
       field('Min DTE','min_dte',7)
       field('Max DTE','max_dte',60)
+      settings()
       note('Choose a strategy and expiration range. Short options require server permission. Unbounded losses are excluded.')
     } else if (research[view]) {
       field(research[view][1],'key',view==='Market context'?'SPY':'')
@@ -234,6 +305,8 @@
     if (active==='Discovery') {
       const symbol = args.get('symbol').toUpperCase()
       args.delete('symbol')
+      const pop = 'minimum_probability_of_profit'
+      args.set(pop,(Number(args.get(pop))/100).toFixed(4))
       if (!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(symbol) || +args.get('min_dte') > +args.get('max_dte')) {
         reset()
         return message('Check symbol and DTE range.',true)
@@ -244,7 +317,7 @@
       const key = args.get('key')
       if (key==='.' || key==='..') return message('Invalid archive key.',true)
       const [path,,render] = research[active]
-      load('/api/v1/research/'+path+'/'+encodeURIComponent(key),render)
+      load('/api/v1/research/'+path+'/'+encodeURIComponent(key)+(active==='Risk'?'/risk':''),render)
     }
   }
   filters.oninput = reset

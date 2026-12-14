@@ -11,6 +11,7 @@ from app.database.repositories.research import snapshots
 from app.api.auth import get_current_user
 from app.api.dependencies import get_db_session
 from app.database.repositories.research import owner_key
+from app.services.dashboard_risk import RiskView
 from app.services.assessments import Assessment
 from app.services.holdings import AccountSnapshot, account_at
 
@@ -66,3 +67,17 @@ def performance(run: Series, owner: Owner, session: Database):
 def assessment(run: Series, owner: Owner, session: Database):
     """Archived comparison only. Never triggers inference or execution."""
     return _latest(session, owner, "assessment", run).payload
+
+
+@router.get("/accounts/{alias}/risk", response_model=RiskView)
+def risk(alias: Series, owner: Owner, session: Database):
+    """Archived evidence only for the latest visible account observation."""
+    now = datetime.now(timezone.utc)
+    account_row = session.scalar(snapshots(owner, "account", alias, now).limit(1))
+    risk_row = session.scalar(snapshots(owner, "risk", alias, now).limit(1))
+    if account_row is None or risk_row is None:
+        raise HTTPException(status_code=404, detail="No matching portfolio assessment")
+    view = RiskView.model_validate(risk_row.payload)
+    if view.account_at != account_row.observed_at or view.evaluated_at != risk_row.observed_at:
+        raise HTTPException(status_code=404, detail="No matching portfolio assessment")
+    return view

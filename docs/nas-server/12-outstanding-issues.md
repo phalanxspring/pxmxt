@@ -62,3 +62,7 @@ Older market data/scanner review items are historical; the E.6 checkpoint supers
 ## L.15 first slice
 
 The initial read-only dashboard supersedes the earlier inventory note that UI development had not started. Replace manual development token entry with an approved Authentik browser flow before rollout. Review shared monitoring scope for multi-user use. Add owner-scoped portfolio analytics, Greeks, limits and stress views, server-derived expiration countdowns and configuration. Verify accessibility, mobile layouts and end-to-end identity integration. Current smoke coverage is synthetic Firefox only.
+
+## L.15 risk follow-up
+
+Archived risk, net Greeks, limit checks, fixed stress results, modeled countdowns and per-view discovery settings are now implemented. Outstanding work includes trusted mark and policy ingestion, explicit spread grouping, mixed assets, browser identity integration, mobile and accessibility verification. Review the illustrative scenarios and software budgets before operational use. The countdown depends on device clock accuracy.

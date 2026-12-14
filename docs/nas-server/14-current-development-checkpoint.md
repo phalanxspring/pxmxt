@@ -76,3 +76,7 @@ L.11 published in a0d2fde. Offline replay, market context and research-only comp
 ## L.15 first dashboard implementation | December 13, 2026
 
 Development now includes /dashboard with seven read-only views and a temporary in-memory bearer flow. The software regression passed 18,775 tests plus 25 subtests. See document 16 for use and document 12 for remaining UI and authentication work. No deployment performed.
+
+## L.15 risk view | December 13, 2026
+
+Eight dashboard views now include owner-scoped archived portfolio risk and modeled cutoffs. Scan controls are transient. Full Python regression passed 18,785 tests and 25 subtests. Documents 10, 12 and 16 describe evidence, limitations and operating assumptions. Integrated Authentik browser sign-in and mobile validation remain open.

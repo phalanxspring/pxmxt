@@ -12,6 +12,11 @@
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
     if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (url.endsWith('/accounts/demo/risk')) return Response.json({
+      evaluated_at:new Date().toISOString(),unlimited_risk_positions:1,
+      positions:[{valuation_expiry_at:'2020-01-01T16:00:00Z',mark:{}},
+        {valuation_expiry_at:new Date(Date.now()+180000).toISOString(),mark:{}}],
+      coverage_complete:false, checks:[], shocks:[{name:'Down',pnl_change:-20}]})
     if (url.endsWith('/accounts/demo')) return Response.json({
       inventory:{holdings:[{symbol:'XYZ',quantity:'5'}]},pending_review:[]})
     if (url.endsWith('/context/SPY')) return Response.json({terms:[],events:null})
@@ -35,12 +40,16 @@
     check(!get('desk').hidden && !get('token').value,'login')
     const form = get('filters')
     form.elements.strategies.value = 'long_put'
+    form.elements.minimum_probability_of_profit.value = '72.25'
+    form.elements.maximum_loss.value = '340'
     form.requestSubmit()
     await tick()
+    check(last.includes('minimum_probability_of_profit=0.7225') && last.includes('maximum_loss=340') &&
+      !last.includes('research_mode'),'scan settings')
     check(last.startsWith('/api/v1/opportunities/standalone/SPY?'),'scan')
     check(get('results').textContent.includes('40.00%'),'probability')
-    document.querySelector('summary').click()
-    check(document.querySelector('details').open,'details')
+    get('results').querySelector('summary').click()
+    check(get('results').querySelector('details').open,'details')
     nav('Alerts')
     await tick()
     check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
@@ -49,7 +58,7 @@
     get('results').querySelector('button').click()
     await tick()
     check(last.includes('history?') && last.includes('position_id=a+%26+b'),'identity')
-    for (const [view,expected] of [['Holdings','XYZ'],['Market context','Calendar coverage unavailable'],
+    for (const [view,expected] of [['Holdings','XYZ'],['Risk','Unlimited loss exposure'],['Market context','Calendar coverage unavailable'],
       ['Assessments','fallback'],['Replays','missing chain excluded'],['Health','API process']]) {
       nav(view)
       if (view !== 'Health') {
@@ -58,7 +67,13 @@
       }
       await tick()
       check(get('results').textContent.includes(expected),view)
+      if (view==='Risk') {
+        for (const text of ['Cutoff passed','0d 0h','Incomplete check coverage','-$20.00','Unbounded'])
+          check(get('results').textContent.includes(text),text)
+      }
     }
+    nav('Discovery')
+    check(form.elements.maximum_loss.value==='500','reset settings')
     expired = true
     nav('Alerts')
     await tick()

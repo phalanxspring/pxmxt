@@ -383,3 +383,7 @@ L.11–14 have a read-only software path for synthetic and imported observations
 ### L.15 in progress
 
 The first dashboard slice covers discovery and detail, archived positions, alert history, research and process health. Next, surface owner-scoped portfolio risk and server-derived timing with explicit unavailable states. See document 12 for remaining work.
+
+### L.15 risk and settings
+
+Owner-scoped risk reports and timing are available from imported snapshots. Discovery includes transient scan controls. The next UI work includes integrated browser authentication and responsive accessibility verification. No operational rollout is implied.

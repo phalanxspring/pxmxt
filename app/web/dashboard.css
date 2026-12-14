@@ -38,3 +38,6 @@ details{border-top:1px solid #d6e0e2;padding:15px 0}
 summary{font-weight:650}
 #results button{margin-right:8px}
 @media(max-width:600px){header span{display:none}main{margin-top:18px}nav button{padding:8px}.panel,#login{padding:16px}#filters button{width:100%}}
+.warning{display:block;color:#972d14;margin-bottom:16px;letter-spacing:normal}
+#filters details{flex-basis:100%;min-width:0;padding-bottom:0}
+.settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:16px}
