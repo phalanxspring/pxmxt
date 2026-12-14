@@ -419,6 +419,9 @@ class OpportunityDiscoveryService:
                 "Exchange date changed during discovery; retry the request."
             )
 
+        return self._prepare_snapshot(chain, evaluated_at, config, quality_config)
+
+    def _prepare_snapshot(self, chain, evaluated_at, config, quality_config):
         prepared = prepare_opportunity_input(
             chain,
             evaluated_at=evaluated_at,

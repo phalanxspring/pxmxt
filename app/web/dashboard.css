@@ -133,3 +133,10 @@ summary::marker{color:var(--bright)}
 .liveReview div{font:14px/1.6 var(--mono);white-space:pre-wrap}
 .liveReview .focusMetric{font-weight:bold;color:var(--ink)}
 .liveReview small{color:var(--muted)}
+.sessionNotice{border-left:4px solid var(--bright);background:#200e11}
+.sessionNotice p{margin:5px 0}
+.quoteAge{display:inline-block;font:600 13px var(--mono);padding:4px 8px;border:1px solid #ad4949;border-radius:4px;color:#ffa3a3;background:#340f14;white-space:nowrap}
+summary .quoteAge{margin:4px 8px}
+.sessionQuotes select{max-width:250px}
+.sessionQuotes .panel{max-height:420px}
+.sessionQuotes th{position:sticky;top:0;background:var(--surface)}

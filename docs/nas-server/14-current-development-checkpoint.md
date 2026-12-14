@@ -116,3 +116,7 @@ Single hosted dashboard updated with black and red styling, grouped navigation, 
 ## Qwen in live Discovery
 
 The hosted paper dashboard supports snapshot-linked comparisons for verticals and single legs. See documents 10 and 16 for validation and scope. No migration or brokerage permission change.
+
+## Last-session previews
+
+Discovery now includes near-term contracts and displays stale session quotes as view-only with ticking ages and the next scheduled open. See documents 10 and 16. No changes to execution, authentication or persistent storage.

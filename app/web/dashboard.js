@@ -74,6 +74,7 @@
     document.body.classList.toggle('signed',visible)
   }
   function updateClock() {
+    updateAges()
     if (token) $('utc').textContent = new Date().toISOString().slice(11,19)+' UTC'
   }
   setInterval(updateClock,1000)
@@ -452,6 +453,54 @@
     if (rows[0].expected_net_pnl<0) add(panel,'strong','Rank #1 has negative modeled expected net P&L.')
     add(panel,'small','Reviewed '+review.count+' ranked '+(review.count===1?'result':'results')+' · Analysis only · Ranking unchanged')
   }
+  function updateAges() {
+    for (const el of results.querySelectorAll('[data-quoted]')) {
+      const age = Math.max(0,Math.floor((Date.now()-Number(el.dataset.quoted))/1000))
+      const clock = [Math.floor(age/3600),Math.floor(age/60)%60,age%60]
+        .map(n=>String(n).padStart(2,'0')).join(':')
+      el.textContent = 'STALE · '+clock+' ago'
+    }
+  }
+  function ageBadge(parent,...times) {
+    const at = Math.min(...times.map(t=>Date.parse(t)).filter(Number.isFinite))
+    if (!Number.isFinite(at)) return
+    const badge = add(parent,'span',null,'quoteAge')
+    badge.dataset.quoted = at
+    badge.title = 'Oldest input · '+stamp(at)
+  }
+  function sessionQuotes(run,quotes) {
+    if (!quotes?.length) return
+    const box = add(results,'section',null,'sessionQuotes')
+    add(box,'h3','Schwab option quotes · View only')
+    const selector = add(add(box,'label','Expiration'),'select')
+    for (const date of new Set(quotes.map(q=>q.expiration))) {
+      const option = add(selector,'option',date)
+      option.selected = date===run.expiration
+    }
+    const body = add(box,'div')
+    selector.onchange = ()=>{
+      run.expiration = selector.value
+      body.replaceChildren()
+      const selected = quotes.filter(q=>q.expiration===selector.value)
+      table(['Contract','Bid','Ask','Quote age','Quoted at'],selected.map(q=>
+        [q.contract,money(q.bid),money(q.ask),'',stamp(q.at)]),body)
+      body.querySelectorAll('tbody tr').forEach((row,i)=>ageBadge(row.cells[3],selected[i].at))
+      updateAges()
+    }
+    selector.onchange()
+  }
+  function previewNotice(preview,data) {
+    const panel = add(results,'article',null,'panel sessionNotice')
+    add(panel,'strong','STALE · View only · Qwen and paper orders paused')
+    const open = preview.next_open
+    if (open) {
+      const date = new Date(open).toLocaleString('en-US',{timeZone:'America/New_York',
+        weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+      add(panel,'p','Early quotes may change at the next scheduled open on '+date+' ET.')
+    }
+    add(panel,'small','Underlying observed '+stamp(data.quality.underlying_observation.observed_at)+
+      ' · Ranked ages use the oldest input. Prices may come from different times.')
+  }
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
     if (data.symbol !== run.symbol) throw Error()
@@ -467,9 +516,13 @@
     const focused = document.activeElement
     const key = focused?.closest('details')?.dataset.key
     results.replaceChildren()
-    discovery(data)
+    const preview = frame.session_preview
+    if (preview) previewNotice(preview,data)
+    discovery(data,preview)
+    sessionQuotes(run,preview?.quotes || frame.older_quotes)
+    updateAges()
     run.review = null
-    if (run.qwen && data.opportunities.length) {
+    if (!preview && run.qwen && data.opportunities.length) {
       const panel = add(results,'article',frame.analyzing?'Qwen · Comparing ranked results…':
         'Analysis unavailable for this snapshot.','panel liveReview')
       results.querySelector('.stats').after(panel)
@@ -489,8 +542,11 @@
       if (opened.has(row.dataset.key)) row.open = true
       if (key === row.dataset.key) row.querySelector(focused.tagName)?.focus({preventScroll:true})
     }
-    message('Live · '+data.symbol+' · Ranked '+stamp(data.evaluated_at)+' · Refreshing about every 8 s')
-    $('status').classList.add('streaming')
+    if (preview) {
+      message(data.symbol+' · Stale session preview · Checking for new quotes')
+      $('status').classList.remove('streaming')
+    } else message('Live · '+data.symbol+' · Ranked '+stamp(data.evaluated_at)+' · Refreshing about every 8 s')
+    if (!preview) $('status').classList.add('streaming')
     run.expiry = setTimeout(()=>{
       if (feed !== run) return
       results.replaceChildren()
@@ -532,7 +588,7 @@
     }
     arm()
     try {
-      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream',
+      const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include',
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
       if (feed !== run) return
@@ -571,8 +627,8 @@
       request.abort()
     }
   }
-  function discovery(data) {
-    remember(data)
+  function discovery(data,preview=null) {
+    if (!preview) remember(data)
     note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+ (feed?'':' · Snapshot only'))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
       Eligible:data.eligible_count, Returned:data.opportunities.length})
@@ -596,7 +652,13 @@
           'Long '+leg.long_quote.contract.contract_symbol+' ask '+money(leg.long_quote.ask)+
           ' · Short '+leg.short_quote.contract.contract_symbol+' bid '+money(leg.short_quote.bid) :
           leg.contract_symbol+' · Entry '+money(leg.entry_price)
-        add(details.querySelector('summary'),'span',prices,'legPrices')
+        const summary = details.querySelector('summary')
+        if (preview) {
+          const times = item.opportunity ? [leg.long_quote.quote_timestamp,leg.short_quote.quote_timestamp] :
+            [leg.quote_timestamp]
+          ageBadge(summary,data.chain_as_of,data.quality.underlying_observation.observed_at,...times)
+        }
+        add(summary,'span',prices,'legPrices')
       }
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
         ' · Commission '+money(leg.commission_cost)+' · Expected return on risk '+percent(leg.expected_return_on_risk))
@@ -606,7 +668,7 @@
           add(details,'p',side+' · '+quote.contract.contract_symbol+' · Bid '+money(quote.bid)+' / Ask '+money(quote.ask))
         }
         const quantity = Number(filters.elements.quantity.value)
-        if (quantity<=10 && policy?.research_mode===false) {
+        if (!preview && quantity<=10 && policy?.research_mode===false) {
           button(details,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
             symbol:data.symbol,strategy:leg.strategy,expiration:leg.expiration,quantity,
             long_contract:leg.long_quote.contract.contract_symbol,
@@ -773,7 +835,7 @@
       button(filters,'Get quote',quote)
       field('Strategy','strategies',['bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
-      field('Min DTE','min_dte',7)
+      field('Min DTE','min_dte',0)
       field('Max DTE','max_dte',60)
       settings()
       const toggle = add(filters,'label',null,'qwenSwitch')

@@ -281,3 +281,7 @@ Based on a87a062 and the owner's layout mockup. 32 focused tests passed. Isolate
 ## Live Qwen comparisons
 
 Isolated Python regression on the backend changes passed 18,839 tests and 25 subtests with two dependency warnings. Focused discovery, assessments and lab run passed 43. Final dashboard JavaScript passed node --check and synthetic Firefox smoke at 320, 768 and 1280 pixels including late replies, fallback and opt-out. Local Qwen3 14B returned valid structured responses for synthetic batches of 1, 3 and 10 rows in 0.65–1.20 seconds. No live Schwab scan, account access or trade. Authenticated live market session remains unverified. Local transcript in Downloads/l15-live-qwen.txt.
+
+## Last-session Discovery preview
+
+Isolated backend regression passed 18,847 tests plus 25 subtests, two dependency warnings. All 22 live tests passed including weekend, pre-open, mixed freshness and prior-session cutoff. Node syntax checks passed. Firefox synthetic timer assertion initially sampled too early at 1.2 seconds. Allowing two ticks passed at 320, 768 and 1280 pixels, including expiry selection, scheduled date and suppression of paper actions and analysis. Verified source against isolated tested copies. No authenticated Schwab data, account or order request during validation. Local transcript in Downloads/l16-session-preview.txt.

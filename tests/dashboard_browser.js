@@ -40,6 +40,7 @@
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204})
     if (url.includes('/opportunities/live/')) {
+      check(options.headers['X-Session-Preview']==='include','preview requested')
       const channel = {signal:options.signal,qwen:options.headers['X-Discovery-Analysis']}
       streams.push(channel)
       return new Response(new ReadableStream({start(stream){ channel.stream=stream }}),
@@ -236,6 +237,30 @@
     await tick()
     check(get('results').textContent.includes('Rule-based comparison'),'analysis fallback')
     layout('live')
+    const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
+    const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
+      expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))
+    const stale = {status:200,valid_for:60,session_preview:{quotes,next_open:'2026-12-14T14:30:00Z'},
+      snapshot:{symbol:'QQQ',evaluated_at:now,chain_as_of:now,underlying_price:100,profile:'balanced',
+        applied_policy:{research_mode:false},quality:{underlying_observation:{observed_at:prior}},
+        opportunities:[{opportunity:{strategy:'bull_put',expiration:quotes[0].expiration,
+          long_quote:{contract:{contract_symbol:'L'},quote_timestamp:prior},
+          short_quote:{contract:{contract_symbol:'S'},quote_timestamp:now}}}]}}
+    streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
+    await tick()
+    const desk = get('results')
+    check(desk.textContent.includes('Dec 14, 2026') && desk.textContent.includes('9:30 AM ET') &&
+      !desk.querySelector('.liveReview') && !desk.textContent.includes('Preview paper order'),'preview safety')
+    const badge = desk.querySelector('summary .quoteAge')
+    const age = badge.textContent
+    check(age.includes('STALE · 48:'),'oldest input')
+    const expiry = desk.querySelector('.sessionQuotes select')
+    expiry.selectedIndex = 1
+    expiry.onchange()
+    check(desk.textContent.includes('TEST1') && !desk.textContent.includes('TEST0'),'expiry selector')
+    layout('stale')
+    await new Promise(resolve=>setTimeout(resolve,2200))
+    check(badge.textContent!==age,'age ticks')
     get('qwenLive').click()
     type('SPY')
     check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from datetime import datetime
 from uuid import uuid4
 from threading import BoundedSemaphore
 from typing import Annotated, Callable
@@ -11,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.services import live_analysis
+from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
 from app.api.routes.opportunities import discover_opportunities, discover_single_legs
@@ -43,7 +45,7 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
@@ -60,7 +62,15 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 return
             try:
                 # The existing scan semaphore is held only during a single provider read and ranking.
-                result = await run_in_threadpool(scan, symbol, params, factory)
+                preview_service = None
+
+                def preview_factory():
+                    nonlocal preview_service
+                    preview_service = SessionPreviewService(factory())
+                    return preview_service
+
+                result = await run_in_threadpool(scan, symbol, params,
+                                                 preview_factory if allow_preview else factory)
             except HTTPException as exc:
                 yield _event({"status": exc.status_code, "detail": exc.detail,
                               "headers": exc.headers or {}})
@@ -70,9 +80,24 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             if time.time() >= expires:
                 yield _event({"status": 401})
                 return
+            if preview_service and preview_service.preview is not None:
+                preview = preview_service.preview
+                yield _event(dict(status=200, session_preview=preview,
+                                  snapshot=result.model_dump(mode="json"),
+                                  valid_for=min(60, expires-time.time())))
+                if preview["next_open"]:
+                    until_open = datetime.fromisoformat(preview["next_open"])-result.evaluated_at
+                    delay_ms = min(45000, round(1000*until_open.total_seconds())+1000)
+                    yield _event(dict(status=204, resume_after_ms=delay_ms))
+                    return
+                previous = ()
+                delay = INTERVAL
+                continue
             lifetime = _lifetime(result)
             frame = dict(status=200, snapshot=result.model_dump(mode="json"),
                          valid_for=min(lifetime, expires-time.time()))
+            if preview_service and preview_service.older_quotes:
+                frame["older_quotes"] = preview_service.older_quotes
             if not with_analysis:
                 yield _event(frame)
                 continue
@@ -116,7 +141,8 @@ def _stream(connection, user, scan, symbol, params, factory):
         raise HTTPException(401, "Sign in again")
     return StreamingResponse(
         _events(connection, expiry, scan, symbol, params, factory,
-                connection.headers.get("x-discovery-analysis") == "qwen"),
+                connection.headers.get("x-discovery-analysis") == "qwen",
+                connection.headers.get("x-session-preview") == "include"),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

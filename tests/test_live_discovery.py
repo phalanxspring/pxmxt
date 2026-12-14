@@ -138,3 +138,52 @@ def test_review_expired(desk, monkeypatch):
     frames, model = reviewed(desk, monkeypatch, "SPY", "bull_put", "", 30)
     assert not frames[0]["analyzing"]
     model.assert_not_awaited()
+
+
+@pytest.mark.parametrize("path,strategy", [("SPY","bull_put"),("standalone/SPY","long_put")])
+@pytest.mark.parametrize("days,hours", [(2,0),(3,-2),(3,0)])
+def test_session_preview(desk, monkeypatch, path, strategy, days, hours):
+    from datetime import timedelta
+    client, provider = desk
+    at = AT + timedelta(days=days, hours=hours)
+    freeze(monkeypatch, at)
+    provider.get_option_chain.return_value = intraday_chain(AT, 3)
+    args = dict(OPTIONS, strategies=strategy, max_dte=7)
+    frames = events(client.get(ROOT+path, params=args, headers={
+        "X-Session-Preview":"include", "X-Discovery-Analysis":"qwen"}))
+    first = frames[0]
+    assert first["status"] == 200, first
+    assert first["snapshot"]["opportunities"]
+    preview = first["session_preview"]
+    assert preview["quotes"][0]["at"] == AT.isoformat()
+    assert preview["quotes"][0]["expiration"] == "2026-12-14"
+    assert not first.get("analyzing")
+    if days == 3 and not hours:
+        assert preview["next_open"] is None
+    else:
+        assert preview["next_open"].startswith("2026-12-14T14:30")
+        assert provider.get_option_chain.call_count == 1
+    assert events(client.get(ROOT+path,params=args))[0]["status"] == 503
+
+
+def test_preview_preserves_current_ranking(desk):
+    from datetime import timedelta
+    client, provider = desk
+    chain = intraday_chain(AT)
+    chain.contracts[0] = chain.contracts[0].model_copy(update={"quote_timestamp": AT-timedelta(minutes=5)})
+    provider.get_option_chain.return_value = chain
+    args = dict(OPTIONS, strategies="bull_put")
+    regular = events(client.get(ROOT+"SPY",params=args))[0]
+    frame = events(client.get(ROOT+"SPY",params=args,headers={"X-Session-Preview":"include"}))[0]
+    assert frame["snapshot"] == regular["snapshot"] and "session_preview" not in frame
+    assert len(frame["older_quotes"]) == 1
+
+
+def test_preview_rejects_older_session(desk, monkeypatch):
+    from datetime import timedelta
+    freeze(monkeypatch, AT+timedelta(days=4))
+    client, provider = desk
+    provider.get_option_chain.return_value = intraday_chain(AT,7)
+    frame = events(client.get(ROOT+"SPY", params=dict(OPTIONS,max_dte=7),
+                              headers={"X-Session-Preview":"include"}))[0]
+    assert frame["status"] == 503
