@@ -1,4 +1,5 @@
 """Public dashboard assets. Private data requires the existing bearer dependency."""
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -6,6 +7,9 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.auth import get_current_user
 from app.services.dashboard_health import connections
+from app.market_calendar import MarketCalendar, MarketCalendarError, get_market_session
+from app.market_time import exchange_date
+from app.services.session_preview import session_window
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
 WEB = Path(__file__).resolve().parents[2] / "web"
@@ -25,9 +29,24 @@ def dashboard():
     return FileResponse(WEB / "index.html", headers=HEADERS)
 
 
+def market_headers(at):
+    """Use the preview calendar and a relative deadline independent of browser timezone."""
+    _, opening = session_window(at)
+    boundary = opening or get_market_session(MarketCalendar.NYSE, exchange_date(at)).market_close
+    return {
+        "X-Discovery-Session": "closed" if opening else "open",
+        "X-Discovery-Transition-Ms": str(max(1, round((boundary-at).total_seconds()*1000))),
+    }
+
+
 @router.get("/session", dependencies=[Depends(get_current_user)])
 def session():
-    return Response(status_code=204, headers=HEADERS)
+    try:
+        schedule = market_headers(datetime.now(timezone.utc))
+    except MarketCalendarError:
+        # Calendar outages must not prevent authentication.
+        schedule = {}
+    return Response(status_code=204, headers={**HEADERS, **schedule})
 
 
 @router.get("/health", dependencies=[Depends(get_current_user)])

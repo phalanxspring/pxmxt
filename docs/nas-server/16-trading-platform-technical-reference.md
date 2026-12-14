@@ -216,3 +216,18 @@ The configured private LM Studio host receives up to ten ranked strategy names a
 The authenticated dashboard requests X-Session-Preview: include on live subscriptions. Default dashboard DTE is 0–60. Scan once and ordinary API calls keep current-only semantics. Off-hours scans check every 45 seconds or sooner at the next scheduled NYSE open. In session the normal refresh cadence applies. The preview uses Schwab's latest returned chain, with a timestamp floor at the previous trading session's open. There is no stored closing-price archive or simulated price substitution.
 
 The session_preview frame identifies view-only rankings valued at scan time using older quotes. Individual quotes are selectable by expiry even when ranking filters eliminate every opportunity. The counter uses elapsed time since the oldest input for each ranking and the actual quote timestamp for each contract. When current and older contracts coexist in an otherwise current scan, older_quotes displays the latter separately. Stale rankings remain excluded from paper tickets and dashboard scan history. With Live Qwen analysis enabled, Qwen can compare ranked previews using the same limited metrics as live comparisons. The prompt flags historical inputs, and the panel shows the oldest compared input age. Raw quotes alone do not trigger analysis. Comparison history resets between stale and fresh data. Invalid metadata, future timestamps, missing qualifying underlying observations and older sessions still fail quality checks. Provider and resource limits still apply.
+
+## Discovery session defaults
+
+The authenticated dashboard session response retains HTTP 204 and adds X-Discovery-Session and X-Discovery-Transition-Ms from the NYSE schedule. Discovery checks on entry and at scheduled boundaries. Holidays and early closes use the same calendar as last-session previews. If a schedule cannot be confirmed the UI falls back to regular defaults, suppresses paper preview buttons and retries in 30 seconds.
+
+| Filter | Closed preview | Regular session |
+| --- | --- | --- |
+| Symbol | QQQ | SPY |
+| Strategy | Long put | Bull put |
+| Minimum net POP | 40% | 60% |
+| Maximum loss | $5,000 | $500 |
+| Minimum volume | 0 | 50 |
+| Minimum open interest | 0 | 500 |
+
+Both start with 0–60 DTE, 15% maximum leg spread and Qwen enabled. The Qwen toggle remains under user control. The symbol follows the preset if it matches the outgoing default. Other tickers persist across the switch. Active streams restart with the new filters and paused streams stay paused. Stale results stay view-only even during regular hours. Filters for displaying results do not change the server's order policy.

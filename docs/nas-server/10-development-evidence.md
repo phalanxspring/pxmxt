@@ -289,3 +289,7 @@ Isolated backend regression passed 18,847 tests plus 25 subtests, two dependency
 ## Historical Qwen comparisons
 
 All 22 live tests passed. Isolated Python regression passed 18,847 tests plus 25 subtests with two dependency warnings. Node syntax checks and Firefox checks passed at 320, 768 and 1280 pixels including delayed reply rejection, quote age and absence of order controls after analysis. The local model returned linked comparisons for synthetic stale bull put and long put chains through the isolated API in 1.06 and 0.80 seconds respectively. No actual Schwab session or orders tested. Transcript in Downloads/l17-preview-qwen.txt.
+
+## Discovery session defaults
+
+Isolated Python run passed 18,848 tests and 25 subtests with two dependency warnings. Focused dashboard and live discovery checks passed 26 tests including open, early close, holiday and weekend boundaries. Node syntax checks and Firefox synthetic dashboard tests passed at 320, 768 and 1280 pixels, covering active reopening, paused closing with a custom ticker and stale order suppression. Compared changed sources to the tested copies. No live Schwab requests or orders. No signed-in production transition observed. Local transcript in Downloads/l19-session-defaults.txt.

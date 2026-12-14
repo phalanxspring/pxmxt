@@ -127,6 +127,7 @@
     message('')
   }
   function disconnect() {
+    stopSchedule()
     reset()
     token = ''
     $('token').value = ''
@@ -402,6 +403,7 @@
     },550)
   }
   document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden && schedule && Date.now()>=schedule.until) checkSchedule()
     if (document.hidden && feed) {
       pauseFeed()
       resumeVisible = true
@@ -681,7 +683,7 @@
           add(details,'p',side+' · '+quote.contract.contract_symbol+' · Bid '+money(quote.bid)+' / Ask '+money(quote.ask))
         }
         const quantity = Number(filters.elements.quantity.value)
-        if (!preview && quantity<=10 && policy?.research_mode===false) {
+        if (!preview && marketState==='open' && quantity<=10 && policy?.research_mode===false) {
           button(details,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
             symbol:data.symbol,strategy:leg.strategy,expiration:leg.expiration,quantity,
             long_contract:leg.long_quote.contract.contract_symbol,
@@ -828,7 +830,69 @@
       input.oninvalid = () => { panel.open = true }
     }
   }
+  let schedule, marketState
+  function stopSchedule() {
+    clearTimeout(schedule?.timer)
+    schedule?.request.abort()
+    schedule = marketState = null
+    filters.inert = results.inert = false
+  }
+  function applySession(state) {
+    const closed = state==='closed'
+    const changed = marketState && state!==marketState
+    const fields = filters.elements
+    const before = marketState==='closed' ? 'QQQ' : 'SPY'
+    if (!marketState || changed) {
+      const restart = changed && (feed || resumeVisible || !$('stopLive').hidden)
+      if (changed) reset()
+      const preset = closed ? {
+        strategies:'long_put',minimum_probability_of_profit:40,maximum_loss:5000,
+        minimum_volume:0,minimum_open_interest:0
+      } : {
+        strategies:'bull_put',minimum_probability_of_profit:60,maximum_loss:500,
+        minimum_volume:50,minimum_open_interest:500
+      }
+      if (fields.symbol.value===before) fields.symbol.value = closed ? 'QQQ' : 'SPY'
+      for (const [name,value] of Object.entries(preset)) fields[name].value = value
+      marketState = state
+      if (restart) queueFeed()
+      else if (changed) emptyDiscovery()
+    }
+    $('sessionPreset').textContent = closed ?
+      'Market closed · Preview defaults · Orders disabled' :
+      state==='open' ? 'Market open · Regular defaults' : 'Schedule unavailable · Regular defaults'
+  }
+  async function checkSchedule() {
+    clearTimeout(schedule?.timer)
+    schedule?.request.abort()
+    const current = schedule = {request:new AbortController()}
+    const timeout = setTimeout(()=>current.request.abort(),5000)
+    let state = 'unknown', delay = 30000
+    try {
+      const response = await fetch('/dashboard/session',{headers:{Authorization:'Bearer '+token},
+        signal:current.request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
+      if (schedule!==current) return
+      if (response.status===401) {
+        disconnect()
+        return message('Session expired. Sign in again.',true)
+      }
+      const value = response.headers.get('X-Discovery-Session')
+      const ms = Number(response.headers.get('X-Discovery-Transition-Ms'))
+      if (response.ok && ['open','closed'].includes(value) && ms>0) {
+        state = value
+        delay = Math.min(ms+50,2147483647)
+      }
+    } catch {
+      // Never keep relaxed preview defaults when the session cannot be confirmed.
+    } finally { clearTimeout(timeout) }
+    if (schedule!==current) return
+    filters.inert = results.inert = false
+    applySession(state)
+    current.until = Date.now()+delay
+    current.timer = setTimeout(checkSchedule,delay)
+  }
   function show(view) {
+    stopSchedule()
     reset()
     active = view
     menu(false)
@@ -840,6 +904,9 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view === 'Discovery') {
+      const preset = add(filters,'small','Checking market hours…')
+      preset.id = 'sessionPreset'
+      filters.inert = results.inert = true
       field('Symbol','symbol','SPY')
       const choices = add(filters,'datalist')
       choices.id = 'tickers'
@@ -871,7 +938,10 @@
     }
     if (view==='Discoveries') return discoveries()
     add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
-    if (view==='Discovery') add(filters,'button','Scan once').value = 'once'
+    if (view==='Discovery') {
+      add(filters,'button','Scan once').value = 'once'
+      checkSchedule()
+    }
     if (view==='Paper orders' || view==='Fills') orders()
     if (view==='Notifications') alerts()
     if (view==='System health') health()

@@ -140,3 +140,4 @@ summary .quoteAge{margin:4px 8px}
 .sessionQuotes select{max-width:250px}
 .sessionQuotes .panel{max-height:420px}
 .sessionQuotes th{position:sticky;top:0;background:var(--surface)}
+#sessionPreset{flex-basis:100%;color:var(--soft)}

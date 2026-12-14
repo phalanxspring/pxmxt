@@ -21,6 +21,7 @@
     }
   }
   const streams = []
+  let closed = false, closing = false
   function pushFrame(index,symbol,pop,contract='C110') {
     const stamp = new Date().toISOString()
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
@@ -38,7 +39,8 @@
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
-    if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (url==='/dashboard/session') return new Response(null,{status:204,headers:{
+      'X-Discovery-Session':closed?'closed':'open','X-Discovery-Transition-Ms':closed || closing ? '200' : '60000'}})
     if (url.includes('/opportunities/live/')) {
       check(options.headers['X-Session-Preview']==='include','preview requested')
       const channel = {signal:options.signal,qwen:options.headers['X-Discovery-Analysis']}
@@ -175,6 +177,7 @@
       }
     }
     nav('Discovery')
+    await tick()
     check(form.elements.maximum_loss.value==='500','reset settings')
     failure = Response.json({detail:{code:'market_data_quality_rejected',
       observation_reasons:['underlying_observation_stale'],reasons:['no_eligible_underlying_observation']}},
@@ -282,6 +285,35 @@
     check(!streams[1].qwen && !get('results').querySelector('.liveReview'),'review disabled')
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
+    closed = true
+    nav('Discovery')
+    await tick()
+    const fields = form.elements
+    check(fields.symbol.value==='QQQ' && fields.strategies.value==='long_put' &&
+      fields.maximum_loss.value==='5000' && fields.minimum_probability_of_profit.value==='40' &&
+      fields.minimum_volume.value==='0' && fields.minimum_open_interest.value==='0' &&
+      fields.min_dte.value==='0' && fields.max_dte.value==='60','closed preset')
+    press('Start live')
+    await tick()
+    check(last.includes('/standalone/QQQ?') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
+    closed = false
+    await new Promise(resolve=>setTimeout(resolve,950))
+    check(streams[2].signal.aborted && last.includes('/live/SPY?') && last.includes('strategies=bull_put') &&
+      fields.maximum_loss.value==='500' && fields.minimum_probability_of_profit.value==='60' &&
+      fields.minimum_volume.value==='50' && fields.minimum_open_interest.value==='500','automatic open')
+    press('Pause live')
+    closing = true
+    nav('Discovery')
+    await tick()
+    type('IWM')
+    press('Pause live')
+    const beforeClose = streams.length
+    closed = true
+    closing = false
+    await new Promise(resolve=>setTimeout(resolve,950))
+    check(fields.symbol.value==='IWM' && fields.strategies.value==='long_put' &&
+      fields.minimum_volume.value==='0' && streams.length===beforeClose &&
+      get('stopLive').hidden,'paused close preserves ticker')
     expired = true
     nav('Notifications')
     await tick()

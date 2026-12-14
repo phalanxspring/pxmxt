@@ -124,3 +124,7 @@ Discovery now includes near-term contracts and displays stale session quotes as 
 ## Qwen preview analysis
 
 Qwen now compares ranked last-session opportunities in view-only mode. The preview banner, quote ages and order restrictions remain in place. See documents 10 and 16.
+
+## Scheduled Discovery filters
+
+Discovery starts with the QQQ long put preview outside regular hours and restores regular filters at open. No order policy or provider changes. See documents 10 and 16.
