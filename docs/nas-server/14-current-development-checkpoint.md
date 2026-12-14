@@ -128,3 +128,7 @@ Qwen now compares ranked last-session opportunities in view-only mode. The previ
 ## Scheduled Discovery filters
 
 Discovery starts with the QQQ long put preview outside regular hours and restores regular filters at open. No order policy or provider changes. See documents 10 and 16.
+
+## All strategies
+
+Both session presets now default to All strategies. The previous QQQ long put and SPY bull put selections remain available as individual filters. One dropdown sets the inclusive expiration window through 60 DTE. See documents 10 and 16.

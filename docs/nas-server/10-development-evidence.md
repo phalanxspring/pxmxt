@@ -293,3 +293,7 @@ All 22 live tests passed. Isolated Python regression passed 18,847 tests plus 25
 ## Discovery session defaults
 
 Isolated Python run passed 18,848 tests and 25 subtests with two dependency warnings. Focused dashboard and live discovery checks passed 26 tests including open, early close, holiday and weekend boundaries. Node syntax checks and Firefox synthetic dashboard tests passed at 320, 768 and 1280 pixels, covering active reopening, paused closing with a custom ticker and stale order suppression. Compared changed sources to the tested copies. No live Schwab requests or orders. No signed-in production transition observed. Local transcript in Downloads/l19-session-defaults.txt.
+
+## All strategies and expiration selector
+
+Isolated backend regression passed 18,851 tests and 25 subtests with two dependency warnings. Focused tests passed 181. Node syntax and Firefox synthetic checks passed at 320, 768 and 1280 pixels with 0, 7 and 60 DTE, individual scans and combined session transitions. One mocked chain per refresh, stale analysis linkage and short-research policy checked. A 480-contract synthetic request evaluated 7,680 candidates in 0.406 seconds. A 672-contract case exceeded the 10,000 evaluation budget and correctly returned 422. Compared final sources against tested copies. No actual Schwab, account or order requests. Evidence in Downloads/l20-all-strategies.txt.

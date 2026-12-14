@@ -15,8 +15,8 @@ from app.services import live_analysis
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
-from app.api.routes.opportunities import discover_opportunities, discover_single_legs
-from app.schemas.opportunity_requests import OpportunityDiscoveryRequest, SingleDiscoveryRequest
+from app.api.routes.opportunities import discover_all, discover_opportunities, discover_single_legs
+from app.schemas.opportunity_requests import AllDiscoveryRequest, OpportunityDiscoveryRequest, SingleDiscoveryRequest
 
 router = APIRouter(prefix="/api/v1/opportunities/live", tags=["opportunities"])
 Symbol = Annotated[str, Path(pattern=r"^[A-Z0-9][A-Z0-9._-]{0,31}$")]
@@ -160,3 +160,9 @@ async def verticals(connection: Request, symbol: Symbol, user: User, factory: Fa
 async def singles(connection: Request, symbol: Symbol, user: User, factory: Factory,
                   params: Annotated[SingleDiscoveryRequest, Query()]):
     return _stream(connection, user, discover_single_legs, symbol, params, factory)
+
+
+@router.get("/all/{symbol}", response_class=StreamingResponse)
+async def all_strategies(connection: Request, symbol: Symbol, user: User, factory: Factory,
+                         params: Annotated[AllDiscoveryRequest, Query()]):
+    return _stream(connection, user, discover_all, symbol, params, factory)

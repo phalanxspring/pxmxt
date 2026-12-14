@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import get_args
 
-from app.analytics.standalone import SingleStrategy, evaluate_leg, rejection, sort_key
+from app.analytics.standalone import SingleStrategy, evaluate_leg, profile_key, rejection, sort_key
 from app.data.filters import filter_chain_by_expiration
 from datetime import datetime, timedelta, timezone
 from math import isfinite
@@ -260,7 +260,27 @@ class OpportunityDiscoveryService:
         self._validate_config(config)
         if isinstance(config, SingleDiscoveryConfig):
             raise ValueError("Use standalone discovery for single legs")
-        prepared, evaluated_at, scan_min = self._prepare(symbol, config, now)
+        snapshot = self._prepare(symbol, config, now)
+        return self._spreads(config, snapshot, self._limits.max_pair_evaluations)
+
+    def discover_all(self, symbol, *, config, allow_short=False):
+        """Screen both families against one snapshot and one workload budget."""
+        self._validate_config(config)
+        if config.strategies != SUPPORTED_STRATEGIES:
+            raise ValueError("Expected all vertical strategies")
+        strategies = get_args(SingleStrategy) if allow_short is True else ("long_call", "long_put")
+        legs = SingleDiscoveryConfig(**{**vars(config), "strategies": strategies})
+        self._validate_config(legs)
+        snapshot = self._prepare(symbol, config, None)
+        singles = self._singles(legs, snapshot)
+        remaining = self._limits.max_pair_evaluations - singles["candidate_count"]
+        if remaining <= 0:
+            raise OpportunityResourceLimitError("Combined scan budget exhausted")
+        spreads = self._spreads(config, snapshot, remaining, combined=True)
+        return spreads, singles, config.strategies + strategies
+
+    def _spreads(self, config, snapshot, budget, *, combined=False):
+        prepared, evaluated_at, scan_min = snapshot
         analytical_chain = prepared.chain
         quality_config = prepared.quality_config
         quality = summarize_opportunity_quality(prepared)
@@ -288,9 +308,7 @@ class OpportunityDiscoveryService:
             ),
             now=evaluated_at,
             minimum_remaining_seconds=config.minimum_remaining_seconds,
-            max_pair_evaluations=(
-                self._limits.max_pair_evaluations
-            ),
+            max_pair_evaluations=budget,
             return_diagnostics=True,
         )
 
@@ -307,6 +325,8 @@ class OpportunityDiscoveryService:
         if not isinstance(ranking_result, RankingResult):
             raise RuntimeError("Ranker did not return diagnostics.")
         ranked = ranking_result.opportunities
+        if combined:
+            ranked = sorted(ranked, key=lambda row: profile_key(row.opportunity, config.profile))
 
         return OpportunityDiscoveryResult(
             symbol=analytical_chain.underlying_symbol,
@@ -447,7 +467,10 @@ class OpportunityDiscoveryService:
         self._validate_config(config)
         if allow_short is not True and any(s.startswith("short_") for s in config.strategies):
             raise PermissionError("Short research is disabled")
-        prepared, at, minimum = self._prepare(symbol, config, now)
+        return self._singles(config, self._prepare(symbol, config, now))
+
+    def _singles(self, config, snapshot):
+        prepared, at, minimum = snapshot
         chain = prepared.chain
         policy = config.ranking
         filtered = filter_chain_by_expiration(

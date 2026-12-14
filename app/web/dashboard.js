@@ -210,7 +210,7 @@
         } else {
           message(({403:'Access denied by server policy.',404:'No matching observation available.',
             409:'Paper order unavailable. Check market hours, liquidity, policy and freshness, then scan again.',
-            422:'Check the inputs and allowed scan size.',429:'Request limit reached. Try again later.'
+            422:path.startsWith('/api/v1/opportunities/') ? 'Check the ticker, shorten the DTE window or select one strategy.' : 'Check the inputs and allowed scan size.',429:'Request limit reached. Try again later.'
           })[response.status] || 'Data unavailable (HTTP '+response.status+').',true)
         }
         return
@@ -583,7 +583,7 @@
     const next = Date.parse(headers.get('X-Discovery-Next-Open'))
     const closed = headers.get('X-Discovery-Session')==='closed' && next>Date.now()
     const reason = status===503 ? discoveryUnavailable({headers},detail) :
-      ({403:'Access denied by server policy.',422:'Check the ticker, date range and scan settings.',
+      ({403:'Access denied by server policy.',422:'Check the ticker, shorten the DTE window or select one strategy.',
         429:'Live scan capacity reached.',502:'Market data unavailable.'})[status] || 'Stream interrupted.'
     if (![429,502,503,504,0].includes(status)) {
       stopFeed()
@@ -653,7 +653,11 @@
     if (policy) note('Applied policy · Net POP ≥ '+percent(policy.minimum_probability_of_profit)+
       ' · Maximum loss '+money(policy.maximum_loss)+' · Minimum volume '+policy.minimum_volume+
       ' · Minimum open interest '+policy.minimum_open_interest+' · Leg spread ≤ '+policy.maximum_leg_spread_pct+'%')
-    note('Ranked by '+label(data.profile)+'. Probabilities and net P&L are model estimates. Portfolio review required.')
+    if (data.scanned_strategies) note('Scanned '+data.scanned_strategies.length+' strategies · '+
+      data.scanned_strategies.map(label).join(', '))
+    const mixedMetric = {high_probability_income:'net POP',balanced:'expected return on risk',
+      maximum_expected_value:'expected net P&L'}
+    note('Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile))+'. Probabilities and net P&L are model estimates. Portfolio review required.')
     if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
@@ -846,10 +850,10 @@
       const restart = changed && (feed || resumeVisible || !$('stopLive').hidden)
       if (changed) reset()
       const preset = closed ? {
-        strategies:'long_put',minimum_probability_of_profit:40,maximum_loss:5000,
+        minimum_probability_of_profit:40,maximum_loss:5000,
         minimum_volume:0,minimum_open_interest:0
       } : {
-        strategies:'bull_put',minimum_probability_of_profit:60,maximum_loss:500,
+        minimum_probability_of_profit:60,maximum_loss:500,
         minimum_volume:50,minimum_open_interest:500
       }
       if (fields.symbol.value===before) fields.symbol.value = closed ? 'QQQ' : 'SPY'
@@ -875,6 +879,12 @@
       if (response.status===401) {
         disconnect()
         return message('Session expired. Sign in again.',true)
+      }
+      const allowShort = response.headers.get('X-Short-Research')==='enabled'
+      for (const option of filters.elements.strategies.options) {
+        if (!option.value.startsWith('short_')) continue
+        option.disabled = !allowShort
+        option.textContent = label(option.value)+(allowShort?'':' (disabled)')
       }
       const value = response.headers.get('X-Discovery-Session')
       const ms = Number(response.headers.get('X-Discovery-Transition-Ms'))
@@ -913,10 +923,16 @@
       filters.elements.symbol.setAttribute('list','tickers')
       for (const ticker of ['SPY','QQQ','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
       button(filters,'Get quote',quote)
-      field('Strategy','strategies',['bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
+      field('Strategy','strategies',['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
-      field('Min DTE','min_dte',0)
-      field('Max DTE','max_dte',60)
+      filters.elements.strategies.options[0].textContent = 'All strategies'
+      const dte = add(add(filters,'label','Expiration (DTE)'),'select')
+      dte.name = 'max_dte'
+      for (let day=0; day<=60; day++) {
+        const caption = day===0 ? '0 · Today only' : '0–'+day+(day===1?' day':' days')
+        add(dte,'option',caption).value = String(day)
+      }
+      dte.value = '60'
       settings()
       const toggle = add(filters,'label',null,'qwenSwitch')
       const checkbox = add(toggle,'input')
@@ -973,12 +989,16 @@
       args.delete('symbol')
       const pop = 'minimum_probability_of_profit'
       args.set(pop,(Number(args.get(pop))/100).toFixed(4))
-      if (!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(symbol) || +args.get('min_dte') > +args.get('max_dte')) {
+      args.set('min_dte','0')
+      if (!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(symbol) || !/^(?:[0-9]|[1-5][0-9]|60)$/.test(args.get('max_dte'))) {
         reset()
         return message('Check symbol and DTE range.',true)
       }
-      const single = /^(long|short)_/.test(args.get('strategies'))
-      const suffix = (single?'standalone/':'')+symbol+'?'+args
+      const strategy = args.get('strategies')
+      const all = strategy==='all_strategies'
+      if (all) args.delete('strategies')
+      const route = all ? 'all/' : /^(long|short)_/.test(strategy) ? 'standalone/' : ''
+      const suffix = route+symbol+'?'+args
       if (event.submitter?.value==='once') return load('/api/v1/opportunities/'+suffix, discovery)
       reset()
       $('stopLive').hidden = false

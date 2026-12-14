@@ -224,10 +224,16 @@ The authenticated dashboard session response retains HTTP 204 and adds X-Discove
 | Filter | Closed preview | Regular session |
 | --- | --- | --- |
 | Symbol | QQQ | SPY |
-| Strategy | Long put | Bull put |
+| Strategy | All strategies | All strategies |
 | Minimum net POP | 40% | 60% |
 | Maximum loss | $5,000 | $500 |
 | Minimum volume | 0 | 50 |
 | Minimum open interest | 0 | 500 |
 
 Both start with 0–60 DTE, 15% maximum leg spread and Qwen enabled. The Qwen toggle remains under user control. The symbol follows the preset if it matches the outgoing default. Other tickers persist across the switch. Active streams restart with the new filters and paused streams stay paused. Stale results stay view-only even during regular hours. Filters for displaying results do not change the server's order policy.
+
+## Combined strategy discovery
+
+Both live and single scans default to All strategies. A single expiration dropdown covers today through the selected DTE, from 0 to 60 inclusive. Individual strategies retain their existing endpoints. The combined endpoints /api/v1/opportunities/all/{symbol} and /api/v1/opportunities/live/all/{symbol} share one chain, one valuation time and one workload budget per scan. Combined scans request 16 strikes by default to leave room for both option types and both vertical directions. Large chains can still exceed the service limits. Narrow the DTE window or select a single strategy in that case.
+
+The hosted configuration scans four verticals and two long options. Standalone short research depends on the existing server flag, and unlimited-loss calls remain excluded from eligibility. Mixed results use net POP for high probability, expected return on risk for balanced and expected net P&L for maximum expected value. Results use expected net P&L as a secondary key. The same ordering feeds Qwen. Single-strategy ranking and stale order restrictions are unchanged.

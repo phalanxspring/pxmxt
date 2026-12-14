@@ -1,4 +1,5 @@
 """Public dashboard assets. Private data requires the existing bearer dependency."""
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,6 +47,7 @@ def session():
     except MarketCalendarError:
         # Calendar outages must not prevent authentication.
         schedule = {}
+    schedule["X-Short-Research"] = "enabled" if os.getenv("ALLOW_SHORT_OPTION_RESEARCH") == "true" else "disabled"
     return Response(status_code=204, headers={**HEADERS, **schedule})
 
 

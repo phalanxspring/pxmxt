@@ -14,6 +14,7 @@ from app.analytics.ranking import (
     RankingProfile,
 )
 from app.analytics.spreads import Strategy
+from app.analytics.scanner import SUPPORTED_STRATEGIES
 from app.analytics.standalone import SingleStrategy
 from app.data.resource_limits import (
     DEFAULT_MAX_OPTION_STRIKES,
@@ -229,3 +230,10 @@ class SingleDiscoveryRequest(OpportunityDiscoveryRequest):
     @staticmethod
     def _config_type():
         return SingleDiscoveryConfig
+
+
+class AllDiscoveryRequest(OpportunityDiscoveryRequest):
+    # Leave capacity for both directions of each vertical and standalone legs.
+    strategies: tuple[Strategy, ...] = Field(default=SUPPORTED_STRATEGIES, min_length=4, max_length=4)
+    strike_count: int = Field(default=16, ge=1, le=DEFAULT_MAX_OPTION_STRIKES)
+    max_dte: int = Field(default=60, ge=0, le=60)

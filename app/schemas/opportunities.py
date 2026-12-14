@@ -501,3 +501,20 @@ class SingleDiscoveryResponse(BaseModel):
         ):
             raise ValueError("Invalid comparison")
         return self
+
+
+class AllDiscoveryResponse(BaseModel):
+    """Bounded merged view of validated spread and standalone results."""
+
+    model_config = ConfigDict(frozen=True, allow_inf_nan=False)
+    symbol: str
+    evaluated_at: datetime
+    chain_as_of: datetime
+    underlying_price: float = Field(gt=0)
+    profile: RankingProfile
+    quality: OpportunityQualitySummaryResponse
+    applied_policy: AppliedRankingPolicyResponse
+    candidate_count: int = Field(ge=0)
+    eligible_count: int = Field(ge=0)
+    scanned_strategies: tuple[str, ...]
+    opportunities: tuple[RankedOpportunityResponse | SingleLeg, ...]

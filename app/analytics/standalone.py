@@ -106,10 +106,15 @@ def rejection(leg: SingleLeg, policy: RankingConfig) -> str | None:
     return None
 
 
-def sort_key(leg: SingleLeg, profile: RankingProfile):
+def profile_key(leg, profile: RankingProfile):
+    """Comparable metrics for a standalone leg or a spread."""
     metrics = {
         RankingProfile.HIGH_PROBABILITY_INCOME: leg.net_probability_of_profit,
         RankingProfile.BALANCED: leg.expected_return_on_risk,
         RankingProfile.MAXIMUM_EXPECTED_VALUE: leg.expected_net_pnl,
     }
-    return (-metrics[profile], -leg.expected_net_pnl, leg.contract_symbol, leg.strategy)
+    return (-metrics[profile], -leg.expected_net_pnl)
+
+
+def sort_key(leg: SingleLeg, profile: RankingProfile):
+    return (*profile_key(leg, profile), leg.contract_symbol, leg.strategy)

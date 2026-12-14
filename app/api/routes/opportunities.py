@@ -18,6 +18,7 @@ from fastapi import (
     Query,
 )
 
+from app.analytics.standalone import profile_key
 from app.api.auth import get_current_user
 from app.api.dependencies import (
     get_opportunity_discovery_factory,
@@ -32,11 +33,13 @@ from app.market_calendar import MarketCalendar, MarketCalendarError, get_market_
 from app.market_time import exchange_date
 from app.data.market_data_quality import MarketDataRejectionReason
 from app.schemas.opportunities import (
+    AllDiscoveryResponse,
     AppliedRankingPolicyResponse,
     OpportunityDiscoveryResponse,
     SingleDiscoveryResponse,
 )
 from app.schemas.opportunity_requests import (
+    AllDiscoveryRequest,
     OpportunityDiscoveryRequest,
     SingleDiscoveryRequest,
 )
@@ -315,3 +318,26 @@ def _discovery_slot(service_factory):
             status_code=422,
             detail="Invalid opportunity discovery parameters.",
         ) from exc
+
+
+@router.get("/all/{symbol}", response_model=AllDiscoveryResponse)
+def discover_all(
+    symbol: Annotated[str, Path(pattern=r"^[A-Z0-9][A-Z0-9._-]{0,31}$")],
+    request: Annotated[AllDiscoveryRequest, Query()],
+    service_factory: Annotated[Callable, Depends(get_opportunity_discovery_factory)],
+):
+    config = request.to_config()
+    with _discovery_slot(service_factory) as service:
+        spreads, legs, strategies = service.discover_all(
+            symbol, config=config, allow_short=os.getenv("ALLOW_SHORT_OPTION_RESEARCH") == "true")
+        verticals = _validated(spreads, config, OpportunityDiscoveryResponse)
+        singles = _validated(legs, config, SingleDiscoveryResponse)
+        rows = sorted((*verticals.opportunities, *singles.opportunities),
+                      key=lambda row: profile_key(getattr(row, "opportunity", row), config.profile))
+        return AllDiscoveryResponse(
+            symbol=verticals.symbol, evaluated_at=verticals.evaluated_at,
+            chain_as_of=verticals.chain_as_of, underlying_price=verticals.underlying_price,
+            profile=verticals.profile, quality=verticals.quality, applied_policy=verticals.applied_policy,
+            candidate_count=verticals.candidate_count+singles.candidate_count,
+            eligible_count=verticals.eligible_count+singles.eligible_count,
+            scanned_strategies=strategies, opportunities=rows[:config.limit])

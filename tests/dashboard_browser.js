@@ -108,6 +108,14 @@
     const form = get('filters')
     form.querySelector('details').open = true
     layout('settings')
+    check(form.elements.strategies.value==='all_strategies' &&
+      form.elements.strategies.querySelector('[value=short_call]').disabled,'default strategies')
+    form.elements.max_dte.value='7'
+    form.requestSubmit(activeSubmit(form))
+    await tick()
+    check(last.startsWith('/api/v1/opportunities/all/SPY?') && !last.includes('strategies=') &&
+      last.includes('max_dte=7') && last.includes('min_dte=0'),'combined scan once')
+    form.elements.max_dte.value='0'
     form.elements.strategies.value = 'long_put'
     form.elements.minimum_probability_of_profit.value = '72.25'
     form.elements.maximum_loss.value = '340'
@@ -115,7 +123,7 @@
     await tick()
     check(last.includes('minimum_probability_of_profit=0.7225') && last.includes('maximum_loss=340') &&
       !last.includes('research_mode'),'scan settings')
-    check(last.startsWith('/api/v1/opportunities/standalone/SPY?'),'scan')
+    check(last.startsWith('/api/v1/opportunities/standalone/SPY?') && last.includes('max_dte=0'),'scan')
     check(get('results').textContent.includes('40.00%'),'probability')
     get('results').querySelector('summary').click()
     check(get('results').querySelector('details').open,'details')
@@ -289,16 +297,16 @@
     nav('Discovery')
     await tick()
     const fields = form.elements
-    check(fields.symbol.value==='QQQ' && fields.strategies.value==='long_put' &&
+    check(fields.symbol.value==='QQQ' && fields.strategies.value==='all_strategies' &&
       fields.maximum_loss.value==='5000' && fields.minimum_probability_of_profit.value==='40' &&
       fields.minimum_volume.value==='0' && fields.minimum_open_interest.value==='0' &&
-      fields.min_dte.value==='0' && fields.max_dte.value==='60','closed preset')
+      !fields.min_dte && fields.max_dte.value==='60' && fields.max_dte.options.length===61,'closed preset')
     press('Start live')
     await tick()
-    check(last.includes('/standalone/QQQ?') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
+    check(last.includes('/live/all/QQQ?') && last.includes('min_dte=0') && last.includes('max_dte=60') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
     closed = false
     await new Promise(resolve=>setTimeout(resolve,950))
-    check(streams[2].signal.aborted && last.includes('/live/SPY?') && last.includes('strategies=bull_put') &&
+    check(streams[2].signal.aborted && last.includes('/live/all/SPY?') && !last.includes('strategies=') &&
       fields.maximum_loss.value==='500' && fields.minimum_probability_of_profit.value==='60' &&
       fields.minimum_volume.value==='50' && fields.minimum_open_interest.value==='500','automatic open')
     press('Pause live')
@@ -311,7 +319,7 @@
     closed = true
     closing = false
     await new Promise(resolve=>setTimeout(resolve,950))
-    check(fields.symbol.value==='IWM' && fields.strategies.value==='long_put' &&
+    check(fields.symbol.value==='IWM' && fields.strategies.value==='all_strategies' &&
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').hidden,'paused close preserves ticker')
     expired = true

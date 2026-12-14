@@ -23,7 +23,7 @@ def events(response):
 
 def test_requires_auth():
     with TestClient(app) as client:
-        for path in ("SPY", "standalone/SPY"):
+        for path in ("SPY", "standalone/SPY", "all/SPY"):
             assert client.get(ROOT+path).status_code == 401
 
 
@@ -200,3 +200,43 @@ def test_preview_rejects_older_session(desk, monkeypatch):
     frame = events(client.get(ROOT+"SPY", params=dict(OPTIONS,max_dte=7),
                               headers={"X-Session-Preview":"include"}))[0]
     assert frame["status"] == 503
+
+
+@pytest.mark.parametrize("short", [True, False])
+def test_combined(desk, monkeypatch, short):
+    client, provider = desk
+    monkeypatch.setenv("ALLOW_SHORT_OPTION_RESEARCH", str(short).lower())
+    response = client.get("/api/v1/opportunities/all/SPY", params=OPTIONS)
+    assert response.status_code == 200, response.text[:200]
+    body = response.json()
+    assert ("short_put" in body["scanned_strategies"]) is short
+    assert len(body["scanned_strategies"]) == (8 if short else 6)
+    assert provider.get_option_chain.call_count == 1
+    rows = [row.get("opportunity",row) for row in body["opportunities"]]
+    assert {"bull_put","long_put"} <= {leg["strategy"] for leg in rows}
+    assert all(leg["strategy"] != "short_call" for leg in rows)
+    pops = [leg["net_probability_of_profit"] for leg in rows]
+    assert pops == sorted(pops,reverse=True)
+    assert events(client.get(ROOT+"all/SPY", params=OPTIONS))[0]["snapshot"] == body
+    assert provider.get_option_chain.call_count == 3
+    assert client.get(ROOT+"all/SPY?max_dte=61").status_code == 422
+
+
+def test_all_stale_review(desk, monkeypatch):
+    from datetime import timedelta
+    from app.services import live_analysis
+    client, provider = desk
+    at = AT+timedelta(days=2)
+    freeze(monkeypatch, at)
+    monkeypatch.setattr(live, "time", Mock(time=lambda: at.timestamp()))
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":at.timestamp()+60})
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    model = AsyncMock(return_value='{"focus":"net_pop","compare_rank":2}')
+    monkeypatch.setattr(live_analysis, "_completion", model)
+    provider.get_option_chain.return_value = intraday_chain(AT, 3)
+    frame, review, end = events(client.get(ROOT+"all/SPY", params=dict(OPTIONS,max_dte=7),
+        headers={"X-Session-Preview":"include", "X-Discovery-Analysis":"qwen"}))
+    assert frame["session_preview"]["quotes"] and frame["snapshot_id"] == review["snapshot_id"]
+    assert review["analysis"]["source"] == "qwen" and end["status"] == 204
+    provider.get_option_chain.assert_called_once()
+    assert provider.get_option_chain.call_args.kwargs.get("option_type") is None
