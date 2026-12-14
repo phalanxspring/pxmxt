@@ -13,7 +13,7 @@
       if (bounds.width) check(bounds.left>=0 && bounds.right<=root.clientWidth+1,view+' control')
     }
   }
-  let last, expired = false, preview
+  let last, expired = false, preview, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
     last = url
@@ -21,6 +21,7 @@
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
     if (url==='/dashboard/session') return new Response(null,{status:204})
+    if (failure && url.startsWith('/api/v1/opportunities/')) return failure
     if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
       quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
     if (url.endsWith('/paper/preview')) {
@@ -144,6 +145,27 @@
     }
     nav('Discovery')
     check(form.elements.maximum_loss.value==='500','reset settings')
+    failure = Response.json({detail:{code:'market_data_quality_rejected',
+      observation_reasons:['underlying_observation_stale'],reasons:['no_eligible_underlying_observation']}},
+      {status:503,headers:{'X-Discovery-Session':'closed','X-Discovery-Next-Open':'2026-12-14T14:30:00Z',
+      'X-Discovery-Stale-At':'2026-12-12T00:59:59.802Z'}})
+    form.requestSubmit()
+    await tick()
+    for (const text of ['session is closed','2026-12-12 00:59:59 UTC','Next scheduled open'])
+      check(get('status').textContent.includes(text),'503 '+text)
+    check(get('results').textContent.includes('View latest quote'),'quote fallback')
+    layout('stale')
+    failure = Response.json({detail:{code:'market_data_quality_rejected',reasons:['chain_delayed']}},
+      {status:503,headers:{'X-Discovery-Session':'open'}})
+    form.requestSubmit()
+    await tick()
+    check(get('status').textContent.includes('delayed data') &&
+      !get('status').textContent.includes('closed'),'delayed feed')
+    failure = new Response('upstream-private-data',{status:503})
+    form.requestSubmit()
+    await tick()
+    check(get('status').textContent.includes('temporarily unavailable') &&
+      !get('results').textContent,'upstream fallback')
     expired = true
     nav('Alerts')
     await tick()

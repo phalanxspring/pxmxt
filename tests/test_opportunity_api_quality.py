@@ -1480,3 +1480,29 @@ def test_http_authentication_precedes_ingestion_discovery(
 
     factory.assert_not_called()
     provider.get_option_chain.assert_not_called()
+
+
+def test_stale_observation_header(quality_api):
+    chain = make_chain(observation_age=3600)
+    response = request_chain(quality_api, chain)
+    assert_quality_error(response)
+    assert response.headers["X-Discovery-Stale-At"] == chain.underlying_observations[0].observed_at.isoformat()
+    assert "X-Discovery-Stale-At" not in request_chain(quality_api, make_chain(delayed=True)).headers
+
+
+def test_session_hints(monkeypatch):
+    from app.api.routes import opportunities
+
+    def hint(value):
+        return opportunities._session_headers(datetime.fromisoformat(value))
+
+    assert hint("2026-12-14T01:50:14+00:00") == {
+        "X-Discovery-Session": "closed", "X-Discovery-Next-Open": "2026-12-14T14:30:00+00:00"}
+    assert hint("2026-12-14T14:30:00+00:00") == {"X-Discovery-Session": "open"}
+    assert hint("2026-11-27T18:00:00+00:00")["X-Discovery-Next-Open"] == "2026-11-30T14:30:00+00:00"
+
+    def unavailable(*args):
+        raise opportunities.MarketCalendarError()
+
+    monkeypatch.setattr(opportunities, "get_market_session", unavailable)
+    assert hint("2026-12-14T14:30:00+00:00") == {}

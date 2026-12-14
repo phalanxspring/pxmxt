@@ -6,6 +6,7 @@ import os
 from contextlib import contextmanager
 from collections.abc import Callable
 from typing import Annotated
+from datetime import datetime, timedelta, timezone
 
 from pydantic import ValidationError
 
@@ -27,7 +28,9 @@ from app.data.resource_limits import (
 from app.data.services.market_data import (
     MarketDataServiceError,
 )
-from app.market_calendar import MarketCalendarError
+from app.market_calendar import MarketCalendar, MarketCalendarError, get_market_session
+from app.market_time import exchange_date
+from app.data.market_data_quality import MarketDataRejectionReason
 from app.schemas.opportunities import (
     AppliedRankingPolicyResponse,
     OpportunityDiscoveryResponse,
@@ -192,6 +195,24 @@ def _validated(result, config, response_type):
         ) from exc
 
 
+def _session_headers(at: datetime) -> dict[str, str]:
+    """Scheduled hours are guidance only. They cannot certify fresh data."""
+    day = exchange_date(at)
+    try:
+        for offset in range(10):
+            session = get_market_session(MarketCalendar.NYSE, day + timedelta(days=offset))
+            if not session:
+                continue
+            if at < session.market_open:
+                return {"X-Discovery-Session": "closed",
+                        "X-Discovery-Next-Open": session.market_open.isoformat()}
+            if at < session.market_close:
+                return {"X-Discovery-Session": "open"}
+    except MarketCalendarError:
+        pass  # Preserve the original rejection even when scheduling is unavailable.
+    return {}
+
+
 @contextmanager
 def _discovery_slot(service_factory):
     try:
@@ -211,7 +232,8 @@ def _discovery_slot(service_factory):
             yield service
     except SameDaySessionClosed as exc:
         raise HTTPException(
-            status_code=503, detail={"code": "same_day_session_closed"}
+            status_code=503, detail={"code": "same_day_session_closed"},
+            headers=_session_headers(datetime.now(timezone.utc))
         ) from exc
 
     except MarketCalendarError as exc:
@@ -259,8 +281,14 @@ def _discovery_slot(service_factory):
             for reason in observation.reasons
         })
 
+        headers = _session_headers(result.evaluated_at)
+        stale = [item.observation.observed_at for item in result.observation_results
+                 if MarketDataRejectionReason.UNDERLYING_OBSERVATION_STALE in item.reasons]
+        if stale:
+            headers["X-Discovery-Stale-At"] = max(stale).astimezone(timezone.utc).isoformat()
         raise HTTPException(
             status_code=503,
+            headers=headers,
             detail={
                 "code": "market_data_quality_rejected",
                 "message": (

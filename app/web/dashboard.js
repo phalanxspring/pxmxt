@@ -42,6 +42,48 @@
   }
   $('disconnect').onclick = disconnect
   window.addEventListener('pagehide', disconnect)
+  function discoveryUnavailable(response, detail) {
+    if (detail === 'Market-data service is unavailable.')
+      return 'Market data could not start. Check the Schwab connection and try again.'
+    if (detail === 'Unable to reach the authentication key service' ||
+        detail === 'Authentication service is not configured')
+      return 'Sign-in verification is unavailable. Try again later.'
+    if (detail?.code === 'market_calendar_unavailable')
+      return 'Market hours could not be verified. Try again later.'
+    if (response.headers.has('Retry-After'))
+      return 'The scanner is busy. Wait a moment and try again.'
+    if (!['same_day_session_closed','market_data_quality_rejected'].includes(detail?.code))
+      return 'Discovery is temporarily unavailable. Try again shortly.'
+    const reasons = new Set([detail.reasons,detail.observation_reasons].flatMap(
+      values => Array.isArray(values) ? values : []))
+    const closed = response.headers.get('X-Discovery-Session') === 'closed' ||
+      detail.code === 'same_day_session_closed'
+    const parts = []
+    if (closed) parts.push('The regular market session is closed.')
+    if (detail.code === 'same_day_session_closed') parts.push('Same-day scans require an open session.')
+    if (reasons.has('underlying_observation_stale')) {
+      const at = response.headers.get('X-Discovery-Stale-At')
+      parts.push('The underlying price'+(Number.isFinite(Date.parse(at)) ? ' from '+stamp(at) : '')+
+        ' is too old for a live scan.')
+    }
+    if (reasons.has('chain_stale')) parts.push('The options chain is too old for a live scan.')
+    if (['chain_delayed','underlying_delayed','underlying_observation_delayed'].some(r=>reasons.has(r)))
+      parts.push('The provider flagged delayed data.')
+    if (['chain_delay_unknown','underlying_delay_unknown','underlying_observation_delay_unknown'].some(r=>reasons.has(r)))
+      parts.push('The provider did not confirm real-time data.')
+    if (reasons.has('chain_truncated') || reasons.has('chain_truncation_unknown'))
+      parts.push('Chain completeness could not be verified.')
+    if (reasons.has('underlying_observations_missing')) parts.push('The underlying quote is missing.')
+    if (parts.length === Number(closed)) parts.push('Market data failed verification.')
+    const next = response.headers.get('X-Discovery-Next-Open')
+    if (closed && Number.isFinite(Date.parse(next))) {
+      const local = new Date(next).toLocaleString(undefined,{weekday:'short',month:'short',
+        day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'})
+      parts.push('Next scheduled open: '+local+'.')
+    }
+    parts.push('Scan again when fresh quotes are available.')
+    return parts.join(' ')
+  }
   async function load(path, render, payload) {
     const fromResults = results.contains(document.activeElement)
     reset()
@@ -58,7 +100,14 @@
       })
       if (current !== controller) return
       if (!response.ok) {
-        if (response.status === 401) {
+        if (response.status === 503 && (path.startsWith('/api/v1/opportunities/') ||
+            path.startsWith('/api/v1/paper/'))) {
+          const body = await response.json().catch(()=>null)
+          if (current !== controller) return
+          message(discoveryUnavailable(response,body?.detail),true)
+          if (active==='Discovery' && body?.detail?.code==='market_data_quality_rejected')
+            button(results,'View latest quote',quote)
+        } else if (response.status === 401) {
           disconnect()
           message('Access token invalid or expired. Connect again.',true)
         } else {

@@ -82,3 +82,7 @@ The browser flow is implemented. Authentik returned HTTP 400 Redirect URI Error 
 ## Hosted follow-up
 
 The HTTPS callback is accepted. Confirm the existing application tile launch URL, user policy and interactive login. The user service is enabled but lingering was off and the legacy inactive system unit was still enabled at deployment. Administrator action is needed for predictable unattended startup. Validate reboot, backup/restore, rollback, access controls and edge traffic limits before broader use.
+
+## Discovery after hours
+
+The December 13 SPY report was reproduced as a stale underlying observation during a scheduled closure. Live regular-session discovery still needs validation with fresh data. A scheduled opening does not guarantee a timely or entitled feed. The diagnostic check covered SPY only.

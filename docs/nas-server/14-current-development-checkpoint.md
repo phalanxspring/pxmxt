@@ -100,3 +100,7 @@ The paper dashboard now has authorization code sign-in and manual bearer fallbac
 ## Hosted paper application
 
 Use https://api.nasdaq.it.com/dashboard for the single running application. The old loopback addresses are retired. See documents 10, 12 and 16 for evidence, admin actions and update procedure. Public callback validation reached the FIDO2 login flow. Trading remains simulated.
+
+## Discovery availability
+
+The hosted dashboard distinguishes stale underlying observations from other service failures. After-hours scans can still reject stale data by design. See documents 10 and 16.
