@@ -41,3 +41,9 @@ summary{font-weight:650}
 .warning{display:block;color:#972d14;margin-bottom:16px;letter-spacing:normal}
 #filters details{flex-basis:100%;min-width:0;padding-bottom:0}
 .settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:16px}
+:focus-visible{outline:3px solid #007267;outline-offset:3px}
+header :focus-visible{outline-color:#61e1c2}
+h3,summary,.panel small{overflow-wrap:anywhere}
+button,summary{min-height:44px}
+summary{padding-block:9px}
+@media(max-width:600px){nav{display:grid;grid-template-columns:1fr 1fr}nav button{overflow-wrap:anywhere}}

@@ -80,3 +80,7 @@ Development now includes /dashboard with seven read-only views and a temporary i
 ## L.15 risk view | December 13, 2026
 
 Eight dashboard views now include owner-scoped archived portfolio risk and modeled cutoffs. Scan controls are transient. Full Python regression passed 18,785 tests and 25 subtests. Documents 10, 12 and 16 describe evidence, limitations and operating assumptions. Integrated Authentik browser sign-in and mobile validation remain open.
+
+## L.15 responsive dashboard
+
+Three Firefox viewport sizes passed the synthetic workflow after focus and navigation updates. See document 10. Remaining priorities include Authentik browser integration, real device and assistive technology checks, and trusted input ingestion. No production activation.

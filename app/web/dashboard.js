@@ -37,10 +37,12 @@
     filters.replaceChildren()
     $('desk').hidden = $('disconnect').hidden = true
     $('login').hidden = false
+    $('token').focus()
   }
   $('disconnect').onclick = disconnect
   window.addEventListener('pagehide', disconnect)
   async function load(path, render) {
+    const fromResults = results.contains(document.activeElement)
     reset()
     const current = controller = new AbortController()
     const timer = setTimeout(() => current.abort(), 30000)
@@ -66,6 +68,10 @@
       if (current !== controller) return
       message('')
       render(body)
+      if (current === controller) {
+        message(active+' loaded.')
+        if (fromResults && document.activeElement === document.body) results.focus()
+      }
     } catch {
       if (controller !== current) return
       results.replaceChildren()
@@ -101,9 +107,14 @@
     if (!rows.length) return note('No records returned.')
     const panel = add(results,'div',null,'panel')
     panel.tabIndex = 0
+    const title = panel.previousElementSibling
+    const name = title?.tagName === 'H2' ? title.textContent : active
+    panel.setAttribute('role','region')
+    panel.setAttribute('aria-label',name+' · Scrollable table')
     const grid = add(panel,'table')
+    grid.setAttribute('aria-label',name)
     const head = grid.createTHead().insertRow()
-    headers.forEach(h => add(head,'th',h))
+    headers.forEach(h => { add(head,'th',h).scope = 'col' })
     const body = grid.createTBody()
     for (const row of rows) {
       const tr = body.insertRow()
@@ -275,6 +286,7 @@
     reset()
     active = view
     $('title').textContent = view
+    $('title').focus()
     for (const tab of document.querySelectorAll('nav button'))
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()

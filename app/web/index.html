@@ -20,10 +20,10 @@
 </form>
 <section hidden id="desk">
 <nav aria-label="Workspace"></nav>
-<h1 id="title"></h1>
-<form id="filters"></form>
+<h1 id="title" tabindex="-1"></h1>
+<form id="filters" aria-labelledby="title"></form>
 </section>
-<p role="status" id="status"></p>
-<section id="results" aria-label="Results"></section>
+<p role="status" aria-atomic="true" id="status"></p>
+<section id="results" tabindex="-1" aria-label="Results"></section>
 </main>
 </body></html>

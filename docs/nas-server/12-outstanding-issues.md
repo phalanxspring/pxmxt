@@ -66,3 +66,5 @@ The initial read-only dashboard supersedes the earlier inventory note that UI de
 ## L.15 risk follow-up
 
 Archived risk, net Greeks, limit checks, fixed stress results, modeled countdowns and per-view discovery settings are now implemented. Outstanding work includes trusted mark and policy ingestion, explicit spread grouping, mixed assets, browser identity integration, mobile and accessibility verification. Review the illustrative scenarios and software budgets before operational use. The countdown depends on device clock accuracy.
+
+Firefox simulated-width and programmatic focus checks now pass. Complete manual keyboard, assistive technology and physical mobile testing before rollout.

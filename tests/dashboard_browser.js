@@ -5,6 +5,14 @@
   const tick = () => new Promise(resolve => setTimeout(resolve,30))
   const get = id => document.getElementById(id)
   const nav = name => Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name).click()
+  function layout(view) {
+    const root = document.documentElement
+    check(root.scrollWidth <= root.clientWidth,view+' overflow '+root.scrollWidth)
+    for (const control of document.querySelectorAll('input,select,button,summary')) {
+      const bounds = control.getBoundingClientRect()
+      if (bounds.width) check(bounds.left>=0 && bounds.right<=root.clientWidth+1,view+' control')
+    }
+  }
   let last, expired = false
   window.fetch = async (url, options) => {
     last = url
@@ -34,11 +42,16 @@
   }
   let result = 'passed'
   try {
+    check(innerWidth === Number(location.search.slice(1)),'viewport')
+    layout('login')
     get('token').value = 'synthetic'
     get('login').requestSubmit()
     await tick()
     check(!get('desk').hidden && !get('token').value,'login')
+    check(document.activeElement === get('title'),'sign-in focus')
     const form = get('filters')
+    form.querySelector('details').open = true
+    layout('settings')
     form.elements.strategies.value = 'long_put'
     form.elements.minimum_probability_of_profit.value = '72.25'
     form.elements.maximum_loss.value = '340'
@@ -50,8 +63,10 @@
     check(get('results').textContent.includes('40.00%'),'probability')
     get('results').querySelector('summary').click()
     check(get('results').querySelector('details').open,'details')
+    layout('details')
     nav('Alerts')
     await tick()
+    layout('alerts')
     check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
     check(get('results').textContent.includes('Verified in last stored cycle') &&
       get('results').textContent.includes('Financial evaluation unavailable'),'cycle semantics')
@@ -67,6 +82,12 @@
       }
       await tick()
       check(get('results').textContent.includes(expected),view)
+      layout(view)
+      for (const table of document.querySelectorAll('table')) {
+        check(table.getAttribute('aria-label') && table.querySelector('th[scope=col]'),'table name')
+        table.parentElement.focus()
+        check(document.activeElement===table.parentElement,'scroll focus')
+      }
       if (view==='Risk') {
         for (const text of ['Cutoff passed','0d 0h','Incomplete check coverage','-$20.00','Unbounded'])
           check(get('results').textContent.includes(text),text)
@@ -77,7 +98,9 @@
     expired = true
     nav('Alerts')
     await tick()
+    check(document.activeElement===get('token'),'expired focus')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
   } catch (error) { result = error.message }
-  await original('/report/'+encodeURIComponent(result))
+  await original('/report/'+location.search.slice(1)+'/'+encodeURIComponent(result))
+  parent.next()
 })()

@@ -7,8 +7,20 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 web = root / "app/web"
+widths = (320, 768, 1280)
 files = {
-    "/": ("text/html", (web / "index.html").read_text().replace(
+    "/": ("text/html", f"""<iframe height="860"></iframe>
+        <script>
+        const frame = document.querySelector('iframe')
+        const widths = {list(widths)}
+        function next() {{
+          if (!widths.length) return
+          frame.width = widths.shift()
+          frame.src = '/desk?' + frame.width
+        }}
+        next()
+        </script>"""),
+    "/desk": ("text/html", (web / "index.html").read_text().replace(
         "</head>", '<script defer src="/test.js"></script></head>')),
     "/dashboard/dashboard.js": ("text/javascript", (web / "dashboard.js").read_text()),
     "/dashboard/dashboard.css": ("text/css", (web / "dashboard.css").read_text()),
@@ -24,12 +36,14 @@ class Handler(BaseHTTPRequestHandler):
             reports.append(self.path)
             self.send_response(204)
             self.end_headers()
-            done.set()
+            if len(reports) == len(widths):
+                done.set()
             return
-        if self.path not in files:
+        path = self.path.partition("?")[0]
+        if path not in files:
             self.send_error(404)
             return
-        mime, body = files[self.path]
+        mime, body = files[path]
         self.send_response(200)
         self.send_header("Content-Type", mime + "; charset=utf-8")
         self.end_headers()
@@ -42,7 +56,7 @@ if __name__ == "__main__":
         with subprocess.Popen(["firefox", "--headless", "--no-remote", "--profile", profile,
                                f"http://127.0.0.1:{server.server_port}/"]) as browser:
             try:
-                assert done.wait(20) and reports == ["/report/passed"], reports
+                assert done.wait(25) and set(reports) == {f"/report/{w}/passed" for w in widths}, reports
             finally:
                 browser.terminate()
                 server.shutdown()
