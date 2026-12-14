@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.services.assessments import _completion, _evidence
 
+MAX_REVIEW = 25
 MODEL = "qwen/qwen3-14b"
 _capacity = BoundedSemaphore(1)
 
@@ -15,11 +16,12 @@ _capacity = BoundedSemaphore(1)
 class Comparison(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     focus: Literal["net_pop", "expected_net_pnl", "maximum_loss"]
-    compare_rank: int = Field(ge=1, le=10)
+    preferred_rank: int = Field(ge=1, le=MAX_REVIEW)
+    compare_rank: int = Field(ge=1, le=MAX_REVIEW)
 
 
 def evidence(result):
-    return tuple(_evidence(i, item) for i, item in enumerate(result.opportunities[:10], 1))
+    return tuple(_evidence(i, item) for i, item in enumerate(result.opportunities[:MAX_REVIEW], 1))
 
 
 def _match(row):
@@ -35,9 +37,12 @@ async def _choose(rows, prior, host, stale):
     records = []
     for row in rows:
         old = prior.get(_match(row))
-        records.append(dict(current=_metrics(row), previous=_metrics(old) if old else None))
+        records.append([row.rank, row.strategy, round(row.net_pop*100, 2),
+                        round(row.expected_net_pnl, 2), round(row.maximum_loss, 2),
+                        old.rank if old else None])
     schema = Comparison.model_json_schema()
-    schema["properties"]["compare_rank"].update(minimum=min(2, len(rows)), maximum=len(rows))
+    for key in ("preferred_rank", "compare_rank"):
+        schema["properties"][key].update(maximum=len(rows))
     request = dict(
         model=MODEL, temperature=0, max_tokens=80,
         response_format={"type":"json_schema","json_schema":{
@@ -45,16 +50,19 @@ async def _choose(rows, prior, host, stale):
         messages=[
             {"role":"system","content":(
                 ("Historical preview only. Quotes are stale and not executable. " if stale else "") +
-                "Review the ranked options. Contrast rank 1 with the alternative showing the "
-                "most meaningful trade-off between modeled probability of profit (net_pop), "
-                "expected net P&L and maximum loss. Consider changes since the previous sample. "
-                "Choose the metric that best explains this contrast and the alternative's current "
-                "rank. Only use rank 1 when it is the only row. Return JSON only. /no_think")},
-            {"role":"user","content":json.dumps(records, allow_nan=False)},
+                "Review every option row. Columns: rank, strategy, net_pop (% modeled profit "
+                "probability), expected_net_pnl ($), maximum_loss ($), previous rank or null. "
+                "Choose preferred_rank for the most compelling balance of higher probability, "
+                "higher expected net P&L and lower maximum loss. Choose a distinct compare_rank "
+                "showing a meaningful trade-off. Set focus to the decisive advantage of the "
+                "preferred row over that alternative. Do not assume rank 1 is preferable. "
+                "For one row use 1 twice. Return JSON only. /no_think")},
+            {"role":"user","content":json.dumps(records, allow_nan=False, separators=(",", ":"))},
         ])
     raw = await _completion(f"http://{host}:1234/v1", request)
     choice = Comparison.model_validate_json(raw)
-    if not min(2, len(rows)) <= choice.compare_rank <= len(rows):
+    if (max(choice.preferred_rank, choice.compare_rank) > len(rows)
+            or (len(rows) > 1 and choice.preferred_rank == choice.compare_rank)):
         raise ValueError("Invalid evidence reference")
     return choice
 
@@ -62,11 +70,12 @@ async def _choose(rows, prior, host, stale):
 def summary(rows, previous, choice=None, reason=None):
     """Reference the displayed ranks. All numbers come from the discovery service."""
     top = rows[0]
+    preferred = rows[choice.preferred_rank-1] if choice else top
     other = rows[choice.compare_rank-1] if choice else rows[min(len(rows)-1, 1)]
     old = next((x for x in previous if _match(x) == _match(top)), None)
     return dict(source="qwen" if choice else "rules", reason=reason, count=len(rows),
                 focus=choice.focus if choice else "maximum_loss",
-                ranks=[1, other.rank] if len(rows)>1 else [1],
+                ranks=[preferred.rank, other.rank] if len(rows)>1 else [1],
                 previous=_metrics(old) if old else None,
                 changed_leader=bool(previous and (not old or old.rank != 1)))
 

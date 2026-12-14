@@ -281,6 +281,29 @@
     layout('stale')
     await new Promise(resolve=>setTimeout(resolve,2200))
     check(badge.textContent!==age,'age ticks')
+    stale.snapshot_id = 'full'
+    stale.snapshot.opportunities = Array.from({length:25},(_,i)=>({
+      strategy:'long_put',contract_symbol:'P'+i,expiration:quotes[0].expiration,quote_timestamp:prior,
+      net_probability_of_profit:.8-i*.01,expected_net_pnl:10+i,maximum_loss:500-i*10}))
+    function send(frame) {
+      streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(frame)+'\n\n'))
+    }
+    send(stale)
+    send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss'}})
+    await tick()
+    const full = desk.querySelector('.liveReview').textContent
+    check(full.includes('Qwen favors #25') && full.includes('maximum loss is $240.00 lower') &&
+      full.includes('24.00 percentage points lower') && full.includes('Reviewed 25') &&
+      full.includes('Orders disabled') && !desk.querySelector('button'),'full stale comparison')
+    check(desk.querySelectorAll('.comparison').length===25 &&
+      desk.querySelector('details[data-rank="25"] summary').textContent.includes('Qwen pick') &&
+      desk.querySelector('details[data-rank="12"] .comparison').textContent.includes('$130.00 higher'),'row explanations')
+    layout('full review')
+    stale.snapshot_id = 'unsupported'
+    send(stale)
+    send({status:200,snapshot_id:'unsupported',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'net_pop'}})
+    await tick()
+    check(desk.textContent.includes('comparison only') && !desk.textContent.includes('Qwen pick'),'unsupported reason')
     get('qwenLive').click()
     type('SPY')
     check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')

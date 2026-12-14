@@ -116,18 +116,18 @@ def reviewed(desk, monkeypatch, path, strategy, response, age=0):
 
 @pytest.mark.parametrize("path,strategy", [("SPY","bull_put"),("standalone/SPY","long_put")])
 def test_review(desk, monkeypatch, path, strategy):
-    frames, model = reviewed(desk, monkeypatch, path, strategy, '{"focus":"net_pop","compare_rank":2}')
+    frames, model = reviewed(desk, monkeypatch, path, strategy, '{"focus":"net_pop","preferred_rank":1,"compare_rank":2}')
     first, a, second, b, end = frames
     assert first["snapshot_id"] == a["snapshot_id"] != second["snapshot_id"] == b["snapshot_id"]
     assert a["analysis"]["source"] == "qwen" and a["analysis"]["previous"] is None
     assert b["analysis"]["previous"]["rank"] == 1 and end["status"] == 204
     prompt = model.await_args.args[1]["messages"][1]["content"]
     assert "SPY" not in prompt and "contracts" not in prompt
-    assert len(json.loads(prompt)) <= 10
+    assert len(json.loads(prompt)) == min(25, len(first["snapshot"]["opportunities"]))
 
 
-@pytest.mark.parametrize("response", ['{"focus":"net_pop","compare_rank":99}', 'bad',
-                                      '{"focus":"net_pop","compare_rank":2,"order":true}'])
+@pytest.mark.parametrize("response", ['{"focus":"net_pop","preferred_rank":1,"compare_rank":99}', 'bad',
+                                      '{"focus":"net_pop","preferred_rank":1,"compare_rank":2,"order":true}'])
 def test_review_fallback(desk, monkeypatch, response):
     frames, _ = reviewed(desk, monkeypatch, "SPY", "bull_put", response)
     assert frames[1]["analysis"]["source"] == "rules"
@@ -151,7 +151,7 @@ def test_session_preview(desk, monkeypatch, path, strategy, days, hours):
     monkeypatch.setattr(live, "time", Mock(time=lambda: at.timestamp()))
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":at.timestamp()+60})
     monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
-    model = AsyncMock(return_value='{"focus":"net_pop","compare_rank":2}')
+    model = AsyncMock(return_value='{"focus":"net_pop","preferred_rank":1,"compare_rank":2}')
     monkeypatch.setattr(live_analysis, "_completion", model)
     provider.get_option_chain.return_value = intraday_chain(AT, 3)
     args = dict(OPTIONS, strategies=strategy, max_dte=7)
@@ -231,7 +231,7 @@ def test_all_stale_review(desk, monkeypatch):
     monkeypatch.setattr(live, "time", Mock(time=lambda: at.timestamp()))
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: {"exp":at.timestamp()+60})
     monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
-    model = AsyncMock(return_value='{"focus":"net_pop","compare_rank":2}')
+    model = AsyncMock(return_value='{"focus":"net_pop","preferred_rank":1,"compare_rank":2}')
     monkeypatch.setattr(live_analysis, "_completion", model)
     provider.get_option_chain.return_value = intraday_chain(AT, 3)
     frame, review, end = events(client.get(ROOT+"all/SPY", params=dict(OPTIONS,max_dte=7),
@@ -240,3 +240,26 @@ def test_all_stale_review(desk, monkeypatch):
     assert review["analysis"]["source"] == "qwen" and end["status"] == 204
     provider.get_option_chain.assert_called_once()
     assert provider.get_option_chain.call_args.kwargs.get("option_type") is None
+
+
+def test_full_qwen_review(monkeypatch):
+    from app.services import live_analysis as analysis
+    from types import SimpleNamespace
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    model = AsyncMock(return_value='{"focus":"maximum_loss","preferred_rank":25,"compare_rank":12}')
+    monkeypatch.setattr(analysis, "_completion", model)
+    result = SimpleNamespace(opportunities=[
+        SimpleNamespace(strategy="long_call",contract_symbol=f"PRIVATE{i}",
+                        net_probability_of_profit=.8-i*.01,expected_net_pnl=i,maximum_loss=500-i)
+        for i in range(30)])
+    rows = analysis.evidence(result)
+    review = asyncio.run(analysis.analyze(rows, rows, stale=True))
+    assert review["count"] == 25 and review["ranks"] == [25,12]
+    assert review["source"] == "qwen" and review["focus"] == "maximum_loss"
+    prompt = model.await_args.args[1]["messages"][1]["content"]
+    assert "PRIVATE" not in prompt
+    assert [r[0] for r in json.loads(prompt)] == list(range(1,26))
+    for a,b in [(25,25),(26,1),(1,26),(0,1)]:
+        model.return_value = json.dumps(dict(focus="net_pop",preferred_rank=a,compare_rank=b))
+        with pytest.raises(ValueError):
+            asyncio.run(analysis.analyze(rows, ()))

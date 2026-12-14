@@ -409,6 +409,46 @@
       resumeVisible = true
     } else if (!document.hidden && resumeVisible && active==='Discovery' && token) queueFeed()
   })
+  function explainPreference(panel,all,rows,keys) {
+    const [pick,other] = rows
+    if (!other) return add(panel,'p','Only one result qualifies. There is no alternative to compare.')
+    const [focus] = keys
+    const names = {net_pop:'modeled net POP',expected_net_pnl:'expected net P&L',maximum_loss:'maximum loss'}
+    const units = (row,key)=>Math.round(row[key]*(key==='net_pop'?10000:100))
+    const delta = (a,b,key)=>units(a,key)-units(b,key)
+    const better = (a,b,key)=>key==='maximum_loss' ? delta(a,b,key)<0 : delta(a,b,key)>0
+    function difference(a,b,key) {
+      const change = delta(a,b,key)
+      if (!change || !Number.isFinite(change)) return ''
+      const amount = Math.abs(change)/100
+      const value = key==='net_pop' ? amount.toFixed(2)+' percentage points' : money(amount)
+      return names[key]+' is '+value+(change>0?' higher':' lower')
+    }
+    if (!better(pick,other,focus)) {
+      add(panel,'p','The figures do not support a preference on '+names[focus]+'. Showing the comparison only.')
+      return
+    }
+    const wins = all.filter(row=>better(pick,row,focus)).length
+    add(panel,'strong','Qwen favors #'+pick.rank+' ('+label(pick.strategy)+') over #'+other.rank+
+      ' because its '+difference(pick,other,focus)+'.')
+    const costs = keys.filter(key=>better(other,pick,key)).map(key=>difference(pick,other,key))
+    add(panel,'p',costs.length?'The trade-off is that its '+costs.join(' and its ')+'.':
+      'It also matches or improves on the other two displayed metrics.')
+    add(panel,'small','#'+pick.rank+' beats '+wins+' of '+(all.length-1)+' alternatives on '+names[focus]+
+      '. Expand a result to compare it with this pick.')
+    for (const row of all) {
+      const detail = results.querySelector('details[data-rank="'+row.rank+'"]')
+      if (!detail) continue
+      if (row===pick) {
+        add(detail.querySelector('summary'),'span','Qwen pick','movement')
+        add(detail,'p','Compared with #'+other.rank+', '+keys.map(k=>difference(row,other,k)).filter(Boolean).join(', ')+'.','comparison')
+      } else {
+        const differences = keys.map(k=>difference(row,pick,k)).filter(Boolean)
+        add(detail,'p','Compared with Qwen’s #'+pick.rank+', '+
+          (differences.join(', ') || 'all three displayed metrics match')+'.','comparison')
+      }
+    }
+  }
   function renderReview(run,frame) {
     const current = run.review
     if (!current || feed!==run || current.id!==frame.snapshot_id ||
@@ -421,14 +461,16 @@
     }
     panel.textContent = 'Analysis unavailable for this snapshot.'
     if (!['rules','qwen'].includes(review.source) || !Object.hasOwn(metrics,review.focus) ||
-        !Array.isArray(review.ranks) || review.ranks[0]!==1 ||
-        !review.ranks.every(r=>Number.isInteger(r) && r>0 && r<=data.opportunities.length)) return
-    const rows = review.ranks.map(rank=>{
-      const item = data.opportunities[rank-1]
+        review.count!==Math.min(25,data.opportunities.length) || !Array.isArray(review.ranks) ||
+        review.ranks.length!==Math.min(2,review.count) || new Set(review.ranks).size!==review.ranks.length ||
+        !review.ranks.every(r=>Number.isInteger(r) && r>0 && r<=review.count)) return
+    const all = data.opportunities.slice(0,review.count).map((item,index)=>{
+      const rank = index+1
       const leg = item.opportunity || item
-      return {rank,net_pop:leg.net_probability_of_profit,expected_net_pnl:leg.expected_net_pnl,
+      return {rank,strategy:leg.strategy,net_pop:leg.net_probability_of_profit,expected_net_pnl:leg.expected_net_pnl,
         maximum_loss:leg.economics?.net_max_loss ?? leg.maximum_loss}
     })
+    const rows = review.ranks.map(rank=>all[rank-1])
     const source = review.source==='qwen' ? 'Qwen3 14B' :
       'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
     panel.replaceChildren()
@@ -440,6 +482,7 @@
       updateAges()
     }
     const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
+    if (review.source==='qwen') explainPreference(panel,all,rows,keys)
     for (const key of keys) {
       const [title,format] = metrics[key]
       const values = rows.map(row=>'#'+row.rank+'  '+format(row[key]))
@@ -450,7 +493,7 @@
     if (review.changed_leader) changes.push(old?'#1 moved up from #'+old.rank:'New leader in the reviewed set')
     if (old) {
       for (const key of keys) {
-        const delta = rows[0][key]-old[key]
+        const delta = all[0][key]-old[key]
         const value = key==='net_pop' ? (100*delta).toFixed(2)+' pp' : money(delta)
         if (Math.abs(delta)>=(key==='net_pop' ? 0.00005 : 0.005))
           changes.push(metrics[key][0]+' '+(delta>0?'+':'')+value)
@@ -458,7 +501,8 @@
       if (!changes.length) changes.push('No material change at displayed precision')
     }
     if (changes.length) add(panel,'p','#1 since last refresh · '+changes.join(' · '))
-    if (rows[0].expected_net_pnl<0) add(panel,'strong','Rank #1 has negative modeled expected net P&L.')
+    for (const row of rows) if (row.expected_net_pnl<0)
+      add(panel,'strong','Rank #'+row.rank+' has negative modeled expected net P&L.')
     add(panel,'small','Reviewed '+review.count+' ranked '+(review.count===1?'result':'results')+' · Analysis only · Ranking unchanged')
   }
   function updateAges() {

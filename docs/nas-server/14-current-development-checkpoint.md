@@ -132,3 +132,7 @@ Discovery starts with the QQQ long put preview outside regular hours and restore
 ## All strategies
 
 Both session presets now default to All strategies. The previous QQQ long put and SPY bull put selections remain available as individual filters. One dropdown sets the inclusive expiration window through 60 DTE. See documents 10 and 16.
+
+## Full displayed Qwen review
+
+Live Discovery sends up to all 25 displayed results in a single local inference. The model selects two ranks and a reason. The dashboard calculates the explanatory figures from the same snapshot. Stale previews remain view-only. See documents 10 and 16.

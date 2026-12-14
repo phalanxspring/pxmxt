@@ -141,3 +141,5 @@ summary .quoteAge{margin:4px 8px}
 .sessionQuotes .panel{max-height:420px}
 .sessionQuotes th{position:sticky;top:0;background:var(--surface)}
 #sessionPreset{flex-basis:100%;color:var(--soft)}
+.liveReview p{margin:3px 0}
+.comparison{border-left:3px solid var(--bright);padding-left:12px;color:var(--soft)}
