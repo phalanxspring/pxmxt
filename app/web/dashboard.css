@@ -47,3 +47,6 @@ h3,summary,.panel small{overflow-wrap:anywhere}
 button,summary{min-height:44px}
 summary{padding-block:9px}
 @media(max-width:600px){nav{display:grid;grid-template-columns:1fr 1fr}nav button{overflow-wrap:anywhere}}
+#login #signin{margin:0 0 20px}
+#manual button{background:#36555f}
+#login details{padding-bottom:0}

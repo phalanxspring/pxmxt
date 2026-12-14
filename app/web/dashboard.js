@@ -37,7 +37,8 @@
     filters.replaceChildren()
     $('desk').hidden = $('disconnect').hidden = true
     $('login').hidden = false
-    $('token').focus()
+    $('manual').open = false
+    $('signin').focus()
   }
   $('disconnect').onclick = disconnect
   window.addEventListener('pagehide', disconnect)
@@ -82,16 +83,66 @@
       message(current.signal.aborted ? 'Request timed out.' : 'Unable to load or interpret data.',true)
     } finally { clearTimeout(timer) }
   }
+  const bindingKey = 'pxmxt.auth.binding'
+  function busy(value) {
+    for (const control of $('login').elements) control.disabled = value
+  }
+  async function authRequest(step, body) {
+    const result = await fetch('/dashboard/auth/'+step,{
+      method:'POST', credentials:'omit', cache:'no-store', redirect:'error',
+      headers:{'X-Dashboard':'signin','Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(20000)
+    })
+    if (!result.ok) throw Error()
+    return result.json()
+  }
+  $('signin').onclick = async () => {
+    if (!window.isSecureContext) return message('Use HTTPS or localhost to connect.',true)
+    busy(true)
+    $('token').value = ''
+    message('Opening Authentik…')
+    try {
+      const {url,binding} = await authRequest('start',{})
+      if (new URL(url).protocol !== 'https:') throw Error()
+      sessionStorage.setItem(bindingKey,binding)
+      location.assign(url)
+    } catch {
+      busy(false)
+      message('Could not start sign-in. Check the configured dashboard address and browser storage.',true)
+    }
+  }
+  window.addEventListener('pageshow',event=>{ if (event.persisted) busy(false) })
+  async function callback() {
+    const args = new URLSearchParams(location.search)
+    if (!args.has('code') && !args.has('error') && !args.has('state')) return
+    history.replaceState(null,'',location.pathname)
+    busy(true)
+    message('Verifying sign-in…')
+    try {
+      const binding = sessionStorage.getItem(bindingKey)
+      sessionStorage.removeItem(bindingKey)
+      if (!binding || args.has('error') || args.getAll('code').length!==1 ||
+          args.getAll('state').length!==1) throw Error()
+      const data = await authRequest('exchange',{code:args.get('code'),state:args.get('state'),binding})
+      if (!data.access_token) throw Error()
+      token = data.access_token
+      connected()
+    } catch {
+      disconnect()
+      message('Sign-in cancelled, expired or rejected. Try again or use an API token.',true)
+    } finally { busy(false) }
+  }
+  function connected() {
+    $('login').hidden = true
+    $('desk').hidden = $('disconnect').hidden = false
+    show('Discovery')
+  }
   $('login').onsubmit = event => {
     event.preventDefault()
     if (!window.isSecureContext) return message('Use HTTPS or localhost to connect.',true)
     token = $('token').value.trim()
     $('token').value = ''
-    load('/dashboard/session', () => {
-      $('login').hidden = true
-      $('desk').hidden = $('disconnect').hidden = false
-      show('Discovery')
-    })
+    load('/dashboard/session', connected)
   }
 
   const money = x => x == null ? '—' : Number(x).toLocaleString('en-US',{style:'currency',currency:'USD'})
@@ -403,4 +454,5 @@
   }
   filters.oninput = reset
   for (const view of views) button(document.querySelector('nav'),view,()=>show(view))
+  callback()
 })()

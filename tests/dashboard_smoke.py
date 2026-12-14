@@ -21,6 +21,22 @@ files = {
         next()
         </script>"""),
     "/desk": ("text/html", (web / "index.html").read_text().replace(
+        "<head>", """<head><script>
+        window.originalFetch = window.fetch
+        window.testWidth = Number(location.search.slice(1))
+        if (testWidth !== 320) {
+          sessionStorage.setItem('pxmxt.auth.binding','sample-binding')
+          history.replaceState(null,'',testWidth === 768 ?
+            '/desk?state=xyz&code=sample' : '/desk?state=xyz&error=access_denied')
+          window.fetch = async (url,opts) => {
+            const body=JSON.parse(opts.body)
+            if (url!=='/dashboard/auth/exchange' || body.binding!=='sample-binding' ||
+                body.code!=='sample' || body.state!=='xyz') throw Error('exchange')
+            window.exchanged=true
+            return Response.json({access_token:'synthetic'})
+          }
+        }
+        </script>""").replace(
         "</head>", '<script defer src="/test.js"></script></head>')),
     "/dashboard/dashboard.js": ("text/javascript", (web / "dashboard.js").read_text()),
     "/dashboard/dashboard.css": ("text/css", (web / "dashboard.css").read_text()),

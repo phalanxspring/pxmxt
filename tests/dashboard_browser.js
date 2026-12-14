@@ -1,6 +1,6 @@
 // Executed only by the isolated Firefox smoke harness.
 (async () => {
-  const original = window.fetch
+  const original = window.originalFetch
   const check = (value, label) => { if (!value) throw Error(label) }
   const tick = () => new Promise(resolve => setTimeout(resolve,30))
   const get = id => document.getElementById(id)
@@ -60,10 +60,20 @@
   }
   let result = 'passed'
   try {
-    check(innerWidth === Number(location.search.slice(1)),'viewport')
-    layout('login')
-    get('token').value = 'synthetic'
-    get('login').requestSubmit()
+    check(innerWidth === window.testWidth,'viewport')
+    await tick()
+    if (testWidth !== 320) {
+      check(!location.search && !sessionStorage.getItem('pxmxt.auth.binding'),'callback cleanup')
+      if (testWidth === 768) check(window.exchanged && !get('desk').hidden,'callback')
+      else check(!window.exchanged && get('desk').hidden &&
+        get('status').textContent.includes('cancelled'),'cancelled')
+    }
+    if (testWidth !== 768) {
+      layout('login')
+      get('manual').open = true
+      get('token').value = 'synthetic'
+      get('login').requestSubmit()
+    }
     await tick()
     check(!get('desk').hidden && !get('token').value,'login')
     check(document.activeElement === get('title'),'sign-in focus')
@@ -137,9 +147,9 @@
     expired = true
     nav('Alerts')
     await tick()
-    check(document.activeElement===get('token'),'expired focus')
+    check(document.activeElement===get('signin'),'expired focus')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
   } catch (error) { result = error.message }
-  await original('/report/'+location.search.slice(1)+'/'+encodeURIComponent(result))
+  await original('/report/'+window.testWidth+'/'+encodeURIComponent(result))
   parent.next()
 })()

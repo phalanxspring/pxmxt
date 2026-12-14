@@ -14,9 +14,12 @@
 <form id="login" autocomplete="off">
 <small>SECURE ACCESS &nbsp; / &nbsp; PAPER TRADING ONLY</small>
 <h1>Connect to your desk</h1>
-<p>Use an Authentik access token for this API. It stays in memory until you disconnect or leave the page.</p>
+<p>Sign in with your NASDAQ account to open the paper trading dashboard.</p>
+<button type="button" id="signin">Sign in with Authentik</button>
+<details id="manual"><summary>Use an API access token</summary>
+<p>Your access token stays in memory until you disconnect or leave this page.</p>
 <label>Access token<input required id="token" type="password" autocomplete="off" spellcheck="false"></label>
-<button>Connect</button>
+<button>Connect with token</button></details>
 </form>
 <section hidden id="desk">
 <nav aria-label="Workspace"></nav>

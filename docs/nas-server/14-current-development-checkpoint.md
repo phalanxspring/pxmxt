@@ -92,3 +92,7 @@ The synthetic Options Lab runs separately from the authenticated application. Se
 ## Schwab and paper trading
 
 Authenticated dashboard development now includes ticker suggestions, quote snapshots and confirmed vertical simulations. The local development process used 127.0.0.1:8766/dashboard with temporary storage. The separate Qwen lab on port 8765 remains synthetic. See documents 10, 12, 16 and 17 for validation, UI behavior and execution boundaries.
+
+## Authentik browser sign-in
+
+The paper dashboard now has authorization code sign-in and manual bearer fallback. Provider registration and interactive verification remain open. See documents 10, 12 and 16.

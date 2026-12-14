@@ -74,3 +74,7 @@ The initial local model connectivity gap is resolved for the synthetic GUI. All 
 ## Schwab and paper execution
 
 A single authorized underlying quote succeeded. The live option-chain contract, account entitlements, buying power, broker preview, margin, reconciliation, daily limits, kill switch and live execution remain unverified. Paper orders are standalone simulated verticals without portfolio clearance, cash accounting, spread grouping or position reconciliation. Repeated confirmations of one ticket are deduplicated. Distinct previews are independent. Review preview retention, concurrency and persistent paper storage before operational rollout. See document 17 for remaining gates.
+
+## Dashboard Authentik registration
+
+The browser flow is implemented. Authentik returned HTTP 400 Redirect URI Error for the development callback during initial verification. Register the exact strict callback described in document 16, confirm client type and complete an interactive sign-in test. No identity provider settings or client secrets were changed.
