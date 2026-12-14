@@ -101,7 +101,13 @@ def errors(prior,chain,at):
         if (q.contract.expiration.isoformat()!=leg["expiry"] or q.contract.multiplier!=leg["multiplier"]
                 or q.quote_timestamp<=datetime.fromisoformat(leg["time"])):
             continue
-        rows.append({k:abs(v-(q.bid+q.ask)/2) for k,v in values.items()})
+        errors = {k:abs(v-(q.bid+q.ask)/2) for k,v in values.items()}
+        mix = prior.get("today",{}).get("weights")
+        if mix is not None:
+            from app.services.model_lab import KEYS
+            mark = sum(w*values[key] for w,key in zip(mix,KEYS,strict=True))
+            errors["blend"] = abs(mark-(q.bid+q.ask)/2)
+        rows.append(errors)
     return rows
 
 
@@ -191,13 +197,19 @@ class Collector:
             chain, data = snapshot(*read(),market)
             if int(datetime.fromisoformat(data["at"]).timestamp())//PERIOD != slot:
                 raise ValueError("Observation outside sampling slot")
-            previous = db.execute("SELECT payload FROM samples WHERE slot=?",(slot-1,)).fetchone()
+            previous = db.execute("SELECT payload,slot FROM samples WHERE slot<? AND payload IS NOT NULL ORDER BY slot DESC LIMIT 1",(slot,)).fetchone()
             marks = []
             checks = []
-            if previous and previous[0]:
-                prior = json.loads(gzip.decompress(previous[0]))
+            try:
+                prior = json.loads(gzip.decompress(previous[0])) if previous else {}
+            except (OSError,EOFError,ValueError):
+                prior = {}
+                previous = None
+            if previous and previous[1]==slot-1:
                 checks = errors(prior,chain,datetime.fromisoformat(data["at"]))
                 marks = followup(prior,chain,datetime.fromisoformat(data["at"]))
+            from app.services.model_lab import accumulate
+            data.update(accumulate(prior,datetime.fromisoformat(data["at"]),market,chain.underlying_price,checks))
             data.update(chain=chain.model_dump(mode="json"), prior_slot=slot-1, marks=marks)
             payload = encode(data)
         except Exception as error:

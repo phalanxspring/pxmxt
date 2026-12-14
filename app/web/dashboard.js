@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -36,6 +36,7 @@
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
+    'Model Lab':'M3 20h18M5 17V9m5 8V4m5 13V7m5 10v-5',
     'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
     'Strategy Backtesting':'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
   }
@@ -2139,7 +2140,117 @@
     update()
   }
 
+  function labControls() {
+    const sample=add(add(filters,'label','Saved QQQ sample · UTC'),'select')
+    sample.id='labSample'
+    add(sample,'option','Latest').value=''
+    sample.onchange=()=>{
+      filters.dataset.snapshot=sample.value
+      filters.elements.rank.replaceChildren()
+      add(filters.elements.rank,'option','1')
+      filters.requestSubmit()
+    }
+    const rank=add(add(filters,'label','QQQ snapshot rank'),'select')
+    rank.name='rank'
+    add(rank,'option','1')
+    for (const [name,title] of [['target','Take profit (% of max)'],['stop','Stop (% of max loss)']]) {
+      Object.assign(add(add(filters,'label',title),'input'),{type:'number',name,min:1,max:100,step:1,value:50,required:true})
+    }
+    const event=add(add(filters,'label','Jump scenario'),'select')
+    event.name='event'
+    for (const [title,v] of [['Baseline','false'],['Elevated event risk','true']]) add(event,'option',title).value=v
+    const ask=add(filters,'label','Qwen comparison')
+    Object.assign(add(ask,'input'),{type:'checkbox',name:'explain',value:'true',checked:true})
+    add(filters,'button','Run models','primary')
+    button(filters,'Latest sample',()=>{delete filters.dataset.snapshot; rank.replaceChildren();add(rank,'option','1');filters.requestSubmit()})
+    delete filters.dataset.snapshot
+    filters.requestSubmit()
+  }
+  function labResults(data) {
+    if (data.state==='waiting') {
+      add(results,'h2','Waiting for a QQQ sample')
+      note('The first eligible regular-session snapshot will appear here. Check Market Intelligence for collector status.')
+      return
+    }
+    filters.dataset.snapshot=data.slot
+    const sample=$('labSample')
+    sample.replaceChildren()
+    for (const [slot,at,n] of data.recent||[]) {
+      add(sample,'option',new Date(at).toISOString().slice(5,16).replace('T',' ')+' · '+n+' ranks').value=slot
+    }
+    if (![...sample.options].some(o=>Number(o.value)===data.slot))
+      add(sample,'option',stamp(data.at)).value=data.slot
+    sample.value=data.slot
+    const rank=filters.elements.rank
+    rank.replaceChildren()
+    for (const row of data.rows) add(rank,'option','#'+row.rank+' · '+label(row.strategy)).value=row.rank
+    const selected=data.rows.find(r=>r.rank===data.rank)
+    if (selected) rank.value=selected.rank
+    add(results,'h2','QQQ · Archived '+stamp(data.at))
+    note('Spot '+money(data.spot)+' · Research only. Run models reuses this snapshot. Latest sample advances it.')
+    if (selected) {
+      add(results,'h3',label(selected.strategy)+' · '+selected.contracts.join(' / '))
+      if (data.prices?.length) {
+        const box=add(results,'details')
+        add(box,'summary','Contract marks · Five-minute estimates per share')
+        table(['Contract','Black–Scholes','American tree','Midpoint','Blend'],
+          data.prices.map(p=>[p.contract,money(p.bs),money(p.crr),money(p.midpoint),money(p.blend)]),box)
+        add(box,'p','Current valuations carried forward as five-minute estimates. The blend requires prior matched observations.')
+      }
+      if (data.study) drawStudy(data)
+      else note('Simulation unavailable. Check volatility, expiry and two-sided size.')
+    } else note(data.rows.length?'Select a saved rank and run models.':'No ranked strategies in this sample.')
+    const {volatility:v,weights,held,mae}=data.history
+    add(results,'h2','Realized volatility · Next session')
+    stats({'Complete sessions':v.sessions,'HAR-RV':percent(v.har),'GARCH':percent(v.garch)})
+    note('Annualized estimates. HAR-RV uses intraday moves over at least 45 consecutive complete sessions. GARCH needs 61 sessions and uses last-to-last returns. Missing or unstable estimates stay blank.')
+    add(results,'h2','Five-minute price ensemble')
+    note('At least 100 matched quotes across five prior sessions are required. Weights freeze each session. Error measures the absolute difference per share from the later midpoint.')
+    table(['Model','Current weight','Forward MAE · '+held+' pairs'],['Black–Scholes','American tree','Prior midpoint','Blend'].map((name,i)=>
+      [name,i===3?'—':percent(weights?.[i]),mae?'$'+mae[i].toFixed(4):'—']))
+    add(results,'h2','SVI · Volatility by strike')
+    note('Fitted to liquid sampled strikes. Expand an expiration to compare observed and fitted IV. Positive gaps mean observed IV is higher.')
+    if (!data.surface.length) note('No qualifying slice with at least seven distinct strikes and stable fit.')
+    for (const slice of data.surface) {
+      const box=add(results,'details')
+      add(box,'summary',slice.expiry+' · '+slice.points.length+' strikes · IV fit RMSE '+percent(slice.rmse))
+      const plot=add(box,'div',null,'volPlot')
+      const max=Math.max(...slice.points.flatMap(p=>[p.iv,p.fitted]))
+      for (const p of slice.points) {
+        const pair=add(plot,'div')
+        pair.title=money(p.strike)+' · '+percent(p.iv)+' / '+percent(p.fitted)
+        for (const val of [p.iv,p.fitted]) add(pair,'i').style.height=(100*val/max)+'%'
+      }
+      add(box,'p','Red · Observed IV   /   Pale red · Fitted IV   /   Strikes increase left to right')
+      table(['Strike','Side','Observed','Fitted','Gap (pp)'],slice.points.map(p=>[money(p.strike),p.kind,percent(p.iv),percent(p.fitted),((p.iv-p.fitted)*100).toFixed(2)]),box)
+    }
+  }
+  function drawStudy(data) {
+    const s=data.study,l=s.liquidity,entries=Object.entries(s.scenarios)
+    stats({'Scan POP':percent(data.net_pop),'Scan EV':money(data.scan_ev),'Target':money(s.target),'Stop':money(s.stop)})
+    add(results,'h2','Expiration and managed exits')
+    note((s.event?'Elevated jump stress':'Baseline jump stress')+' · '+s.paths.toLocaleString()+' paths per scenario · '+s.checks+' pre-expiry checks · Starting IV '+percent(s.iv)+'. These are uncalibrated stresses. The ± column shows approximate sampling error only.')
+    table(['Model','Expiry POP','±','Expiry P/L','Managed P/L','Target first','Stop first','Mean hit time','Strike touch','Worst mark P5'],
+      entries.map(([name,r])=>[name,percent(r.pop),percent(r.sampling_error),money(r.expiry),money(r.managed),percent(r.target),percent(r.stop),r.hours==null?'—':r.hours.toFixed(2)+' h',percent(r.touch),money(r.downside)]))
+    const pops=entries.map(([,r])=>r.pop)
+    if (Math.max(...pops)-Math.min(...pops)>=.05) add(results,'strong','Models differ by at least five percentage points on expiry POP.','amber')
+    if (data.focus) {
+      const key=data.focus,fmt=['managed','downside'].includes(key)?money:percent
+      const ordered=entries.slice().sort((a,b)=>a[1][key]-b[1][key])
+      const line=([name,r])=>name+' '+fmt(r[key])
+      add(results,'h3','Qwen highlights '+({pop:'expiration POP',managed:'managed P/L',downside:'worst mark P5',target:'target first',stop:'stop first'})[key])
+      note('Range across scenarios · '+line(ordered[0])+' to '+line(ordered.at(-1))+'. Qwen selects the comparison. Python calculates the values.')
+    } else if ('focus' in data) note('Qwen unavailable for this comparison.')
+    add(results,'h2','Execution conditions at observation')
+    stats({'Opening size':l.size,'Closing size':l.close_size,'Half-spread cost':money(l.half_spread),'Fill probability':'Unavailable'})
+    note('Volume by leg '+l.volume.map(n=>n??'—').join(' / ')+' · Open interest '+l.interest.map(n=>n??'—').join(' / ')+'. Smallest displayed leg size only. No matched fill records.')
+    const guide=add(results,'details')
+    add(guide,'summary','Model assumptions and limitations')
+    add(guide,'p','P/L is the average for one position at archived terms. Managed exits use model marks less the observed half-spread and matching closing fees. Unresolved paths settle at intrinsic value. Mean time includes closed hours on paths hitting the profit target first. A target needs finite positive max profit. Strike touches are sampled before expiry. Worst mark P5 is the fifth percentile of the lowest observed managed P/L.')
+    add(guide,'p','Zero rates and dividends. Constant IV starts from mean leg IV. Heston uses mean reversion 3, long-run variance equal to initial variance, volatility of variance 0.35 and correlation −0.65. Merton adds 2 jumps per year or 12 under elevated risk, with log jump mean −2.5% and standard deviation 4%. Bates combines both effects. The event setting is manual. No exercise, assignment or guaranteed fills.')
+  }
   function researchTools(view) {
+    if (view==='Model Lab') return labControls()
     field('Symbol','symbol',recent[0]?.symbol || 'QQQ')
     const symbol=filters.elements.symbol
     symbol.pattern='[A-Za-z0-9][A-Za-z0-9._\\-]{0,31}'
@@ -2182,6 +2293,10 @@
       'Compare Qwen picks with their alternatives by strategy and day. Stale previews remain unscored.')
   }
   function runResearch(args) {
+    if (active==='Model Lab') {
+      if (filters.dataset.snapshot) args.set('slot',filters.dataset.snapshot)
+      return load('/dashboard/model-lab?'+args,labResults)
+    }
     const symbol=args.get('symbol').toUpperCase()
     args.delete('symbol')
     if (active===intel) {

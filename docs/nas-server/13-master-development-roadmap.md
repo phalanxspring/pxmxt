@@ -415,3 +415,7 @@ Implemented draft valuation, terminal payoff probabilities, target timing, distr
 ## L.32 onward
 
 L.32 initial unattended collection and five-minute comparisons implemented. L.33 initial American CRR price benchmark implemented. Next validate coverage and introduce rate/dividend inputs, exercise-boundary checks and independent expiry labels. L.34–41 remain planned for surface fitting, exit simulation, realized volatility, stochastic volatility, jumps, execution calibration, empirical ensembles and Qwen presentation. Require walk-forward holdouts and review before promoting any challenger. Live submission remains a separate review track.
+
+## L.34–L.41 research implementation
+
+Implemented sampled SVI slices, session-aware managed paths, HAR/GARCH estimators, Heston/Merton/Bates stresses, liquidity diagnostics and offline fill analysis, forward-scored price ensemble, and Model Lab with Qwen-assisted comparison. See documents 12 and 16 for calibration gaps. Promotion to Discovery or Holdings remains subject to prospective tests and review.

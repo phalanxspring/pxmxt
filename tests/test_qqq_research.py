@@ -66,6 +66,17 @@ def test_discovery_capture_restart_and_marks(worker,monkeypatch):
     assert result["marks"][0]["midpoint_pnl"]<0
     assert result["original"]==len(result["chain"]["contracts"])==6
     assert any(result["checks"].values())
+    from app.services.model_lab import report
+    lab=report(worker.root,1,50,50,False)
+    assert lab["study"]["paths"]==10000
+    assert lab["prices"] and lab["prices"][0]["blend"] is None
+    pinned=report(worker.root,1,25,50,True,lab["slot"]-1)
+    assert pinned["slot"]!=lab["slot"] and pinned["study"]["event"]
+    assert report(worker.root,1,25,50,False,lab["slot"]+1)=={"state":"waiting"}
+    assert len(lab["study"]["scenarios"])==4
+    for row in lab["study"]["scenarios"].values():
+        assert 0<=row["pop"]<=1 and 0<=row["stop"]+(row["target"] or 0)<=1
+    assert lab["history"]["held"]==0
     freeze(monkeypatch,at+timedelta(minutes=5))
     worker.tick(at+timedelta(minutes=5))
     assert worker.report["saved"]==2 and worker.report["attempts"]==3

@@ -114,3 +114,7 @@ Execution scenarios require explicit user assumptions. Fill rates have no empiri
 ## L.32 / L.33
 
 Verify the first regular-session QQQ retrieval and follow-up in the collector panel. Credentials, network, fresh contracts and shared discovery capacity determine coverage. The disk guard pauses collection without automatic deletion. Archive scope is limited to the requested strike window and quality-filtered observations. Samples overlap and are selected by research ranking. Future work needs independent held-out expiration outcomes, costs, discrete dividend schedules, term rates and model calibration. CRR is an offline comparison with no assignment forecast. The review-only confirmation prototype lacks broker submission, durable idempotency, reconciliation and a user interface. No live route has been released.
+
+## L.34–L.41 limitations
+
+Research rollout only. Verify session coverage, private inference, rate and dividend assumptions, holdouts and prospective error before changing production rankings. IV and jump stresses are uncalibrated. There is no event calendar feed or verified empirical fill cohort. Exposure to early exercise and missing settlement labels remain open. SVI fits may be sparse, HAR and GARCH require long uninterrupted collection. Blending price marks cannot establish the real-world probability of a profitable exit. No trade execution.

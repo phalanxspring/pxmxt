@@ -69,6 +69,15 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/model-lab?')) {
+      const metrics={pop:.65,sampling_error:.009,expiry:15,managed:10,target:.35,stop:.1,hours:7,touch:.5,downside:-50}
+      return Response.json({state:'archived',slot:100,recent:[[100,new Date().toISOString(),1]],prices:[{contract:'QQQ',bs:1,crr:1,midpoint:.95,blend:null}],spot:525,at:new Date().toISOString(),
+        rows:[{rank:1,strategy:'bull_put',contracts:['QQQ  261218P00515000','QQQ  261218P00520000']}],
+        history:{volatility:{sessions:2},weights:null,held:0,mae:null},rank:1,focus:'pop',
+        surface:[{expiry:'2026-12-18',rmse:.01,points:[{strike:500,kind:'put',iv:.2,fitted:.21}]}],
+        study:{paths:10000,iv:.21,target:20,stop:-50,checks:32,scenarios:{Heston:metrics,Bates:{...metrics,pop:.55}},
+          liquidity:{volume:[5,6],interest:[10,20],size:2,close_size:1,half_spread:4}}})
+    }
     if (url==='/dashboard/collector') return Response.json({state:'scheduled',attempts:2,saved:2,
       matched:3,last:[new Date().toISOString(),'saved',42,8,3],scores:[2,1,.6,.1]})
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
@@ -515,6 +524,15 @@
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
+    nav('Model Lab')
+    await tick()
+    check(desk.textContent.includes('Qwen highlights') && desk.textContent.includes('Bates 55.00%'),'model comparison')
+    get('results').querySelector('.volPlot').parentElement.open=true
+    layout('Model Lab')
+    form.elements.target.value='25'
+    press('Run models')
+    await tick()
+    check(last.includes('slot=100') && last.includes('target=25'),'pinned sample')
     for (const view of ['Qwen Decision History','Strategy Backtesting','Model Performance']) {
       nav(view)
       if (view==='Strategy Backtesting') form.elements.minimum.value='55'

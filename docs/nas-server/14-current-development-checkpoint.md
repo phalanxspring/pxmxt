@@ -172,3 +172,7 @@ Open Forecast in a live discovery ticket for side-by-side scan and draft metrics
 ## L.32 and L.33 initial scope
 
 QQQ regular-session read-only collection authorized at five-minute cadence including token refresh. See document 16 for enablement, storage and comparison semantics. Paired owner can refresh the status in Research → Market Intelligence. Review/submission prototype lives outside the deployed application in review/submission.py. Live execution stays locked. No orders authorized.
+
+## L.41 research checkpoint
+
+Research → Model Lab reads archived QQQ snapshots only. Latest sample advances the observation. Collection remains independent of sign-in. No new broker scopes, data sources or trading authorizations. Prior to the first sample the lab waits. See documents 10, 12 and 16 for validation, assumptions and coverage.

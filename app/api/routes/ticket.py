@@ -117,3 +117,34 @@ def collection_status(claims: dict = Depends(get_current_user)):
     if not broker.authorized(owner):
         raise HTTPException(403)
     return JSONResponse(collector.report, headers={"Cache-Control": "private, no-store"})
+
+
+_lab_slot = BoundedSemaphore(1)
+
+
+@router.get("/model-lab")
+async def model_lab(rank: int = 1, target: int = 50, stop: int = 50,
+                    event: bool = False, explain: bool = False, slot: int | None = None,
+                    claims: dict = Depends(get_current_user)):
+    from app.services import model_lab as lab
+    from app.services.qqq_research import collector
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    if (not 1<=rank<=25 or not 1<=target<=100 or not 1<=stop<=100
+            or slot is not None and not 0<slot<2**40):
+        raise HTTPException(422)
+    if not _lab_slot.acquire(blocking=False):
+        raise HTTPException(429)
+    try:
+        data = await run_in_threadpool(lab.report,collector.root,rank,target,stop,event,slot)
+        if explain:
+            data["focus"] = await lab.focus(data)
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
+    except Exception:
+        raise HTTPException(503,"Research unavailable") from None
+    finally:
+        _lab_slot.release()

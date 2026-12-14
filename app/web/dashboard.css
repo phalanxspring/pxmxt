@@ -469,3 +469,7 @@ nav button[aria-current=true]{box-shadow:inset 4px 0 var(--bright)}
 .profitBin div{background:#361719}
 .profitBin i{display:block;height:12px;background:#ff636b}
 .profitBin b{text-align:right}
+.volPlot{height:145px;display:flex;gap:4px;border-bottom:1px solid #bb4545;margin:15px 0}
+.volPlot>div{display:flex;flex:1;align-items:end;gap:1px}
+.volPlot i{flex:1;background:#ff4343}
+.volPlot i+i{background:#ffc1c1}
