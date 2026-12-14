@@ -192,3 +192,7 @@ Base eb78ace. The owner requested confirmed simulations in Paper Trading only an
 ### 2026-12-14 · Stable live Discovery
 
 Starting release 38ffd6a. Added bounded scrolling, UTC receipt timestamps and scheduler usage to the signed-in dashboard. Verified the existing QQQ all-strategy 0–60 DTE worker starts with the hosted service independently of sign-in. The original five-minute regular-session schedule and peer quote permissions remain unchanged. No second scan worker, broker writes or database migration.
+
+### 2026-12-14 · Dashboard navigation
+
+Discovery now defaults to Today only. Each workspace retains its filter controls in memory while signed in. Leaving Discovery stops the foreground stream. Returning checks the market session and resumes a previously active scan with fresh data if allowed. Paused scans remain paused. Session transitions still apply market presets. Reload, disconnect or timeout clears transient selections. The unattended QQQ collector retains its independent 0–60 DTE window.

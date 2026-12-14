@@ -181,6 +181,7 @@
     layout('settings')
     check(form.elements.strategies.value==='all_strategies' &&
       form.elements.strategies.querySelector('[value=short_call]').disabled,'default strategies')
+    check(form.elements.max_dte.value==='0','today default')
     form.elements.max_dte.value='7'
     form.requestSubmit(activeSubmit(form))
     await tick()
@@ -313,7 +314,11 @@
     }
     nav('Discovery')
     await tick()
-    check(form.elements.maximum_loss.value==='500','reset settings')
+    check(form.elements.maximum_loss.value==='340' && form.elements.strategies.value==='bull_put' &&
+      form.elements.minimum_probability_of_profit.value==='72.25' && form.querySelector('details').open,'restored settings')
+    check(streams.length===1 && !streams[0].signal.aborted,'resumed after navigation')
+    press('Pause live')
+    streams.pop()
     failure = Response.json({detail:{code:'market_data_quality_rejected',
       observation_reasons:['underlying_observation_stale'],reasons:['no_eligible_underlying_observation']}},
       {status:503,headers:{'X-Discovery-Session':'closed','X-Discovery-Next-Open':'2026-12-14T14:30:00Z',
@@ -346,6 +351,14 @@
     type('qqq')
     await new Promise(resolve=>setTimeout(resolve,720))
     check(streams.length===1 && last.includes('/live/standalone/QQQ?'),'automatic subscription')
+    nav('Holdings')
+    await tick()
+    check(streams.pop().signal.aborted,'discovery stream stopped off tab')
+    check(form.elements.key.value==='demo','holdings alias restored')
+    nav('Discovery')
+    await tick()
+    check(streams.length===1 && last.includes('/live/standalone/QQQ?') && last.includes('max_dte=0') &&
+      form.elements.symbol.value.toUpperCase()==='QQQ' && form.elements.max_dte.value==='0','restore QQQ today')
     pushFrame(0,'QQQ',.52)
     await tick()
     get('results').querySelector('.rowToggle').click()
@@ -557,6 +570,15 @@
     check(!streams[1].qwen && !get('results').querySelector('.liveReview'),'review disabled')
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
+    form.elements.strategies.value='all_strategies'
+    form.elements.max_dte.value='14'
+    nav('Holdings')
+    await tick()
+    nav('Discovery')
+    await tick()
+    check(streams.length===2 && get('stopLive').disabled && form.elements.max_dte.value==='14' &&
+      !get('qwenLive').checked,'paused custom window')
+    form.elements.max_dte.value='0'
     closed = true
     nav('Discovery')
     await tick()
@@ -565,10 +587,10 @@
     check(fields.symbol.value==='QQQ' && fields.strategies.value==='all_strategies' &&
       fields.maximum_loss.value==='5000' && fields.minimum_probability_of_profit.value==='40' &&
       fields.minimum_volume.value==='0' && fields.minimum_open_interest.value==='0' &&
-      !fields.min_dte && fields.max_dte.value==='60' && fields.max_dte.options.length===61,'closed preset')
+      !fields.min_dte && fields.max_dte.value==='0' && fields.max_dte.options.length===61,'closed preset')
     press('Start live')
     await tick()
-    check(last.includes('/live/all/QQQ?') && last.includes('min_dte=0') && last.includes('max_dte=60') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
+    check(last.includes('/live/all/QQQ?') && last.includes('min_dte=0') && last.includes('max_dte=0') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
     closed = false
     await new Promise(resolve=>setTimeout(resolve,950))
     check(streams[2].signal.aborted && last.includes('/live/all/SPY?') && !last.includes('strategies=') &&
@@ -629,6 +651,11 @@
       search.dispatchEvent(new Event('input'))
       check(desk.textContent.includes('0 matches'),'history filter')
     }
+    nav('Model Lab')
+    await tick()
+    check(form.elements.target.value==='25' && last.includes('slot=100'),'model lab tab state')
+    nav('Strategy Backtesting')
+    check(form.elements.minimum.value==='55','backtesting tab state')
     nav('Market Intelligence')
     form.requestSubmit()
     await tick()
@@ -655,6 +682,18 @@
     check(get('inferenceUsage').hidden && get('usageMeter').hidden,'meter logout')
     check(get('ownerButton').hidden && !get('watchBox').textContent,'clear private data')
     check(get('desk').hidden && !get('results').textContent && !get('login').hidden,'expiry')
+    expired=false
+    closed=false
+    get('manual').open=true
+    get('token').value='synthetic'
+    get('login').requestSubmit()
+    await tick()
+    check(form.elements.symbol.value==='SPY' && form.elements.max_dte.value==='0' &&
+      get('qwenLive').checked && get('stopLive').disabled,'new session defaults')
+    nav('Holdings')
+    await tick()
+    check(!form.elements.key.value,'clear previous alias')
+    get('disconnect').click()
   } catch (error) { result = error.message }
   await original('/report/'+window.testWidth+'/'+encodeURIComponent(result))
   parent.next()

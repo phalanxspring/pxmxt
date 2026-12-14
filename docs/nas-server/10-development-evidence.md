@@ -371,3 +371,7 @@ Fixed an initial missing test fixture import and a stale browser assertion about
 ### 2026-12-14 · Discovery layout and scheduler meter
 
 Evidence in ~/Downloads/discovery-layout.txt. Final isolated suite passed 18,928 tests and 25 subtests with two warnings in 138.50 seconds. Targeted checks passed 23 tests and eight strategy forecasts. Isolated Firefox passed 320, 768 and 1280 widths including timestamp presence, viewport and internal scroll position across refresh, signed-in usage and logout. Synthetic scheduler load returned two active and one waiting, then zero active and waiting. Compared release sources to both test copies. Existing enabled user service and lingering verified. Read-only research counts at 15:40 UTC showed 300 forecasts, 183 matched observations and 12 Qwen reviews. See document 12 for three rejected attempts. No unscheduled broker requests.
+
+### 2026-12-14 · Dashboard tab state
+
+Base 5b167d9. UI-only changes. Isolated Firefox passed 320, 768 and 1280 widths including live QQQ Today through Holdings and back, a paused custom 14-day window, advanced settings, market transitions, archive aliases, model lab and research filters, sign-out and clean login. Node syntax and eight forecast checks passed. 31 targeted dashboard, hosted and collector tests passed. No backend changes or full regression rerun. See ~/Downloads/tab-state.txt for terminal and release checks.

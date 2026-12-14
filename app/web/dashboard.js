@@ -472,6 +472,9 @@
     message('')
   }
   function disconnect() {
+    tabState.clear()
+    active=null
+    useQwen=true
     clearWatch()
     stopSchedule()
     reset()
@@ -2491,6 +2494,15 @@
     add(filters,'button','Run models','primary')
     button(filters,'Latest sample',()=>{delete filters.dataset.snapshot; rank.replaceChildren();add(rank,'option','1');filters.requestSubmit()})
     delete filters.dataset.snapshot
+    const saved=tabState.get('Model Lab')
+    if (saved?.slot) {
+      filters.dataset.snapshot=saved.slot
+      add(sample,'option','Selected sample').value=saved.slot
+      sample.value=saved.slot
+      const prior=saved.values.get('rank')
+      if (prior && prior!=='1') add(rank,'option',prior)
+    }
+    restoreTab(saved)
     filters.requestSubmit()
   }
   function labResults(data) {
@@ -2784,7 +2796,8 @@
       field('Extra cost per observation ($)','cost',0)
       Object.assign(filters.elements.cost,{step:0.01,max:500})
       add(filters,'button','Refresh operations','primary')
-      return load('/dashboard/operations',drawOps)
+      restoreTab(tabState.get(view))
+      return filters.requestSubmit()
     }
     if (view==='AI Research') return researchAI()
     if (view==='Model Lab') return labControls()
@@ -2905,7 +2918,7 @@
   function settings() {
     const panel = add(filters,'details')
     add(panel,'summary','Advanced Filters')
-    add(panel,'p','Applies to this search. Leaving Discovery restores defaults. Portfolio limits remain unchanged.')
+    add(panel,'p','Filters stay selected when you switch tabs. Market presets refresh at open and close. Signing out clears your selections.')
     const grid = add(panel,'div',null,'settings')
     for (const [title,name,value,min,max,step] of [
       ['Quantity','quantity',1,1,100,1],
@@ -2922,6 +2935,34 @@
     }
     return panel
   }
+  // Only navigation controls live here. Never retain ticket drafts or credentials.
+  const tabState=new Map()
+  function rememberTab() {
+    if (!active || (active==='Discovery' && !marketState)) return
+    const values=new Map()
+    for (const el of filters.elements) {
+      if (el.name && el.matches('input,select')) values.set(el.name,el.type==='checkbox'?el.checked:el.value)
+    }
+    const state={values,expanded:filters.querySelector('details')?.open,
+      running:!!feed || resumeVisible || $('stopLive')?.disabled===false}
+    if (active==='Discovery') {
+      state.session=marketState
+      if (feed) state.scan={sort:feed.sort,expiration:feed.expiration,picks:feed.picks,pin:feed.pin}
+    }
+    if (active==='Model Lab') state.slot=filters.dataset.snapshot
+    tabState.set(active,state)
+  }
+  function restoreTab(state,skip=[]) {
+    if (!state) return
+    for (const el of filters.elements) {
+      if (!state.values.has(el.name)||skip.includes(el.name)) continue
+      const value=state.values.get(el.name)
+      if (el.type==='checkbox') el.checked=value
+      else if (el.tagName!=='SELECT'||[...el.options].some(o=>o.value===value&&!o.disabled)) el.value=value
+    }
+    const panel=filters.querySelector('details')
+    if (panel) panel.open=!!state.expanded
+  }
   let schedule, marketState
   function stopSchedule() {
     clearTimeout(schedule?.timer)
@@ -2933,7 +2974,8 @@
     const closed = state==='closed'
     const changed = marketState && state!==marketState
     const fields = filters.elements
-    const before = marketState==='closed' ? 'QQQ' : 'SPY'
+    const saved=!marketState && tabState.get('Discovery')
+    const before = (marketState||saved?.session)==='closed' ? 'QQQ' : 'SPY'
     if (!marketState || changed) {
       const restart = changed && (feed || resumeVisible || !$('stopLive').disabled)
       if (changed) reset()
@@ -2944,10 +2986,19 @@
         minimum_probability_of_profit:60,maximum_loss:500,
         minimum_volume:50,minimum_open_interest:500
       }
+      if (saved) restoreTab(saved,Object.keys(preset))
       if (fields.symbol.value===before) fields.symbol.value = closed ? 'QQQ' : 'SPY'
       for (const [name,value] of Object.entries(preset)) fields[name].value = value
+      if (saved && saved.session===state && state!=='unknown') restoreTab(saved)
       marketState = state
-      if (restart) queueFeed()
+      if (saved?.running && state!=='unknown' && !filters.matches(':invalid') &&
+          fields.strategies.value===saved.values.get('strategies')) {
+        if (document.hidden) resumeVisible=true
+        else {
+          filters.requestSubmit()
+          if (feed && saved.scan && saved.session===state) Object.assign(feed,saved.scan)
+        }
+      } else if (restart) queueFeed()
       else if (changed) emptyDiscovery()
     }
     $('sessionPreset').textContent = closed ?
@@ -2992,6 +3043,7 @@
     current.timer = setTimeout(checkSchedule,delay)
   }
   function show(view) {
+    rememberTab()
     stopSchedule()
     reset()
     filters.classList.toggle('discoveryControls',view==='Discovery')
@@ -3031,7 +3083,7 @@
         const caption = day===0 ? '0 · Today only' : '0–'+day+(day===1?' day':' days')
         add(dte,'option',caption).value = String(day)
       }
-      dte.value = '60'
+      dte.value = '0'
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
       const advanced = settings()
       const tools = add(advanced,'div',null,'filterTools')
@@ -3050,7 +3102,14 @@
       pause.id = 'stopLive'
       pause.disabled = true
 
-    } else if (groups.Research.includes(view)) return researchTools(view)
+    } else if (groups.Research.includes(view)) {
+      const saved=tabState.get(view)
+      if (view==='Model Lab'||view==='Operations') return researchTools(view)
+      researchTools(view)
+      restoreTab(saved)
+      if (view===intel && saved?.running && !document.hidden) filters.requestSubmit()
+      return
+    }
     else if (research[view]) {
       field(research[view][1],'key','')
     }
@@ -3059,8 +3118,10 @@
       add(archive,'summary','Archived holdings')
       archive.append(filters.querySelector('label'))
       add(archive,'button','Load archive')
+      restoreTab(tabState.get(view))
       return
     }
+    if (view!=='Discovery') restoreTab(tabState.get(view))
     if (view==='Discoveries') return discoveries()
     add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
     if (view==='Discovery') {
