@@ -144,3 +144,7 @@ The header switches between paper simulation and read-only market viewing. Live 
 ## L.25 Discovery
 
 The black and red dashboard now shows a compact scan toolbar, stale warning and quote ages, Qwen comparison and sortable opportunities with expandable details. Advanced Filters contains manual quote and scan controls. Both modes are view only. This supersedes earlier hosted paper ticket instructions.
+
+## L.26 Research
+
+Four Research views replace manual run entry. Start live Discovery with Qwen enabled to collect owner-scoped samples. Search by ticker and UTC dates. Session previews remain visible and unscored. Five-minute simulated marks require continuing coverage of the same contracts. Historical offline reports remain available through Browse archives. See document 16 for methodology and document 12 for coverage limits.

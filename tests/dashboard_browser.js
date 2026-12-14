@@ -66,6 +66,14 @@
       coverage_complete:false, checks:[], shocks:[{name:'Down',pnl_change:-20}]})
     if (url.endsWith('/accounts/demo')) return Response.json({
       inventory:{holdings:[{symbol:'XYZ',quantity:'5'}]},pending_review:[]})
+    if (url.endsWith('/research/catalog')) return Response.json(['assessment','replay'].map(kind=>({series:'demo',kind})))
+    if (url.includes('/research/samples/')) {
+      const selected={rank:1,strategy:'long_call',contracts:['C110'],net_pop:.7}
+      const other={...selected,rank:2,contracts:['C105'],net_pop:.6}
+      const at=new Date().toISOString()
+      return Response.json({samples:1,trials:[{selected,other,pick:{focus:'net_pop'},at,exit:at,
+        status:'marked',quantity:1,pnl:11,alternative:8}]})
+    }
     if (url.endsWith('/context/SPY')) return Response.json({terms:[],events:null})
     if (url.endsWith('/assessments/demo')) return Response.json({status:'fallback',evidence:[]})
     if (url.endsWith('/replays/demo')) return Response.json({
@@ -159,11 +167,18 @@
     get('results').querySelector('button').click()
     await tick()
     check(last.includes('history?') && last.includes('position_id=a+%26+b'),'identity')
-    for (const [view,expected] of [['Holdings','XYZ'],['Risk','Unlimited loss exposure'],['Market context','Calendar coverage unavailable'],
-      ['Assessments','fallback'],['Replays','missing chain excluded'],['Health','API process']]) {
+    for (const [view,expected] of [['Holdings','XYZ'],['Risk','Unlimited loss exposure'],['Market Intelligence','Calendar coverage unavailable'],
+      ['Qwen Decision History','fallback'],['Strategy Backtesting','missing chain excluded'],['Health','API process']]) {
       nav(view)
-      if (view !== 'Health') {
-        if (view !== 'Market context') form.elements.key.value = 'demo'
+      if (view==='Market Intelligence') {
+        form.elements.symbol.value='SPY'
+        press('Archived context')
+      } else if (['Qwen Decision History','Strategy Backtesting'].includes(view)) {
+        press('Browse archives')
+        await tick()
+        get('results').querySelector('button').click()
+      } else if (view !== 'Health') {
+        form.elements.key.value = 'demo'
         form.requestSubmit(activeSubmit(form))
       }
       await tick()
@@ -372,6 +387,39 @@
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
+    for (const view of ['Qwen Decision History','Strategy Backtesting','Model Performance']) {
+      nav(view)
+      if (view==='Strategy Backtesting') form.elements.minimum.value='55'
+      form.requestSubmit()
+      await tick()
+      if (view==='Strategy Backtesting') check(last.includes('minimum=0.55'),'probability')
+      if (view==='Model Performance') check(desk.textContent.includes('100.00%'),'paired performance')
+      check(desk.textContent.includes('C110') && locked(),view+' sample')
+      if (view!=='Qwen Decision History') {
+        desk.querySelector('details').open=true
+        await tick()
+        check(desk.querySelector('.plots svg circle'),'cumulative plot')
+      }
+      desk.querySelector('.researchLog details').open=true
+      layout(view)
+      const search=desk.querySelector('input[type=search]')
+      search.value='xyz'
+      search.dispatchEvent(new Event('input'))
+      check(desk.textContent.includes('0 matches'),'history filter')
+    }
+    nav('Market Intelligence')
+    form.requestSubmit()
+    await tick()
+    const channel=streams.at(-1)
+    stale.snapshot.symbol=form.elements.symbol.value
+    stale.snapshot.evaluated_at=new Date().toISOString()
+    channel.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
+    channel.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot_id:stale.snapshot_id,
+      analysis:{news:[{title:'Latest <img>',time:now}]}})+'\n\n'))
+    await tick()
+    check(desk.textContent.includes('Latest <img>') && desk.textContent.includes('50%') && !desk.querySelector('img'),'intelligence')
+    layout('intelligence')
+    press('Pause live')
     expired = true
     nav('Notifications')
     await tick()

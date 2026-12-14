@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Paper orders','Discoveries','Fills'],
-    Research:['Market context','Assessments','Replays']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -34,9 +34,10 @@
     'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
     Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
-    'Market context':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
-    Assessments:'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
-    Replays:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
+    'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
+    'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
+    'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
+    'Strategy Backtesting':'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
   }
   function buildNavigation() {
     const ns = 'http://www.w3.org/2000/svg'
@@ -594,6 +595,7 @@
     add(heading,'strong',review.source==='qwen'?'Qwen analysis':'Comparison')
     add(heading,'span',source+' · Reviewed '+review.count)
     add(heading,'span',current.preview?'Stale · View only':'Fresh at evaluation',current.preview?'amber':'gain')
+    if (review.archive_unavailable) add(panel,'p','Research archive unavailable. This comparison was not saved.','amber')
     const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
     if (review.source==='qwen') explainPreference(panel,all,rows,keys)
     const comparison=add(panel,'div',null,'reviewNumbers')
@@ -779,7 +781,7 @@
       stopFeed()
       return message(reason,true)
     }
-    if (detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
+    if (!run.intelligence && detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
     const delay = closed ? Math.min(2147483647,next-Date.now()+1500) :
       Math.max(15000, Math.min(300000, Number(headers.get('Retry-After'))*1000 || 0))
     message(reason.replace('Scan again when fresh quotes are available.','')+
@@ -796,6 +798,7 @@
     arm()
     try {
       const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include','X-Discovery-Details':'include',
+        ...(run.qwen && !run.intelligence ? {'X-Research-Samples':'include'} : {}),
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
       if (feed !== run) return
@@ -823,7 +826,10 @@
           arm()
           if (frame.status===204) return retryFeed(run,frame.resume_after_ms ?? 8000)
           if (frame.status!==200) return feedFailure(run,frame.status,frame.detail,new Headers(frame.headers))
-          if (frame.analysis) renderReview(run,frame)
+          if (run.intelligence) {
+            if (frame.analysis) headlines(run,frame)
+            else intelligence(run,frame)
+          } else if (frame.analysis) renderReview(run,frame)
           else liveSnapshot(run,frame)
         }
       }
@@ -1046,6 +1052,219 @@
     update()
     ticker = setInterval(update,1000)
   }
+  const [intel,decisions,backtests,performanceView] = groups.Research
+  const strategies = ['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call']
+
+  function intelligence(run,frame) {
+    const data=frame.snapshot
+    if (data.symbol!==run.symbol) throw Error()
+    clearTimeout(run.expiry)
+    const lifetime=Date.parse(data.evaluated_at)+frame.valid_for*1000-Date.now()
+    results.replaceChildren()
+    if (!(lifetime>0)) return message('Waiting for a newer observation.')
+    run.expiry=setTimeout(()=>{
+      if (feed===run) {
+        results.replaceChildren()
+        message('Snapshot expired. Waiting for the next observation.')
+      }
+    },lifetime)
+    message((frame.session_preview?'Stale · View only':'Fresh at evaluation')+' · '+stamp(data.chain_as_of))
+    const legs=new Map(), expiries=new Map()
+    for (const [i,info] of (frame.details || []).entries()) {
+      const row=data.opportunities[i]
+      const names=row.opportunity?[row.opportunity.long_quote.contract.contract_symbol,
+        row.opportunity.short_quote.contract.contract_symbol]:[row.contract_symbol]
+      info.legs.forEach((leg,j)=>legs.set(names[j],leg))
+      expiries.set(info.expiry,info.totals)
+    }
+    const items=[...legs.values()]
+    const sizes=items.filter(x=>Number.isFinite(x.bid)&&Number.isFinite(x.ask))
+    const total=k=>sizes.reduce((sum,x)=>sum+x[k],0)
+    const bid=total('bid'), ask=total('ask')
+    const iv=items.map(x=>x.iv).filter(Number.isFinite)
+    stats({[data.symbol]:money(data.underlying_price),'Contracts':items.length,
+      'Mean leg IV':iv.length?percent(iv.reduce((a,b)=>a+b)/iv.length):'—',
+      'Size imbalance':bid+ask?percent((bid-ask)/(bid+ask)):'—'})
+    add(results,'h2','Options sentiment')
+    note('Put/call volume reflects sampled activity. Positive size imbalance means more displayed bids. Neither measure establishes trade direction.')
+    table(['Expiration','Calls','Puts','Put/call','Call OI','Put OI'],[...expiries].sort().map(([date,t])=>
+      [date,t.call[0],t.put[0],t.call[0]>0&&t.put[0]!=null?(t.put[0]/t.call[0]).toFixed(2):'—',t.call[1],t.put[1]]))
+    run.news=add(results,'article',null,'panel')
+    run.id=frame.snapshot_id
+    run.news.textContent=frame.analyzing?'Checking ticker news…':'News unavailable for this sample.'
+    add(results,'h2','Displayed contracts')
+    note('Unique legs from ranked results. Sizes show resting interest. Buy and sell counts require classified trades.')
+    table(['Contract','IV','Volume','Bid / ask','Pressure','Buy / sell · 1 min','Depth · bid / ask'],
+      [...legs].map(([name,l])=>[name,percent(l.iv),l.volume,l.bid+' / '+l.ask,
+        l.pressure==null?'—':l.pressure+'%',l.flow?.join(' / '),l.depth?.join(' / ')]))
+    if (!items.length) note('No ranked legs available. Use the archived context for earlier volatility readings.')
+  }
+  function headlines(run,frame) {
+    if (run.id!==frame.snapshot_id || !run.news?.isConnected) return
+    run.news.replaceChildren()
+    add(run.news,'h3','Yahoo Finance · Headlines may be newer than quotes')
+    if (!frame.analysis.news?.length) add(run.news,'p','No recent headlines available.')
+    for (const item of frame.analysis.news || []) add(run.news,'p',stamp(item.time)+' · '+item.title)
+  }
+
+  function summarize(rows) {
+    const closed=rows.filter(r=>r.pnl!=null)
+    const pairs=closed.filter(r=>r.alternative!=null)
+    let net=0,peak=0,drawdown=0
+    for (const r of closed.sort((a,b)=>Date.parse(a.exit)-Date.parse(b.exit))) {
+      net+=r.pnl
+      peak=Math.max(peak,net)
+      drawdown=Math.max(drawdown,peak-net)
+    }
+    return {count:closed.length,pairs:pairs.length,
+      accuracy:pairs.length?percent(pairs.filter(r=>r.pnl>r.alternative).length/pairs.length):'—',
+      wins:closed.length?percent(closed.filter(r=>r.pnl>0).length/closed.length):'—',
+      net:closed.length?money(net):'—',drawdown:closed.length?money(drawdown):'—'}
+  }
+  function showTrials(data) {
+    const rows=data.trials
+    const history=active===decisions
+    const model=active!==backtests
+    const s=summarize(rows)
+    if (data.truncated) add(results,'strong','Limited to the latest 2,000 samples. Narrow the dates for earlier results.','amber')
+    stats({'Samples':data.samples,[model?'Qwen picks':'Trials']:rows.length,'Marked':s.count,
+      'Unmatched':rows.filter(r=>r.status==='unmatched').length,'Stale':rows.filter(r=>r.status==='stale').length,
+      'Pending':rows.filter(r=>r.status==='pending').length})
+    if (!rows.length) return note('No matching observations. Start live Discovery with Qwen enabled. Samples accumulate while scanning, at most once per minute per symbol and every 30 minutes for stale previews.')
+    note('Simulated USD P/L uses the entry cost and the first matching midpoint 5–6½ minutes later. Only fresh matches count. Overlapping trials, missing quotes and ranking changes can bias results. No exit fee or actual fill is assumed.')
+    if (!history) {
+      add(results,'h2',model?'Qwen results':'Simulation results')
+      stats({'Win rate':s.wins,'Total P/L':s.net,'Drawdown':s.drawdown,...(model?{'Beat alternative':s.accuracy,'Paired':s.pairs}:{})})
+      if (model) note('Accuracy counts strict wins against the compared alternative at the same follow-up. Ties count as non-wins. This measures short-term ranking, not expiration probability.')
+      if (s.count) {
+        const graph=add(results,'details',null,'panel')
+        add(graph,'summary','Cumulative simulated P/L · USD over time (UTC)')
+        graph.ontoggle=()=>{
+          if (!graph.open || graph.querySelector('svg')) return
+          const plots=add(graph,'div',null,'plots')
+          let total=0
+          const points=rows.filter(r=>r.pnl!=null).sort((a,b)=>Date.parse(a.exit)-Date.parse(b.exit))
+            .map(r=>[Date.parse(r.exit),total+=r.pnl])
+          chart(plots,[{points,color:'#ff7777',name:'Total simulated P/L',dash:'none',style:'base'}],
+            points[0][0],points.at(-1)[0])
+        }
+      }
+      for (const [heading,key] of [['By strategy',r=>r.selected.strategy],['By day · UTC',r=>r.at.slice(0,10)]]) {
+        add(results,'h2',heading)
+        const groups=new Map()
+        for (const row of rows) {
+          const k=key(row)
+          if (!groups.has(k)) groups.set(k,[])
+          groups.get(k).push(row)
+        }
+        table([heading==='By strategy'?'Strategy':'Date','Marked / total','Win rate','P/L','Drawdown',...(model?['Beat alternative','Paired']:[])],
+          [...groups].map(([name,group])=>{
+            const g=summarize(group)
+            return [label(name),g.count+' / '+group.length,g.wins,g.net,g.drawdown,...(model?[g.accuracy,g.pairs]:[])]
+          }))
+      }
+    }
+    add(results,'h2',model?'Decision log':'Trial log')
+    const search=add(add(results,'label','Search contracts or strategy'),'input')
+    search.type='search'
+    const log=add(results,'div',null,'researchLog')
+    function display() {
+      log.replaceChildren()
+      const query=search.value.trim().toLowerCase()
+      const matches=rows.filter(r=>[r.selected,r.other].some(x=>x&&
+        [label(x.strategy),...x.contracts].join(' ').toLowerCase().includes(query))).reverse()
+      add(log,'p',matches.length+' matches · Latest first')
+      let index=0
+      function page() {
+        for (const r of matches.slice(index,index+25)) {
+          const x=r.selected
+          const card=add(log,'details',null,'panel')
+          const summary=add(card,'summary')
+          add(summary,'span',stamp(r.at)+' · '+label(x.strategy)+' · '+x.contracts.join(' / '))
+          add(summary,'b',r.pnl==null?label(r.status):money(r.pnl),r.pnl==null?'amber':r.pnl>=0?'gain':'loss')
+          if (r.other) {
+            const key=r.pick.focus
+            const format=key==='net_pop'?percent:money
+            add(card,'p','Qwen favored #'+x.rank+' over #'+r.other.rank+' for '+
+              (key==='maximum_loss'?'lower ':'higher ')+label(key)+' ('+format(x[key])+' vs '+format(r.other[key])+').')
+            if (r.pick.emphasis && r.pick.emphasis!=='none') add(card,'p','Context highlighted · '+label(r.pick.emphasis))
+          }
+          add(card,'p','Quantity '+r.quantity+' · '+(r.exit?'Follow-up '+stamp(r.exit):label(r.status)))
+          table(['Rank','Strategy','Contracts','Net POP','Expected','Max loss','Observed P/L'],
+            [x,r.other].filter(Boolean).map((v,i)=>[v.rank,label(v.strategy),v.contracts.join(' / '),
+              percent(v.net_pop),money(v.expected_net_pnl),money(v.maximum_loss),money(i?r.alternative:r.pnl)]),card)
+        }
+        index+=25
+        if (index<matches.length) {
+          const more=button(log,'Show more',()=>{ more.remove(); page() })
+        }
+      }
+      page()
+    }
+    search.oninput=display
+    display()
+  }
+
+  function researchTools(view) {
+    field('Symbol','symbol',recent[0]?.symbol || 'QQQ')
+    const symbol=filters.elements.symbol
+    symbol.pattern='[A-Za-z0-9][A-Za-z0-9._\\-]{0,31}'
+    if (view===intel) {
+      add(filters,'button','Start live','primary')
+      const pause=button(filters,'Pause live',pauseFeed)
+      pause.id='stopLive'
+      pause.disabled=true
+      button(filters,'Archived context',()=>{
+        if (filters.reportValidity()) load('/api/v1/research/context/'+symbol.value.toUpperCase(),research[intel][2])
+      })
+      note('Scan up to 60 DTE for options activity, volatility, order pressure and news. Archived context includes historical IV and calendar coverage.')
+      return
+    }
+    for (const [name,days] of [['start',29],['end',0]]) {
+      const date=add(add(filters,'label',name==='start'?'From · UTC':'Through · UTC'),'input')
+      Object.assign(date,{type:'date',name,required:true,value:new Date(Date.now()-days*86400000).toISOString().slice(0,10)})
+    }
+    if (view===backtests) {
+      field('Strategy','strategy',strategies)
+      field('Min net POP (%)','minimum',0)
+      Object.assign(filters.elements.minimum,{max:100,step:.01})
+      field('Extra cost per trial ($)','extra',0)
+      Object.assign(filters.elements.extra,{max:1000,step:.01})
+    }
+    add(filters,'button',view===backtests?'Run simulation':view===decisions?'Find decisions':'View performance','primary')
+    if (view!==performanceView) button(filters,'Browse archives',()=>load('/api/v1/research/catalog',runs=>{
+      const [path,,render]=research[view]
+      const matches=runs.filter(r=>r.kind===(view===backtests?'replay':'assessment'))
+      note('Saved offline runs · Latest version per run in the last 100 archives across symbols.')
+      if (!matches.length) note('No matching offline runs.')
+      for (const r of matches) {
+        if (/^[a-zA-Z0-9_.-]{1,64}$/.test(r.series)&&!['.','..'].includes(r.series))
+          button(results,r.series+' · '+stamp(r.at),()=>load('/api/v1/research/'+path+'/'+r.series,render))
+      }
+    }))
+    note(view===backtests?'Replay the highest-ranked matching opportunity in each saved Discovery sample. Change the minimum probability and costs to test different assumptions.':
+      view===decisions?'Search sampled Qwen preferences and compare their later midpoint values. Rule-based fallbacks are excluded.':
+      'Compare Qwen picks with their alternatives by strategy and day. Stale previews remain unscored.')
+  }
+  function runResearch(args) {
+    const symbol=args.get('symbol').toUpperCase()
+    args.delete('symbol')
+    if (active===intel) {
+      reset()
+      $('stopLive').disabled=false
+      message('Loading market intelligence…')
+      feed={symbol,intelligence:true,qwen:true,url:'/api/v1/opportunities/live/all/'+symbol+
+        '?min_dte=0&max_dte=60&limit=25&minimum_probability_of_profit=0.4&maximum_loss=5000&minimum_volume=0&minimum_open_interest=0'}
+      return readFeed(feed)
+    }
+    if (args.get('start')>args.get('end')) {
+      reset()
+      return message('Choose a start date on or before the end date.',true)
+    }
+    if (args.has('minimum')) args.set('minimum',Number(args.get('minimum'))/100)
+    load('/api/v1/research/samples/'+symbol+'?'+args,showTrials)
+  }
+
   const research = {
     Risk:['accounts','Account alias',risk],
     Holdings:['accounts','Account alias',data=>{
@@ -1055,7 +1274,7 @@
       table(['Symbol','Type','Quantity','Average','Value','Unrealized'],i.holdings.map(h=>
         [h.symbol,h.asset,h.quantity,money(h.average_price),money(h.market_value),money(h.unrealized_pnl)]))
     }],
-    'Market context':['context','Symbol',data=>{
+    'Market Intelligence':['context','Symbol',data=>{
       note(data.symbol+' · Archived '+stamp(data.as_of)+' · Last close '+stamp(data.last_close_at))
       stats({Regime:data.regime,'Realized volatility':percent(data.annualized_realized_volatility),
         'IV rank':percent(data.iv_rank),'IV percentile':percent(data.iv_percentile)})
@@ -1064,14 +1283,14 @@
       if (data.events == null) note('Calendar coverage unavailable.')
       else table(['Next 7 days','Time'],data.events.map(e=>[e.name,stamp(e.occurs_at)]))
     }],
-    Assessments:['assessments','Run ID',data=>{
+    'Qwen Decision History':['assessments','Run ID',data=>{
       note(data.symbol+' · Archived '+stamp(data.as_of)+' · Model selection '+label(data.status))
       note('Research only. Portfolio review required. Execution disabled.')
       note(data.explanation)
       table(['Rank','Strategy','Contracts','Net POP','Expected','Max loss'],data.evidence.map(e=>
         [e.rank,label(e.strategy),e.contracts.join(' / '),percent(e.net_pop),money(e.expected_net_pnl),money(e.maximum_loss)]))
     }],
-    Replays:['replays','Run ID',data=>{
+    'Strategy Backtesting':['replays','Run ID',data=>{
       note(data.symbol+' · Offline replay '+stamp(data.as_of)+' · Universe unverified')
       const o = data.overall
       stats({Trials:o.trials,Completed:o.completed,'Net result':money(o.realized_net),'Closed drawdown':money(o.closed_trade_drawdown)})
@@ -1185,6 +1404,7 @@
     stopSchedule()
     reset()
     filters.classList.toggle('discoveryControls',view==='Discovery')
+    filters.classList.toggle('researchControls',groups.Research.includes(view))
     active = view
     menu(false)
     $('category').textContent = Object.keys(groups).find(k=>groups[k].includes(view)) || 'System'
@@ -1203,7 +1423,7 @@
       choices.id = 'tickers'
       filters.elements.symbol.setAttribute('list','tickers')
       for (const ticker of ['SPY','QQQ','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
-      field('Strategy','strategies',['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
+      field('Strategy','strategies',strategies)
       filters.elements.strategies.options[0].textContent = 'All strategies'
       const dte = add(add(filters,'label','Expiration (DTE)'),'select')
       dte.name = 'max_dte'
@@ -1224,14 +1444,15 @@
         useQwen = checkbox.checked
         if (!feed) event.stopPropagation()
       }
-      toggle.append('Live Qwen analysis')
+      toggle.append('Live Qwen analysis · Save research samples')
       emptyDiscovery()
       const pause = button(filters,'Pause live',pauseFeed)
       pause.id = 'stopLive'
       pause.disabled = true
 
-    } else if (research[view]) {
-      field(research[view][1],'key',view==='Market context'?'SPY':'')
+    } else if (groups.Research.includes(view)) return researchTools(view)
+    else if (research[view]) {
+      field(research[view][1],'key','')
     }
     if (view==='Discoveries') return discoveries()
     add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
@@ -1267,6 +1488,7 @@
     event.preventDefault()
     const args = new URLSearchParams(new FormData(filters))
     if (active==='Paper orders' || active==='Fills') return orders()
+    if (groups.Research.includes(active)) return runResearch(args)
     if (active==='Notifications') return alerts()
     if (active==='System health') return health()
     if (active==='Discovery') {

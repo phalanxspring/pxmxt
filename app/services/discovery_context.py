@@ -65,7 +65,7 @@ def describe(chain, result, params):
         for q,side in zip(selected,sides):
             size = q.bid_size+q.ask_size
             legs.append(dict(side=side, strike=q.contract.strike, volume=q.volume,
-                oi=q.open_interest, bid=q.bid_size, ask=q.ask_size,
+                iv=q.implied_volatility, oi=q.open_interest, bid=q.bid_size, ask=q.ask_size,
                 pressure=round(100*(q.bid_size-q.ask_size)/size,1) if size else None))
         totals = {}
         for kind in ("call","put"):

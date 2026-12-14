@@ -391,3 +391,7 @@ Owner-scoped risk reports and timing are available from imported snapshots. Disc
 ### L.15 / L.18 development slice
 
 Ticker lookup, vertical paper review, simulated fill-or-kill confirmation and receipt history are available for development. This does not complete L.18 or activate L.19. See documents 12 and 16.
+
+## L.26 Research
+
+Market Intelligence, Qwen Decision History, Strategy Backtesting and Model Performance use the hosted read-only order boundary. Future research can expand independent follow-up pricing and out-of-sample evaluation. No live execution milestone is enabled.

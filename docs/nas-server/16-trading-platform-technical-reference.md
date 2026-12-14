@@ -253,3 +253,13 @@ Observed P/L uses the first displayed executable-side entry plus modeled opening
 ## L.25 Hosted execution boundary
 
 The hosted wrapper allows POST only for dashboard authentication start and exchange. Other POST paths return 405 after host validation. Neither mode offers ticket preview or submission, including on fresh data. Internal simulation routes remain in the underlying application. Continue serving through app.hosted. Sorting changes presentation only and preserves the original opportunity ranks used by Qwen.
+
+## L.26 Research dashboard
+
+Market Intelligence uses authenticated all-strategy Discovery streams for 0–60 DTE with preview support. IV is the unweighted mean of available displayed contract IVs. Size imbalance uses summed bid and ask sizes of unique ranked legs. Per-expiry put/call volume covers sampled strikes. These proxies do not classify trade direction. Ticker headlines, depth and locally classified trades depend on availability. Historical context remains separate.
+
+Discovery with Qwen requests X-Research-Samples set to include. The stream records server-derived evidence in research_snapshots as discovery_sample under the authenticated issuer and subject. This adds a research logging side effect to opted-in subscriptions. It requires no migration. No credentials, raw headlines, account records or order instructions enter the sample. The research logger samples by symbol at one-minute intervals, 30 minutes for stale previews, resetting when freshness changes. Only supported Qwen pairwise choices are tagged as picks. Rules-only samples may still supply strategy evidence. Archive failure must not authorize execution or hide rankings.
+
+GET /api/v1/research/samples/{symbol} requires inclusive start and end dates in UTC. Reads at most 2,000 recent samples plus a truncation check, including lookahead for exits. Without a strategy it evaluates Qwen picks. With strategy it chooses the first matching ranked opportunity meeting minimum net POP, deducting extra USD per trial. Selection precedes exit lookup. Match symbol, strategy, expiry, ordered contracts and quantity to the first fresh midpoint with a newer quote observed in a scan 300–390 seconds later. Score an alternative only on the same exit sample. Stale, pending and unmatched observations receive no P/L. Drawdown measures peak-to-trough cumulative simulated P/L ordered by exit time, starting at zero. Head-to-head accuracy counts strict wins over paired alternatives. This does not score calibration of expiration probability.
+
+GET /api/v1/research/catalog lists caller-owned offline assessment and replay IDs from the last 100 visible records. Earlier offline result APIs remain accessible. All hosted execution restrictions from L.25 remain in force.

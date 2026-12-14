@@ -11,7 +11,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from app.services import live_analysis, discovery_context, discovery_news, option_depth
+from app.database.repositories.research import owner_key
+from app.services import research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
 from app.api.dependencies import get_opportunity_discovery_factory
@@ -45,7 +46,7 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False, journal=None):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
@@ -155,6 +156,16 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 if await connection.is_disconnected():
                     return
                 if time.time() < deadline:
+                    if journal and rows and frame.get("details"):
+                        try:
+                            await run_in_threadpool(research_log.archive, journal, symbol,
+                                result.evaluated_at, was_preview, rows, frame["details"], review, params.quantity)
+                        except Exception:
+                            if review:
+                                review["archive_unavailable"] = True
+                    if time.time() >= deadline:
+                        yield _event({"status": 204, "resume_after_ms": 8000})
+                        return
                     yield _event(dict(status=200, snapshot_id=frame["snapshot_id"],
                                       analysis=review or {"source": "unavailable"}))
             previous = rows
@@ -175,11 +186,17 @@ def _stream(connection, user, scan, symbol, params, factory):
     expiry = user.get("exp")
     if type(expiry) not in (int, float) or not time.time() < expiry < float("inf"):
         raise HTTPException(401, "Sign in again")
+    journal = None
+    if connection.headers.get("x-research-samples") == "include":
+        try:
+            journal = owner_key(user)
+        except ValueError:
+            raise HTTPException(403, "Invalid research principal") from None
     return StreamingResponse(
         _events(connection, expiry, scan, symbol, params, factory,
                 connection.headers.get("x-discovery-analysis") == "qwen",
                 connection.headers.get("x-session-preview") == "include",
-                connection.headers.get("x-discovery-details") == "include"),
+                connection.headers.get("x-discovery-details") == "include", journal),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

@@ -86,3 +86,7 @@ The HTTPS callback is accepted. Confirm the existing application tile launch URL
 ## Discovery after hours
 
 The December 13 SPY report was reproduced as a stale underlying observation during a scheduled closure. Live regular-session discovery still needs validation with fresh data. A scheduled opening does not guarantee a timely or entitled feed. The diagnostic check covered SPY only.
+
+## L.26 Research coverage
+
+Ranked snapshots are selective, may overlap and accumulate only during active Qwen-enabled Discovery. Changing filters affects sample coverage. No reconstructed history, settlement feed, guaranteed fills or exit fees. Results are exploratory. The 2,000-sample read limit is independent of retention. Plan storage monitoring and retention before sustained use. No automated deletion. Verify signed-in provider coverage separately.

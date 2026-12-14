@@ -1,9 +1,12 @@
 """Authenticated read access. Broker credentials and provider selection are server-only."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from sqlalchemy import select
+from app.database.models import ResearchSnapshot
+from app.services import research_log
 from sqlalchemy.orm import Session
 
 from app.analytics.context import MarketContext
@@ -81,3 +84,37 @@ def risk(alias: Series, owner: Owner, session: Database):
     if view.account_at != account_row.observed_at or view.evaluated_at != risk_row.observed_at:
         raise HTTPException(status_code=404, detail="No matching portfolio assessment")
     return view
+
+
+@router.get("/samples/{symbol}")
+def samples(symbol: Series, owner: Owner, session: Database, start: date, end: date,
+            strategy: Annotated[str | None, Query(pattern=r"^(all_strategies|bull_put|bear_call|bull_call|bear_put|long_call|long_put|short_call|short_put)$")] = None,
+            minimum: float = Query(0, ge=0, le=1), extra: float = Query(0, ge=0, le=1000)):
+    """Read the latest 2,000 observations within the requested UTC dates."""
+    now = datetime.now(timezone.utc)
+    if start > end or end.year >= 9999:
+        raise HTTPException(422, "Invalid dates")
+    first = datetime.combine(start, datetime.min.time(), timezone.utc)
+    stop = datetime.combine(end, datetime.min.time(), timezone.utc) + timedelta(days=1)
+    cutoff = min(now, stop + research_log.HORIZON + research_log.GRACE)
+    stmt = snapshots(owner, research_log.KIND, symbol.upper(), cutoff)
+    rows = list(session.scalars(stmt.where(ResearchSnapshot.observed_at >= first).limit(2001)))
+    trials = research_log.evaluate(rows[:2000][::-1], stop, now, strategy, minimum, extra if strategy else 0)
+    return dict(trials=trials, truncated=len(rows)>2000, samples=len(rows[:2000]))
+
+
+@router.get("/catalog")
+def catalog(owner: Owner, session: Database):
+    """Newest archived runs, excluding payloads, account data and future imports."""
+    r = ResearchSnapshot
+    stmt = select(r.kind, r.series, r.observed_at).where(
+        r.owner == owner, r.kind.in_(("assessment", "replay")),
+        r.observed_at <= datetime.now(timezone.utc)
+    ).order_by(r.observed_at.desc(), r.id.desc()).limit(100)
+    seen = set()
+    runs = []
+    for kind, series, at in session.execute(stmt):
+        if (kind, series) not in seen:
+            runs.append(dict(kind=kind, series=series, at=at))
+            seen.add((kind, series))
+    return runs
