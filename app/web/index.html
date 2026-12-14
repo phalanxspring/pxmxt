@@ -16,6 +16,7 @@
 <button type="button" id="paperMode" aria-pressed="true">Paper Trading</button>
 <button type="button" id="liveMode" aria-pressed="false" aria-describedby="liveNotice">Live Trading</button>
 </div>
+<span id="executionLock" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>Execution disabled</span>
 <button id="health" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 5 18 3-9h5"/></svg>System health</button>
 <button hidden id="disconnect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg>Disconnect</button>
 </header>
@@ -23,7 +24,7 @@
 <nav id="sidebar" hidden aria-label="Workspace"></nav>
 <div id="viewport">
 <form id="login" autocomplete="off">
-<small>SECURE ACCESS &nbsp; / &nbsp; PAPER TRADING &amp; READ-ONLY LIVE DATA</small>
+<small>SECURE ACCESS &nbsp; / &nbsp; READ-ONLY DASHBOARD</small>
 <h1>Connect to your desk</h1>
 <p>Sign in with your NASDAQ account to open the dashboard.</p>
 <button type="button" id="signin">Sign in with Authentik</button>
@@ -33,7 +34,7 @@
 <button>Connect with token</button></details>
 </form>
 <section hidden id="desk">
-<div id="liveNotice" role="status" hidden>Live Trading · Read-only market data · Order execution disabled</div>
+<div id="liveNotice" role="status" hidden>Live Trading · Read-only market data</div>
 <div class="viewHead">
 <div><small id="category"></small><h1 id="title" tabindex="-1"></h1></div>
 <time id="utc"></time>

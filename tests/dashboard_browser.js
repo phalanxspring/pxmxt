@@ -17,6 +17,7 @@
     check(root.scrollWidth <= root.clientWidth,view+' overflow '+root.scrollWidth)
     for (const control of document.querySelectorAll('input,select,button,summary')) {
       const bounds = control.getBoundingClientRect()
+      if (control.closest('.rankGrid thead,.rankLine')) continue
       if (bounds.width) check(bounds.left>=0 && bounds.right<=root.clientWidth+1,view+' control')
     }
   }
@@ -31,9 +32,10 @@
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
-  let last, expired = false, preview, failure
+  let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    check(!options.method || options.method==="GET","read-only dashboard")
     last = url
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
@@ -51,17 +53,8 @@
     if (failure && url.startsWith('/api/v1/opportunities/')) return failure
     if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
       quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
-    if (url.endsWith('/paper/preview')) {
-      check(options.method==='POST','preview method')
-      preview = {id:'example',ticket:JSON.parse(options.body),quote:{net_credit:'1.90',max_loss:311.30}}
-      check(preview.ticket.long_contract==='P90' && preview.ticket.quantity===1,'ticket')
-      return Response.json(preview)
-    }
-    if (url.endsWith('/paper/orders/example')) {
-      check(JSON.parse(options.body).action==='confirm_paper_fill','confirmation')
-      return Response.json({...preview,state:'simulated_fill',fill_credit:'1.90'})
-    }
-    if (url.includes('/paper/orders?')) return Response.json([{...preview,state:'simulated_fill',fill_credit:'1.90'}])
+    if (url.includes('/paper/orders?')) return Response.json([{state:'simulated_fill',fill_credit:'1.90',
+      ticket:{symbol:'SPY',quantity:1,long_contract:'P90',short_contract:'P95'},quote:{net_credit:'1.90'}}])
     if (url.includes('strategies=bull_put')) return Response.json({symbol:'SPY',profile:'balanced',
       applied_policy:{research_mode:false},opportunities:[{opportunity:{strategy:'bull_put',
         expiration:'2026-12-18',long_quote:{contract:{contract_symbol:'P90'}},
@@ -125,8 +118,8 @@
       !last.includes('research_mode'),'scan settings')
     check(last.startsWith('/api/v1/opportunities/standalone/SPY?') && last.includes('max_dte=0'),'scan')
     check(get('results').textContent.includes('40.00%'),'probability')
-    get('results').querySelector('summary').click()
-    check(get('results').querySelector('details').open,'details')
+    get('results').querySelector('.rowToggle').click()
+    check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='true','details')
     layout('details')
     form.elements.symbol.value = 'QQQ'
     press('Get quote')
@@ -137,38 +130,17 @@
     form.elements.strategies.value = 'bull_put'
     form.requestSubmit(activeSubmit(form))
     await tick()
-    get('results').querySelector('summary').click()
+    get('results').querySelector('.rowToggle').click()
     check(get('paperMode').getAttribute('aria-pressed')==='true','paper default')
-    const ticket = get('results').querySelector('.paperOnly button')
+    const locked = ()=>!get('executionLock').hidden &&
+      !/Preview paper order|Confirm paper execution/.test(get('results').textContent)
+    check(locked() && form.querySelector('details summary').textContent==='Advanced Filters','paper locked')
     press('Live Trading')
     check(get('liveMode').getAttribute('aria-pressed')==='true' && !get('liveNotice').hidden &&
-      !ticket.getBoundingClientRect().width && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
-    const lastRead = last
-    ticket.click()
-    await tick()
-    check(last===lastRead && !preview,'live blocks paper post')
+      locked() && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
     layout('live trading')
     press('Paper Trading')
-    press('Preview paper order')
-    await tick()
-    const confirm = [...get('results').querySelectorAll('button')].find(b=>b.textContent==='Confirm paper execution')
-    press('Live Trading')
-    check(!confirm.isConnected && form.elements.strategies.value==='bull_put','preview discarded')
-    confirm.click()
-    await tick()
-    check(last.endsWith('/paper/preview'),'confirmation blocked')
-    press('Paper Trading')
-    form.requestSubmit(activeSubmit(form))
-    await tick()
-    get('results').querySelector('summary').click()
-    press('Preview paper order')
-    await tick()
-    layout('preview')
-    check(get('results').textContent.includes('$1.90 credit'),'limit')
-    press('Confirm paper execution')
-    await tick()
-    check(get('results').textContent.includes('Simulated fill'),'receipt')
-    press('View paper orders')
+    nav('Paper orders')
     await tick()
     check(get('results').textContent.includes('P90 / P95'),'history')
     layout('orders')
@@ -244,10 +216,10 @@
     check(streams.length===1 && last.includes('/live/standalone/QQQ?'),'automatic subscription')
     pushFrame(0,'QQQ',.52)
     await tick()
-    get('results').querySelector('summary').click()
+    get('results').querySelector('.rowToggle').click()
     pushFrame(0,'QQQ',.69)
     await tick()
-    check(get('results').querySelector('details').open && get('results').textContent.includes('69.00%') &&
+    check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='true' && get('results').textContent.includes('69.00%') &&
       !get('results').textContent.includes('52.00%') &&
       get('results').textContent.includes('POP +17 pp'),'open row updates')
     check(streams[0].qwen==='qwen','analysis enabled')
@@ -266,7 +238,7 @@
     layout('review')
     pushFrame(0,'QQQ',.48,'C115')
     await tick()
-    check(!get('results').querySelector('details').open && !get('results').textContent.includes('C110'),'replacement')
+    check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='false' && !get('results').textContent.includes('C110'),'replacement')
     review('0.48','rules')
     await tick()
     check(get('results').textContent.includes('Rule-based comparison'),'analysis fallback')
@@ -291,12 +263,12 @@
     review('prior','qwen')
     await tick()
     const historical = desk.querySelector('.liveReview').textContent
-    check(historical.includes('Qwen3') && historical.includes('STALE · 48:') &&
-      historical.includes('71.00%') && historical.includes('Orders disabled') &&
-      !desk.querySelector('button'),'historical analysis without trading controls')
-    const badge = desk.querySelector('summary .quoteAge')
+    check(historical.includes('Qwen3') && historical.includes('Stale · View only') &&
+      historical.includes('71.00%') && locked() &&
+      locked(),'historical analysis without trading controls')
+    const badge = desk.querySelector('.ageCell .quoteAge')
     const age = badge.textContent
-    check(age.includes('STALE · 48:'),'oldest input')
+    check(age.includes('48:'),'oldest input')
     const expiry = desk.querySelector('.sessionQuotes select')
     expiry.selectedIndex = 1
     expiry.onchange()
@@ -322,14 +294,22 @@
     const full = desk.querySelector('.liveReview').textContent
     check(full.includes('Qwen favors #25') && full.includes('maximum loss is $240.00 lower') &&
       full.includes('24.00 percentage points lower') && full.includes('Reviewed 25') &&
-      full.includes('Orders disabled') && !desk.querySelector('button'),'full stale comparison')
+      full.includes('Stale · View only') && locked(),'full stale comparison')
     check(desk.querySelectorAll('.comparison').length===25 &&
-      desk.querySelector('details[data-rank="25"] summary').textContent.includes('Qwen pick') &&
-      desk.querySelector('details[data-rank="12"] .comparison').textContent.includes('$130.00 higher'),'row explanations')
+      desk.querySelector('.chosen .aiCell').textContent.includes('Pick') &&
+      desk.querySelector('div[data-rank="12"] .comparison').textContent.includes('$130.00 higher'),'row explanations')
     press('Live Trading')
-    check(!streams[0].signal.aborted && !desk.querySelector('button') && !get('liveNotice').hidden,'live stale')
-    const topRow = desk.querySelector('details[data-rank="1"]')
-    topRow.open=true
+    check(!streams[0].signal.aborted && locked() && !get('liveNotice').hidden,'live stale')
+    const topRow = desk.querySelector('div[data-rank="1"]')
+    const ranked=desk.querySelector('.rankGrid')
+    check(ranked.tBodies.length===25 && ranked.querySelectorAll('thead button').length===9,'table')
+    check(getComputedStyle(ranked.querySelector('th')).position==='sticky','sticky rankings')
+    ranked.querySelector('[data-column="6"]').click()
+    check(ranked.tBodies[0].querySelector('.rankNumber').textContent==='#25' &&
+      ranked.tBodies[0].classList.contains('chosen'),'profit sort keeps pick')
+    ranked.querySelector('[data-column="6"]').click()
+    check(ranked.tBodies[0].querySelector('.rankNumber').textContent==='#1','ascending sort')
+    topRow.closest('tbody').querySelector('.rowToggle').click()
     topRow.querySelector('.plGraph').open=true
     topRow.querySelector('.explanation').open=true
     await tick()
@@ -338,7 +318,7 @@
       !topRow.querySelector('img') && topRow.textContent.includes('buy / sell unavailable'),'context')
     layout('full review')
     press('Paper Trading')
-    check(!streams[0].signal.aborted && !desk.querySelector('button'),'paper stale')
+    check(!streams[0].signal.aborted && locked(),'paper stale')
     stale.details[0].plot.observed=now
     stale.details[0].plot.mark=108
     stale.details[0].plot.entry=110
@@ -346,9 +326,10 @@
     send(stale)
     send({status:200,snapshot_id:'unsupported',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'net_pop'}})
     await tick()
+    check(desk.querySelector('th[aria-sort=ascending] [data-column="6"]'),'sort persisted')
     check(desk.querySelector('.plGraph[open] svg')?.querySelectorAll('circle').length===2 &&
       desk.querySelector('.plGraph[open]').textContent.includes('$8.00') && desk.querySelector('.explanation[open]'),'observed marks')
-    check(desk.textContent.includes('comparison only') && !desk.textContent.includes('Qwen pick'),'unsupported reason')
+    check(desk.textContent.includes('comparison only') && !desk.querySelector('.chosen'),'unsupported reason')
     get('qwenLive').click()
     type('SPY')
     check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')
@@ -389,7 +370,7 @@
     await new Promise(resolve=>setTimeout(resolve,950))
     check(fields.symbol.value==='IWM' && fields.strategies.value==='all_strategies' &&
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
-      get('stopLive').hidden,'paused close preserves ticker')
+      get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
     expired = true
     nav('Notifications')

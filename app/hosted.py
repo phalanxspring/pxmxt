@@ -25,6 +25,8 @@ async def hosted(scope, receive, send):
         return await Response(status_code=403)(scope, receive, send)
     path = scope["path"]
     if scope["method"] == "POST":
+        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange"}:
+            return await Response(status_code=405, headers={"Allow":"GET"})(scope, receive, send)
         if headers.getlist("origin") != [origin]:
             return await Response(status_code=403)(scope, receive, send)
         size = headers.get("content-length", "")

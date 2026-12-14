@@ -140,3 +140,7 @@ Live Discovery sends up to all 25 displayed results in a single local inference.
 ## Discovery details and read-only Live Trading view
 
 The header switches between paper simulation and read-only market viewing. Live rankings have per-result Qwen context and observed and modeled P/L. Schwab depth awaits live entitlement verification. No local signed-trade file was found. See documents 10 and 16 for validation scope and data handling.
+
+## L.25 Discovery
+
+The black and red dashboard now shows a compact scan toolbar, stale warning and quote ages, Qwen comparison and sortable opportunities with expandable details. Advanced Filters contains manual quote and scan controls. Both modes are view only. This supersedes earlier hosted paper ticket instructions.

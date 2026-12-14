@@ -37,3 +37,10 @@ def test_origin_checks(public, monkeypatch):
     assert public.post("/dashboard/auth/start",content=b"0"*16385).status_code == 413
     monkeypatch.setenv("DASHBOARD_TUNNEL_IP","192.0.2.2")
     assert public.get("/dashboard",headers={"x-forwarded-for":"192.0.2.2"}).status_code == 403
+
+
+@pytest.mark.parametrize("path",["/api/v1/paper/preview","/api/v1/paper/orders/example",
+                                 "/api/v1/paper/orders","/api/v1/paper/orders/example/"])
+def test_no_order_writes(public,path):
+    for method in ("POST","PUT","PATCH","DELETE"):
+        assert public.request(method,path,json={}).status_code==405

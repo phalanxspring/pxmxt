@@ -69,7 +69,7 @@
     }
   })
   function workspace(visible) {
-    for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode']) $(id).hidden = !visible
+    for (const id of ['desk','disconnect','health','sidebar','menu','tradingMode','executionLock']) $(id).hidden = !visible
     $('login').hidden = visible
     menu(false)
     document.body.classList.toggle('signed',visible)
@@ -201,9 +201,9 @@
     parts.push('Scan again when fresh quotes are available.')
     return parts.join(' ')
   }
-  async function load(path, render, payload) {
+  async function load(path, render) {
     const paper = path.startsWith(paperPath+'/')
-    if (liveView && (paper || payload)) return
+    if (liveView && paper) return
     const fromResults = results.contains(document.activeElement)
     reset()
     paperScreen = paper
@@ -212,10 +212,7 @@
     message('Loading…')
     try {
       const response = await fetch(path, {
-        method: payload ? 'POST' : 'GET',
-        body: payload ? JSON.stringify(payload) : undefined,
-        headers: path === '/health' ? {} : {Authorization:'Bearer '+token,
-          ...(payload ? {'Content-Type':'application/json'} : {})},
+        method:'GET', headers:path==='/health'?{}:{Authorization:'Bearer '+token},
         signal:current.signal, credentials:'omit', redirect:'error', cache:'no-store'
       })
       if (current !== controller) return
@@ -364,25 +361,6 @@
   function premium(value) {
     return value == null ? '—' : money(Math.abs(Number(value)))+(Number(value)>0?' credit':' debit')
   }
-  function paperReview(data) {
-    const t = data.ticket, q = data.quote
-    add(results,'h2','Review paper order')
-    note('Simulation only · Fill or kill · '+t.symbol+' · '+label(t.strategy)+' · '+t.expiration)
-    table(['Action','Contract','Quantity','Price'],[
-      ['Buy to open',t.long_contract,t.quantity,money(q.buy_ask)],
-      ['Sell to open',t.short_contract,t.quantity,money(q.sell_bid)]])
-    stats({'Net limit / share':premium(q.net_credit),'Opening fees':money(q.opening_fees),
-      'Modeled max loss':money(q.max_loss)})
-    note('100 shares per contract · Oldest observation '+stamp(q.oldest_observation)+
-      ' · Preview expires '+stamp(data.expires_at))
-    note('Both legs must still qualify at confirmation. No broker submission or portfolio clearance.')
-    button(results,'Confirm paper execution',()=>load(paperPath+'/orders/'+data.id,receipt=>{
-      add(results,'h2',receipt.state==='simulated_fill'?'Simulated fill':'Paper order cancelled')
-      note(receipt.ticket.symbol+' · '+premium(receipt.fill_credit)+' · '+stamp(receipt.processed_at))
-      button(results,'View paper orders',()=>show('Paper orders'))
-    },{action:'confirm_paper_fill'}))
-    button(results,'Discard preview',()=>show('Discovery'))
-  }
   function orders(page=0) {
     load(paperPath+'/orders?offset='+page*20+(active==='Fills'?'&fills_only=true':''),rows=>{
       note('Simulations only · Most recent first · Page '+(page+1))
@@ -405,7 +383,7 @@
       feed = null
     }
     const pause = $('stopLive')
-    if (pause) pause.hidden = true
+    if (pause) pause.disabled = true
   }
   function pauseFeed() {
     reset()
@@ -415,7 +393,7 @@
     reset()
     if (!filters.elements.symbol.value.trim()) return
     message('Waiting for ticker and filters…')
-    $('stopLive').hidden = false
+    $('stopLive').disabled = false
     debounce = setTimeout(()=>{
       if (document.hidden) {
         resumeVisible = true
@@ -523,7 +501,7 @@
       if (track.points.length>240) track.points.splice(1,1)
     }
     const drawGraphs=()=>{
-      if (!graph.open || !detail.open) return
+      if (!graph.open || detail.hidden) return
       graph.querySelector('.plots')?.remove()
       const plots=add(graph,'div',null,'plots')
       if (preview) add(plots,'strong','Stale quotes · View only')
@@ -545,7 +523,7 @@
         'Black–Scholes before expiry, intrinsic value at expiry. Excludes closing costs and slippage.')
     }
     graph.ontoggle=drawGraphs
-    detail.ontoggle=drawGraphs
+    detail.drawGraphs=drawGraphs
   }
   function explainPreference(panel,all,rows,keys) {
     const [pick,other] = rows
@@ -570,16 +548,15 @@
     add(panel,'strong','Qwen favors #'+pick.rank+' ('+label(pick.strategy)+') over #'+other.rank+
       ' because its '+difference(pick,other,focus)+'.')
     const costs = keys.filter(key=>better(other,pick,key)).map(key=>difference(pick,other,key))
-    add(panel,'p',costs.length?'The trade-off is that its '+costs.join(' and its ')+'.':
+    add(panel,'p',costs.length?'Trade-off · '+costs.join(' and ')+'.':
       'It also matches or improves on the other two displayed metrics.')
-    add(panel,'small','#'+pick.rank+' beats '+wins+' of '+(all.length-1)+' alternatives on '+names[focus]+
-      '. Expand a result to compare it with this pick.')
+    panel.title='#'+pick.rank+' beats '+wins+' of '+(all.length-1)+' alternatives on '+names[focus]
     for (const row of all) {
-      const detail = results.querySelector('details[data-rank="'+row.rank+'"]')
+      const detail = results.querySelector('div[data-rank="'+row.rank+'"]')
       if (!detail) continue
       const explanation = detail.querySelector('.explanation')
       if (row===pick) {
-        add(detail.querySelector('summary'),'span','Qwen pick','movement')
+        detail.markPick()
         add(explanation,'p','Compared with #'+other.rank+', '+keys.map(k=>difference(row,other,k)).filter(Boolean).join(', ')+'.','comparison')
       } else {
         const differences = keys.map(k=>difference(row,pick,k)).filter(Boolean)
@@ -613,21 +590,28 @@
     const source = review.source==='qwen' ? 'Qwen3 14B' :
       'Rule-based comparison · Qwen '+(review.reason==='busy'?'busy':'unavailable')
     panel.replaceChildren()
-    add(panel,'strong',source+' · '+data.symbol+' · '+stamp(data.evaluated_at))
-    if (current.preview) {
-      const warning = add(panel,'div','Historical comparison · Orders disabled · ')
-      const inputs = review.ranks.flatMap(rank=>quoteTimes(data.opportunities[rank-1]))
-      ageBadge(warning,data.chain_as_of,data.quality.underlying_observation.observed_at,...inputs)
-      updateAges()
-    }
+    const heading=add(panel,'div',null,'reviewTitle')
+    add(heading,'strong',review.source==='qwen'?'Qwen analysis':'Comparison')
+    add(heading,'span',source+' · Reviewed '+review.count)
+    add(heading,'span',current.preview?'Stale · View only':'Fresh at evaluation',current.preview?'amber':'gain')
     const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
     if (review.source==='qwen') explainPreference(panel,all,rows,keys)
+    const comparison=add(panel,'div',null,'reviewNumbers')
     for (const key of keys) {
       const [title,format] = metrics[key]
       const values = rows.map(row=>'#'+row.rank+'  '+format(row[key]))
-      add(panel,'div',title+'   '+values.join('   vs   '),key===review.focus?'focusMetric':'')
+      const tile=add(comparison,'div',null,key===review.focus?'focusMetric':'')
+      add(tile,'small',title)
+      add(tile,'div',values.join(' vs '))
     }
-    for (const detail of results.querySelectorAll('details[data-rank]')) {
+    const inputs=current.details?.[rows[0].rank-1]?.legs || []
+    const pressure=inputs.map(leg=>leg.pressure==null?'Unavailable':leg.pressure===0?'Balanced':
+      Math.abs(leg.pressure)+'% '+(leg.pressure>0?'bid-heavy':'ask-heavy'))
+    const interest=add(comparison,'div')
+    add(interest,'small','Displayed pressure · #'+rows[0].rank)
+    add(interest,'div',pressure.join(' / ') || 'Unavailable')
+    if (current.preview) interest.title='Historical quote sizes only'
+    for (const detail of results.querySelectorAll('div[data-rank]')) {
       const index=Number(detail.dataset.rank)-1
       const box=detail.querySelector('.explanation')
       if (!box) continue
@@ -650,14 +634,14 @@
     if (changes.length) add(panel,'p','#1 since last refresh · '+changes.join(' · '))
     for (const row of rows) if (row.expected_net_pnl<0)
       add(panel,'strong','Rank #'+row.rank+' has negative modeled expected net P&L.')
-    add(panel,'small','Reviewed '+review.count+' ranked '+(review.count===1?'result':'results')+' · Analysis only · Ranking unchanged')
+
   }
   function updateAges() {
     for (const el of results.querySelectorAll('[data-quoted]')) {
       const age = Math.max(0,Math.floor((Date.now()-Number(el.dataset.quoted))/1000))
       const clock = [Math.floor(age/3600),Math.floor(age/60)%60,age%60]
         .map(n=>String(n).padStart(2,'0')).join(':')
-      el.textContent = 'STALE · '+clock+' ago'
+      el.textContent = el.closest('.ageCell') ? clock : 'STALE · '+clock+' ago'
     }
   }
   function quoteTimes(item) {
@@ -670,7 +654,7 @@
     if (!Number.isFinite(at)) return
     const badge = add(parent,'span',null,'quoteAge')
     badge.dataset.quoted = at
-    badge.title = 'Oldest input · '+stamp(at)
+    badge.title = 'Stale · Oldest input · '+stamp(at)
   }
   function sessionQuotes(run,quotes) {
     if (!quotes?.length) return
@@ -695,15 +679,15 @@
   }
   function previewNotice(preview,data) {
     const panel = add(results,'article',null,'panel sessionNotice')
-    add(panel,'strong','STALE · View only · Order execution disabled')
+    add(panel,'strong','Stale quotes · View only')
     const open = preview.next_open
     if (open) {
       const date = new Date(open).toLocaleString('en-US',{timeZone:'America/New_York',
         weekday:'short',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
-      add(panel,'p','Early quotes may change at the next scheduled open on '+date+' ET.')
+      add(panel,'p','Quotes may change at the next open · '+date+' ET.')
     }
-    add(panel,'small','Underlying observed '+stamp(data.quality.underlying_observation.observed_at)+
-      ' · Ranked ages use the oldest input. Prices may come from different times.')
+    panel.title='Underlying observed '+stamp(data.quality.underlying_observation.observed_at)+
+      ' · Age reflects the oldest input for each row.'
   }
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
@@ -715,10 +699,12 @@
       results.replaceChildren()
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
-    const previous = new Map(Array.from(results.querySelectorAll('details[data-key]'),row=>[row.dataset.key,row]))
-    const opened = new Set(Array.from(previous.values()).filter(row=>row.open).map(row=>row.dataset.key))
+    const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
+    const opened = new Set(Array.from(previous.values()).filter(row=>!row.hidden).map(row=>row.dataset.key))
     const focused = document.activeElement
-    const key = focused?.closest('details[data-key]')?.dataset.key
+    const key = focused?.closest('.rankGrid tbody')?.querySelector('[data-key]')?.dataset.key
+    const lastRegion = results.querySelector('.rankRegion')
+    const scroll = [lastRegion?.scrollLeft || 0,lastRegion?.scrollTop || 0]
     results.replaceChildren()
     const preview = frame.session_preview
     if (preview) {
@@ -737,7 +723,7 @@
       if (frame.snapshot_id && frame.analyzing)
         run.review = {panel,data,preview,details:frame.details,id:frame.snapshot_id,deadline:Date.now()+remaining}
     }
-    for (const row of results.querySelectorAll('details[data-key]')) {
+    for (const row of results.querySelectorAll('div[data-key]')) {
       const old = previous.get(row.dataset.key)
       if (old) {
         const difference = Math.round((Number(row.dataset.pop)-Number(old.dataset.pop))*10000)/100
@@ -745,16 +731,26 @@
         const changes = []
         if (moved) changes.push('Rank '+(moved>0?'↑':'↓')+Math.abs(moved))
         if (difference) changes.push('POP '+(difference>0?'+':'')+difference+' pp')
-        if (changes.length) add(row.querySelector('summary'),'span',changes.join(' · '),'movement')
-      } else if (previous.size) add(row.querySelector('summary'),'span','New','movement')
-      if (opened.has(row.dataset.key)) row.open = true
+        if (changes.length) add(row.line.cells[1],'span',changes.join(' · '),'movement')
+        if (Array.from(row.line.cells).slice(0,7).some((cell,i)=>
+            i===1 ? cell.querySelector('button').textContent!==old.line.cells[i].querySelector('button').textContent :
+            cell.textContent!==old.line.cells[i].textContent)) row.line.classList.add('updated')
+      } else if (previous.size) add(row.line.cells[1],'span','New','movement')
+      if (opened.has(row.dataset.key)) row.expand(true)
       for (const sub of ['.plGraph','.explanation']) {
         if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
       }
-      if (key === row.dataset.key) row.querySelector(focused.tagName)?.focus({preventScroll:true})
+      if (key === row.dataset.key) {
+        const target=focused.closest('.plGraph') ? row.querySelector('.plGraph summary') :
+          focused.closest('.explanation') ? row.querySelector('.explanation summary') : row.line.querySelector('button')
+        target?.focus({preventScroll:true})
+      }
     }
+    const region = results.querySelector('.rankRegion')
+    region?.scrollTo(...scroll)
+    if (focused?.dataset.column) region?.querySelector('[data-column="'+focused.dataset.column+'"]')?.focus({preventScroll:true})
     if (preview) {
-      message(data.symbol+' · Stale session preview · Checking for new quotes')
+      message('')
       $('status').classList.remove('streaming')
     } else message('Live · '+data.symbol+' · Ranked '+stamp(data.evaluated_at)+' · Refreshing about every 8 s')
     if (!preview) $('status').classList.add('streaming')
@@ -838,41 +834,132 @@
       request.abort()
     }
   }
+  const columnNames = ['Rank','Strategy','Expiration','Net POP','Max profit','Max loss','Expected P/L','AI']
+  function rankGrid(data,preview) {
+    const region = add(results,'div',null,'rankRegion')
+    region.tabIndex=0
+    region.setAttribute('role','region')
+    region.setAttribute('aria-label','Ranked opportunities · Scroll for more columns')
+    const grid = add(region,'table',null,'rankGrid')
+    grid.setAttribute('aria-label','Ranked opportunities')
+    const head = grid.createTHead().insertRow()
+    const sort = feed ? (feed.sort ??= {index:0,dir:1}) : {index:0,dir:1}
+    const groups = []
+    function reorder() {
+      const {index,dir} = sort
+      for (const th of head.cells) {
+        const selected = th.cellIndex===index
+        if (selected) th.setAttribute('aria-sort',dir===1?'ascending':'descending')
+        else th.removeAttribute('aria-sort')
+      }
+      groups.sort((a,b)=>{
+        const x=a.values[index], y=b.values[index]
+        if (x==null || y==null) return (x==null)-(y==null)
+        return dir*(typeof x==='string'?x.localeCompare(y):x-y) || a.values[0]-b.values[0]
+      })
+      for (const group of groups) grid.append(group.body)
+    }
+    const names=preview?[...columnNames,'Age']:columnNames
+    names.forEach((name,index)=>{
+      const th=add(head,'th')
+      th.scope='col'
+      const control=button(th,name,()=>{
+        sort.dir=sort.index===index ? -sort.dir : [3,4,6,7].includes(index)?-1:1
+        sort.index=index
+        reorder()
+        region.scrollTop=0
+      })
+      control.dataset.column=index
+    })
+    function append(item,index) {
+      const leg=item.opportunity || item
+      const profit=leg.economics?.net_max_profit ?? leg.maximum_profit
+      const loss=leg.economics?.net_max_loss ?? leg.maximum_loss
+      const unbounded=leg.strategy==='long_call' && profit==null
+      const body=grid.createTBody()
+      const tr=body.insertRow()
+      tr.className='rankLine'
+      const rank=index+1
+      const values=[rank,leg.strategy,leg.expiration,leg.net_probability_of_profit,
+        unbounded?Infinity:profit,loss,leg.expected_net_pnl,0]
+      const group={body,values}
+      groups.push(group)
+      const cell=(value,cls)=>add(tr,'td',value,cls)
+      cell('#'+rank,'rankNumber')
+      const strategy=cell(null,'strategy')
+      const toggle=button(strategy,label(leg.strategy),()=>expand(detail.hidden))
+      toggle.className='rowToggle'
+      toggle.setAttribute('aria-controls','opportunity-'+rank)
+      const strikes=item.opportunity ? [leg.long_quote.contract.strike,leg.short_quote.contract.strike] : [leg.strike]
+      if (strikes.every(Number.isFinite)) add(strategy,'span',strikes.join(' / '),'strikes')
+      cell(leg.expiration)
+      cell(percent(leg.net_probability_of_profit))
+      cell(unbounded?'Unlimited':money(profit),profit>0 || unbounded?'gain':profit<0?'loss':'')
+      cell(money(loss),'loss')
+      cell(money(leg.expected_net_pnl),leg.expected_net_pnl>0?'gain':leg.expected_net_pnl<0?'loss':'')
+      const ai=cell('—','aiCell')
+      if (preview) {
+        const age=cell(null,'ageCell')
+        ageBadge(age,data.chain_as_of,data.quality.underlying_observation.observed_at,...quoteTimes(item))
+        values.push(-Number(age.querySelector('.quoteAge')?.dataset.quoted))
+      }
+      const more=body.insertRow()
+      const td=more.insertCell()
+      td.colSpan=names.length
+      const detail=add(td,'div',null,'rankDetail')
+      detail.id='opportunity-'+rank
+      detail.line=tr
+      detail.markPick=()=>{
+        ai.textContent='★ Pick'
+        toggle.setAttribute('aria-label',label(leg.strategy)+' · Qwen pick, rank '+rank)
+        body.classList.add('chosen')
+        values[7]=1
+        if (sort.index===7) reorder()
+      }
+      function expand(open) {
+        detail.hidden=more.hidden=!open
+        toggle.setAttribute('aria-expanded',String(open))
+        body.classList.toggle('expandedRow',open)
+        if (open) detail.drawGraphs?.()
+      }
+      detail.expand=expand
+      expand(false)
+      tr.onclick=event=>{ if (!event.target.closest('button')) toggle.click() }
+      return detail
+    }
+    return {append,reorder}
+  }
   function discovery(data,preview=null,context=null) {
     if (!preview) remember(data)
-    note('Chain '+stamp(data.chain_as_of)+' · Evaluated '+stamp(data.evaluated_at)+ (feed?'':' · Snapshot only'))
+    if (!feed) note('Snapshot only · '+stamp(data.evaluated_at))
     stats({[data.symbol]:money(data.underlying_price), Candidates:data.candidate_count,
       Eligible:data.eligible_count, Returned:data.opportunities.length})
     const policy = data.applied_policy
-    if (policy) note('Applied policy · Net POP ≥ '+percent(policy.minimum_probability_of_profit)+
+    if (policy) filters.querySelector('.settings').title='Net POP ≥ '+percent(policy.minimum_probability_of_profit)+
       ' · Maximum loss '+money(policy.maximum_loss)+' · Minimum volume '+policy.minimum_volume+
-      ' · Minimum open interest '+policy.minimum_open_interest+' · Leg spread ≤ '+policy.maximum_leg_spread_pct+'%')
-    if (data.scanned_strategies) note('Scanned '+data.scanned_strategies.length+' strategies · '+
-      data.scanned_strategies.map(label).join(', '))
+      ' · Minimum open interest '+policy.minimum_open_interest+' · Leg spread ≤ '+policy.maximum_leg_spread_pct+'%'
+
     const mixedMetric = {high_probability_income:'net POP',balanced:'expected return on risk',
       maximum_expected_value:'expected net P&L'}
-    note('Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile))+'. Probabilities and net P&L are model estimates. Portfolio review required.')
+    const intro=add(results,'div',null,'rankIntro')
+    add(intro,'h2','Opportunities')
+    add(intro,'span',(data.scanned_strategies?'Scanned '+data.scanned_strategies.length+' strategies · ':'')+
+      'Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile)))
+    add(intro,'span','Modeled figures · Portfolio review required')
     if (!data.opportunities.length) note('No eligible opportunities returned for these filters.')
+    const grid = data.opportunities.length ? rankGrid(data,preview) : null
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
-      const details = add(results,'details')
+      const details = grid.append(item,index)
       details.dataset.key = JSON.stringify([leg.strategy,leg.expiration,leg.contract_symbol,
         leg.long_quote?.contract.contract_symbol,leg.short_quote?.contract.contract_symbol])
       details.dataset.rank = index+1
       details.dataset.pop = leg.net_probability_of_profit
-      add(details,'summary','#'+(index+1)+'  '+label(leg.strategy)+'  ·  '+leg.expiration+
-        '  ·  '+percent(leg.net_probability_of_profit)+' net POP  ·  '+money(leg.expected_net_pnl)+' expected')
-      if (feed) {
-        const prices = item.opportunity ?
-          'Long '+leg.long_quote.contract.contract_symbol+' ask '+money(leg.long_quote.ask)+
-          ' · Short '+leg.short_quote.contract.contract_symbol+' bid '+money(leg.short_quote.bid) :
-          leg.contract_symbol+' · Entry '+money(leg.entry_price)
-        const summary = details.querySelector('summary')
-        if (preview) {
-          ageBadge(summary,data.chain_as_of,data.quality.underlying_observation.observed_at,...quoteTimes(item))
-        }
-        add(summary,'span',prices,'legPrices')
-      }
+      add(details,'strong','#'+(index+1)+' · '+label(leg.strategy)+' · '+leg.expiration)
+      const profit=leg.economics?.net_max_profit ?? leg.maximum_profit
+      const profitLabel=leg.strategy==='long_call' && profit==null ? 'Unlimited' : money(profit)
+      add(details,'p','Net POP '+percent(leg.net_probability_of_profit)+' · Expected P/L '+money(leg.expected_net_pnl)+
+        ' · Max profit '+profitLabel,'mobileMetrics')
       if (feed?.qwen) {
         const box = add(details,'details',null,'explanation')
         add(box,'summary','Qwen explanation')
@@ -886,19 +973,9 @@
           const quote = leg[side+'_quote']
           add(details,'p',side+' · '+quote.contract.contract_symbol+' · Bid '+money(quote.bid)+' / Ask '+money(quote.ask))
         }
-        const quantity = Number(filters.elements.quantity.value)
-        if (!preview && marketState==='open' && quantity<=10 && policy?.research_mode===false) {
-          const actions = add(details,'div',null,'paperOnly')
-          actions.hidden = liveView
-          button(actions,'Preview paper order',()=>load(paperPath+'/preview',paperReview,{
-            symbol:data.symbol,strategy:leg.strategy,expiration:leg.expiration,quantity,
-            long_contract:leg.long_quote.contract.contract_symbol,
-            short_contract:leg.short_quote.contract.contract_symbol
-          }))
-          add(actions,'p','Paper policy uses default eligibility filters, $0.65 per contract per leg and fresh quotes.')
-        }
       } else add(details,'p',leg.contract_symbol+' · Entry '+money(leg.entry_price)+' · Quote '+stamp(leg.quote_timestamp))
     })
+    grid?.reorder()
   }
   function alerts(page=0, identity=null) {
     const args = new URLSearchParams({...identity,limit:20,offset:page*20})
@@ -1019,7 +1096,7 @@
   }
   function settings() {
     const panel = add(filters,'details')
-    add(panel,'summary','Scan settings')
+    add(panel,'summary','Advanced Filters')
     add(panel,'p','Applies to this search. Leaving Discovery restores defaults. Portfolio limits remain unchanged.')
     const grid = add(panel,'div',null,'settings')
     for (const [title,name,value,min,max,step] of [
@@ -1035,6 +1112,7 @@
       Object.assign(input,{name,type:'number',required:true,min,max,step,value})
       input.oninvalid = () => { panel.open = true }
     }
+    return panel
   }
   let schedule, marketState
   function stopSchedule() {
@@ -1049,7 +1127,7 @@
     const fields = filters.elements
     const before = marketState==='closed' ? 'QQQ' : 'SPY'
     if (!marketState || changed) {
-      const restart = changed && (feed || resumeVisible || !$('stopLive').hidden)
+      const restart = changed && (feed || resumeVisible || !$('stopLive').disabled)
       if (changed) reset()
       const preset = closed ? {
         minimum_probability_of_profit:40,maximum_loss:5000,
@@ -1065,8 +1143,8 @@
       else if (changed) emptyDiscovery()
     }
     $('sessionPreset').textContent = closed ?
-      'Market closed · Preview defaults · Orders disabled' :
-      state==='open' ? 'Market open · Regular defaults' : 'Schedule unavailable · Regular defaults'
+      'Market closed' :
+      state==='open' ? 'Market open' : 'Schedule unavailable'
   }
   async function checkSchedule() {
     clearTimeout(schedule?.timer)
@@ -1106,6 +1184,7 @@
   function show(view) {
     stopSchedule()
     reset()
+    filters.classList.toggle('discoveryControls',view==='Discovery')
     active = view
     menu(false)
     $('category').textContent = Object.keys(groups).find(k=>groups[k].includes(view)) || 'System'
@@ -1116,7 +1195,7 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view === 'Discovery') {
-      const preset = add(filters,'small','Checking market hours…')
+      const preset = add($('title'),'small','Checking market hours…')
       preset.id = 'sessionPreset'
       filters.inert = results.inert = true
       field('Symbol','symbol','SPY')
@@ -1124,9 +1203,7 @@
       choices.id = 'tickers'
       filters.elements.symbol.setAttribute('list','tickers')
       for (const ticker of ['SPY','QQQ','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
-      button(filters,'Get quote',quote)
       field('Strategy','strategies',['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call'])
-      field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
       filters.elements.strategies.options[0].textContent = 'All strategies'
       const dte = add(add(filters,'label','Expiration (DTE)'),'select')
       dte.name = 'max_dte'
@@ -1135,8 +1212,10 @@
         add(dte,'option',caption).value = String(day)
       }
       dte.value = '60'
-      settings()
-      const toggle = add(filters,'label',null,'qwenSwitch')
+      field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
+      const advanced = settings()
+      const tools = add(advanced,'div',null,'filterTools')
+      const toggle = add(tools,'label',null,'qwenSwitch')
       const checkbox = add(toggle,'input')
       checkbox.type = 'checkbox'
       checkbox.id = 'qwenLive'
@@ -1149,7 +1228,7 @@
       emptyDiscovery()
       const pause = button(filters,'Pause live',pauseFeed)
       pause.id = 'stopLive'
-      pause.hidden = true
+      pause.disabled = true
 
     } else if (research[view]) {
       field(research[view][1],'key',view==='Market context'?'SPY':'')
@@ -1157,7 +1236,11 @@
     if (view==='Discoveries') return discoveries()
     add(filters,'button',view==='Discovery'?'Start live':research[view]?'Load archive':'Refresh').className = 'primary'
     if (view==='Discovery') {
-      add(filters,'button','Scan once').value = 'once'
+      const advanced = filters.querySelector('details')
+      filters.append($('stopLive'),advanced)
+      const tools = advanced.querySelector('.filterTools')
+      button(tools,'Get quote',quote)
+      add(tools,'button','Scan once').value = 'once'
       checkSchedule()
     }
     if (view==='Paper orders' || view==='Fills') orders()
@@ -1203,7 +1286,7 @@
       const suffix = route+symbol+'?'+args
       if (event.submitter?.value==='once') return load('/api/v1/opportunities/'+suffix, discovery)
       reset()
-      $('stopLive').hidden = false
+      $('stopLive').disabled = false
       message('Connecting to live discovery for '+symbol+'…')
       feed = {symbol,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
       readFeed(feed)
