@@ -159,4 +159,4 @@ A single paired Authentik owner can choose a masked Schwab account in a ticket, 
 
 ## L.28.1 Ticket readability and Schwab access
 
-The paired owner sees explicit Schwab account authorization errors in the Schwab section. No successful account list or preview is established. The Order, Schwab, Legs and Risk & fees sections share local draft values. Both modes remain execution-disabled.
+The paired owner sees explicit Schwab account authorization errors in the Schwab section. Account discovery succeeded on retry. Selected balances and projections remain unverified. The Order, Schwab, Legs and Risk & fees sections share local draft values. Both modes remain execution-disabled.

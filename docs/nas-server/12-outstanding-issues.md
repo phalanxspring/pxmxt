@@ -99,6 +99,6 @@ The ticket has no brokerage buying-power preview, fee schedule, routing or submi
 
 Live balances and preview field coverage require owner pairing and verification. Trading entitlements and broker response coverage are unconfirmed. No order-specific margin assumption follows from the account-wide maintenance requirement. No closing commission or actual fill charge is known in advance.
 
-## L.28.1 Access blocker
+## L.28.1 Account list restored
 
-Schwab denied the authorized account list check with HTTP 401. Verify the configured Schwab application has Accounts and Trading Production and valid account consent before repeating a check. The exact reason for denial remains unconfirmed. No need to repeat completed Authentik pairing.
+After the initial 401 the owner enabled both Schwab products. The approved retry succeeded and yielded masked account choices. Balance and draft preview coverage still require verification with a selected account.
