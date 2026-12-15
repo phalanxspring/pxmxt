@@ -33,7 +33,12 @@
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
   }
-  let watching=true
+  let watching=true, refreshMonitor, longerReview=false, extraAlert=false, missedWatch=false
+  const schedule=window.setTimeout.bind(window)
+  window.setTimeout=(fn,ms,...args)=>{
+    if (fn.name==='pollWatch' && ms===5000) refreshMonitor=fn
+    return schedule(fn,ms,...args)
+  }
   let denied=true
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
@@ -62,20 +67,23 @@
       {symbol:'QQQ',strategy:'bear_call',expiry:'2026-12-14',quantity:1,short:'C500',long:'C501',
         requested:1780000000,outcome:'expired_worthless',source:'user_reported'}]})
     if (url.startsWith('/dashboard/holdings')) {
+      if (missedWatch) return new Response('',{status:503})
       if (options.method==='POST') {
         const change=JSON.parse(options.body)
         check(change.handle==='mask'||typeof change.running==='boolean','owner choice')
         watching=change.running??true
       }
       const now=Date.now()/1000
+      const eventTime=1780000000
       const row={symbol:'QQQ   261218P00500000',asset:'OPTION',root:'QQQ',quantity:-1,average:2,
-        value:-110,pnl:90,strike:500,signal:'roll',ai:'close',why:'Short option near strike.',until:now+30,
+        value:-110,pnl:90,strike:500,signal:'roll',ai:'close',why:longerReview?'Updated analysis. '.repeat(24):'Short option near strike.',until:now+30,
         expiry:'2026-12-18',metrics:{kind:'put',spread:5,move:-.08,return_pct:45,dte:4,distance:.4,related:false,profit_window:true},
         prices:[[now-15,501],[now,502]],profits:[[now-15,75],[now,90]],contract:{mark:1.1}}
       return Response.json({state:watching?'open':'paused',running:watching,server_time:now,at:now,
         suffix:'1234',selected:'persist',count:watching?1:0,rows:watching?[row,{...row,symbol:'QQQ   261218P00495000',strike:495,quantity:1,pnl:-15}]:undefined,
-        events:[{symbol:row.symbol,kind:'profit_window',signal:'roll',ai:'close',at:now,pnl:90,price:1.12,side:'ask'},
-          {symbol:row.symbol,kind:'declining',signal:'close',at:now-120,pnl:-2,previous:5,price:2.04,side:'ask'}]})
+        events:[...(extraAlert?[{symbol:row.symbol,kind:'declining',at:eventTime+5,pnl:4,price:1,signal:'monitor'}]:[]),
+          {symbol:row.symbol,kind:'profit_window',signal:'roll',ai:'close',at:eventTime,pnl:90,price:1.12,side:'ask'},
+          {symbol:row.symbol,kind:'declining',signal:'close',at:eventTime-120,pnl:-2,previous:5,price:2.04,side:'ask'}]})
     }
     if (url==='/dashboard/schwab') {
       check(options.method==='POST' && options.headers.Authorization==='Bearer synthetic','broker auth')
@@ -285,6 +293,19 @@
     await tick()
     layout('alerts')
     check(get('watchBox').textContent.includes('Profit window') && get('watchBox').textContent.includes('P/L declining'),'exit alerts')
+    const notices=()=>get('watchBox').querySelector('.noticeList')
+    notices().scrollIntoView({block:'center'})
+    notices().scrollTop=75
+    const originalAlert=notices().querySelector('article')
+    originalAlert.querySelector('button').focus({preventScroll:true})
+    const alertOffset=originalAlert.getBoundingClientRect().top
+    extraAlert=true
+    await refreshMonitor()
+    await tick()
+    check(document.activeElement===notices().querySelectorAll('article')[1].querySelector('button'),'notification focus')
+    if (notices().scrollTop && alertOffset>0 && alertOffset<innerHeight)
+      check(Math.abs(notices().querySelectorAll('article')[1].getBoundingClientRect().top-alertOffset)<2,'alert position')
+    extraAlert=false
     check(!get('exitAlerts').hidden && get('ownerButton').textContent.includes('1234'),'header account')
     check(!document.querySelector('img') && get('results').textContent.includes('<img'),'text handling')
     check(get('results').textContent.includes('Verified in last stored cycle') &&
@@ -320,6 +341,39 @@
       if (view==='Holdings') {
         check(get('watchBox').querySelectorAll('.holdingPlots svg').length===2,'paired charts')
         check(get('watchBox').textContent.includes('Review rolling'),'position advice')
+        const box=get('watchBox'), group=box.querySelector('details[data-group]')
+        group.open=true
+        const guide=box.querySelector('details:not([data-group])')
+        guide.open=true
+        group.querySelector('summary').focus({preventScroll:true})
+        const graph=()=>box.querySelector('.holdingPlots section')
+        graph().scrollIntoView({block:'center'})
+        await tick()
+        const graphTop=graph().getBoundingClientRect().top
+        longerReview=true
+        await refreshMonitor()
+        await tick()
+        check(box.textContent.includes('Updated analysis'),'refreshed holding')
+        check(Math.abs(graph().getBoundingClientRect().top-graphTop)<2,'holding chart moved')
+        check(box.querySelector('details[data-group]').open && box.querySelector('details:not([data-group])').open &&
+          document.activeElement===box.querySelector('[data-group] summary'),'expanded holding focus')
+        const advice=()=>box.querySelector('.watchAdvice')
+        advice().scrollIntoView({block:'start'})
+        await tick()
+        const adviceTop=advice().getBoundingClientRect().top
+        longerReview=false
+        await refreshMonitor()
+        await tick()
+        check(Math.abs(advice().getBoundingClientRect().top-adviceTop)<2,'holding analysis moved')
+        missedWatch=true
+        await refreshMonitor()
+        await tick()
+        check(!box.querySelector('.holdingPlots') && box.textContent.includes('Retrying'),'remove outdated charts')
+        missedWatch=false
+        await refreshMonitor()
+        await tick()
+        check(box.querySelector('details[data-group]').open && box.querySelectorAll('.holdingPlots svg').length===2 &&
+          Math.abs(advice().getBoundingClientRect().top-adviceTop)<2,'holding recovery')
         press('Pause monitoring')
         await tick()
         check(get('watchBox').textContent.includes('monitoring paused'),'pause watch')
@@ -741,6 +795,17 @@
     await tick()
     check(desk.textContent.includes('Latest <img>') && desk.textContent.includes('50%') && !desk.querySelector('img'),'intelligence')
     layout('intelligence')
+    const contracts=()=>desk.querySelectorAll('.panel table')[1].parentElement
+    contracts().scrollLeft=40
+    window.scrollTo(0,document.documentElement.scrollHeight)
+    await tick()
+    const left=contracts().scrollLeft, scrollYBefore=window.scrollY
+    contracts().focus({preventScroll:true})
+    stale.snapshot.evaluated_at=new Date().toISOString()
+    channel.stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
+    await tick()
+    check(contracts().scrollLeft===left && document.activeElement===contracts() &&
+      Math.abs(window.scrollY-scrollYBefore)<2,'intelligence position')
     press('Pause live')
     get('ownerButton').click()
     await tick()

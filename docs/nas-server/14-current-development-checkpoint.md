@@ -232,3 +232,7 @@ Paper mode → Holdings shows working limits, price check and cancellation contr
 ### Discovery refresh stability
 
 Preserve page and ticket offsets during live frames and delayed reviews. Track visible expanded picks by contract key. Anchor expanded ranked rows when their displayed order changes. Keep space through temporary expiry or feed interruptions while removing stale controls. New searches and deliberate navigation retain normal reset behavior.
+
+### Holdings and dashboard scroll continuity
+
+Holdings, Notifications and Market Intelligence preserve reading position across automatic refreshes. Group and alert identity drive focus restoration. Transient monitor failures clear displayed data while reserving the prior space until recovery. Risk countdown and Operations mark expiry retain reading space. Discovery behavior remains covered. Navigation, sign-out and account changes reset private watch recovery.

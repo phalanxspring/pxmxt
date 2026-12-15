@@ -403,3 +403,7 @@ Base 25b9c22. Log ~/Downloads/paper-limits.txt. First targeted run had one failu
 ### Discovery reading position · 2026-12-15
 
 Base 4dae757. Log ~/Downloads/feed-scroll.txt. Synthetic Firefox reproduced scroll jumps from 2287 to 1269, 1462 to 512 and 1064 to 221 pixels at 320, 768 and 1280 widths. An intermediate fix moved the list from 80 to 52 pixels on badge reflow. Limited rank adjustments to actual reorder. Final browser reports passed all three widths including active pick, focus, reranking, expiry, recovery and sorted opportunities. Used explicit browser reports since the log filter can also match failure strings. Node syntax checks passed. Targeted dashboard, hosted and stream tests passed 53. UI-only change, no full Python rerun.
+
+### Dashboard reading position · 2026-12-15
+
+Log ~/Downloads/views-scroll.txt. Firefox reproduced chart movement at all three widths. Intermediate analysis offset tests exposed document clamping on small screens. Corrected the offset calculation and gave synthetic notifications stable observation timestamps. Final Firefox reports passed at 320, 768 and 1280 including longer and shorter reviews, expanded position, focus, monitor interruption and recovery, inserted notification and Market Intelligence table scroll. Node syntax passed and 70 targeted tests passed. UI only, no full suite rerun.

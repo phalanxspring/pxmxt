@@ -76,6 +76,7 @@
   })
   const watchBox=$('watchBox'), ownerButton=$('ownerButton')
   let selection=null, watchTimer, watchJob, chooser, currentHolding, watchReport, watchDeadline
+  let watchRecovery=null
   const watchLabels={monitor:'Monitor',close:'Review closing',roll:'Review rolling',unavailable:'Review paused'}
   const watchTime=t=>stamp(t*1000)
   function clearWatch() {
@@ -85,6 +86,8 @@
     chooser?.remove()
     chooser=watchJob=selection=watchReport=currentHolding=null
     ownerButton.textContent='Select account'
+    watchRecovery=null
+    watchBox.style.minHeight=''
     watchBox.replaceChildren()
     watchBox.hidden=true
     $('exitAlerts').hidden=true
@@ -102,6 +105,8 @@
     const data=await privateRead('holdings',body,AbortSignal.timeout(15000))
     if (!token || login!==token) return
     currentHolding=null
+    watchRecovery=null
+    watchBox.style.minHeight=''
     watchBox.replaceChildren()
     clearStudies()
     selection=data.selected
@@ -167,6 +172,8 @@
       if (watchJob!==job) return
       if (selection!== (data.selected || null)) {
         clearStudies()
+        watchRecovery=null
+        watchBox.style.minHeight=''
         currentHolding=null
         if (ticket) ticket.resetAccount()
         if (active==='Trade outcomes') {
@@ -194,6 +201,10 @@
       }
       if (full) {
         watchReport=null
+        if (e===403) {
+          watchRecovery=null
+          watchBox.style.minHeight=''
+        } else reserveWatch()
         watchBox.hidden=false
         watchBox.textContent=e===403?'Paired owner access required for Schwab monitoring.':'Monitor unavailable. Retrying…'
       }
@@ -202,15 +213,56 @@
       if (watchJob===job && token) watchTimer=setTimeout(pollWatch,5000)
     }
   }
+  // Synchronous repaint only. Never scroll a later navigation or an in-flight fetch.
+  function keepReading(root, selector, paint) {
+    const x=window.scrollX, y=window.scrollY
+    const sections=Array.from(root.querySelectorAll(selector))
+    const boxes=sections.map(el=>el.getBoundingClientRect())
+    let index=boxes.findIndex(b=>b.height && Math.abs(b.top)<2)
+    if (index<0) index=boxes.findIndex(b=>b.top<=innerHeight/2 && b.bottom>innerHeight/2)
+    const start=root.getBoundingClientRect().bottom
+    const below=start<=0
+    paint()
+    const next=index>=0 && root.querySelectorAll(selector)[index]
+    // Layout can already have clamped scrollY while the subtree was empty.
+    const target=next ? window.scrollY+next.getBoundingClientRect().top-boxes[index].top :
+      below ? window.scrollY+root.getBoundingClientRect().bottom-start : y
+    if (window.scrollX!==x || Math.abs(window.scrollY-(y ? target : 0))>=.5)
+      window.scrollTo(x,y ? target : 0)
+  }
+  function watchState() {
+    return {
+      opened:new Set(Array.from(watchBox.querySelectorAll('details[data-group][open]'),d=>d.dataset.group)),
+      expanded:watchBox.querySelector('details:not([data-group])')?.open,
+      scroll:scrollPosition(watchBox.querySelector('.noticeList,.holdingList'))
+    }
+  }
+  function reserveWatch() {
+    if (watchRecovery || !watchBox.querySelector('.holdingList,.noticeList')) return
+    watchRecovery=watchState()
+    watchBox.style.minHeight=watchBox.getBoundingClientRect().height+'px'
+  }
   function drawWatch() {
+    if (!watchReport || !['Holdings','Notifications'].includes(active)) return
+    const sections='.holdingList,.noticeList,.watchAdvice,.holdingPlots section,.ticketNumbers,details:not([data-group])'
+    keepReading(watchBox,sections,paintWatch)
+  }
+  function paintWatch() {
     clearTimeout(watchDeadline)
     const data=watchReport
     if (!data || !['Holdings','Notifications'].includes(active)) return
     const listSelector='.noticeList,.holdingList'
-    const scroll=watchBox.querySelector(listSelector)?.scrollTop
-    const expanded=watchBox.querySelector('details:not([data-group])')?.open
-    const opened=new Set([...watchBox.querySelectorAll('details[data-group][open]')].map(d=>d.dataset.group))
-    const focused=watchBox.contains(document.activeElement)?document.activeElement.dataset.focus:null
+    const priorList=watchBox.querySelector(listSelector)
+    if (data.state==='unavailable') reserveWatch()
+    const {scroll,expanded,opened}=watchRecovery || watchState()
+    const follow=priorList?.scrollTop>0 && readingAnchor(priorList,'[data-reader]','reader')
+    if (data.state!=='unavailable') {
+      watchRecovery=null
+      watchBox.style.minHeight=''
+    }
+    const focus=watchBox.contains(document.activeElement) ? document.activeElement : null
+    const focused=focus?.dataset.focus
+    const summary=focus?.matches('summary') ? focus.parentElement.dataset.group || 'guide' : null
     watchBox.hidden=false
     watchBox.replaceChildren()
     const heading=add(watchBox,'div',null,'watchHead')
@@ -236,8 +288,13 @@
     if (active==='Notifications') drawNotices(data)
     else if (data.rows) drawPositions(data,opened)
     const list=watchBox.querySelector(listSelector)
-    if (list && scroll) list.scrollTop=scroll
+    if (list) {
+      list.scrollTo(...scroll)
+      if (follow) follow(list)
+    }
     if (expanded && watchBox.querySelector('details:not([data-group])')) watchBox.querySelector('details:not([data-group])').open=true
+    if (summary) Array.from(watchBox.querySelectorAll('details')).find(d=>
+      (d.dataset.group || 'guide')===summary)?.querySelector('summary')?.focus({preventScroll:true})
     if (focused) Array.from(watchBox.querySelectorAll('button')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
     if (!data.rows) return
     const expiry=Math.min(...data.rows.filter(r=>r.signal!=='unavailable').map(r=>r.until))
@@ -266,6 +323,7 @@
       const current=row && row.signal!=='unavailable' && row.metrics[e.kind] &&
         !events.slice(0,i).some(old=>old.kind===e.kind && old.symbol===e.symbol)
       const card=add(list,'article',null,'panel')
+      card.dataset.reader=JSON.stringify([e.symbol,e.at,e.kind])
       const gain=e.kind==='profit_window'
       add(card,'strong',gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
       add(card,'p',e.symbol+' · '+watchTime(e.at)+' · '+(current?'Still detected':'Historical'))
@@ -275,7 +333,7 @@
       if (e.ai && e.ai_reason) add(card,'p','Qwen focus at observation · '+label(e.ai_reason))
       if (e.related) add(card,'p','Individual leg only. Review all related positions together.','amber')
       add(card,'p','Python · '+watchLabels[e.signal]+'   /   Qwen · '+(watchLabels[e.ai] || 'Unavailable'))
-      if (row) button(card,'View holding',()=>{currentHolding=e.symbol;show('Holdings')}).dataset.focus='event'+i
+      if (row) button(card,'View holding',()=>{currentHolding=e.symbol;show('Holdings')}).dataset.focus='event'+card.dataset.reader
     }
     add(watchBox,'h2','Monitoring alerts')
   }
@@ -295,6 +353,7 @@
         remaining.delete(high)
         const group=add(list,'details')
         group.dataset.group=JSON.stringify(pair.map(x=>x.symbol))
+        group.dataset.reader=group.dataset.group
         group.open=opened.has(group.dataset.group)
         const total=pair.every(x=>Number.isFinite(x.pnl))?low.pnl+high.pnl:null
         add(group,'summary',(pair.every(x=>x.reported_expiry)?'Awaiting Schwab removal · ':'')+r.root+' · Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread · '+
@@ -306,6 +365,7 @@
     function legButton(parent,r) {
       const pick=button(parent,'',()=>{currentHolding=r.symbol;drawWatch()})
       pick.dataset.focus=r.symbol
+      if (parent===list) pick.dataset.reader=r.symbol
       pick.setAttribute('aria-pressed',String(r===row))
       add(pick,'strong',r.symbol)
       if (r.reported_expiry) add(pick,'small','Expired worthless · User reported · Awaiting Schwab removal','amber')
@@ -1367,7 +1427,8 @@
     }
   }
   function refreshView(run, update) {
-    if (run!==feed || run.intelligence) return update()
+    if (run!==feed) return update()
+    if (run.intelligence) return refreshIntelligence(run,update)
     const x=window.scrollX, y=window.scrollY
     const boardTop=picks.hidden?null:picks.getBoundingClientRect().top
     const pick=readingAnchor(picks,'details[open]','pick')
@@ -1388,7 +1449,7 @@
   }
   function clearExpiredResults() {
     // Drop expired prices and controls immediately, keeping space until replacement.
-    if (results.querySelector('.rankRegion'))
+    if (results.querySelector('.rankRegion') || feed?.intelligence && results.childElementCount)
       results.style.minHeight=results.getBoundingClientRect().height+'px'
     results.replaceChildren()
   }
@@ -1581,10 +1642,10 @@
           arm()
           if (frame.status===204) return retryFeed(run,frame.resume_after_ms ?? 8000)
           if (frame.status!==200) return feedFailure(run,frame.status,frame.detail,new Headers(frame.headers))
-          if (run.intelligence) {
-            if (frame.analysis) headlines(run,frame)
-            else intelligence(run,frame)
-          } else refreshView(run,()=>frame.analysis ? renderReview(run,frame) : liveSnapshot(run,frame))
+          refreshView(run,()=>{
+            if (run.intelligence) return frame.analysis ? headlines(run,frame) : intelligence(run,frame)
+            return frame.analysis ? renderReview(run,frame) : liveSnapshot(run,frame)
+          })
         }
       }
     } catch {
@@ -2476,21 +2537,43 @@
       if (!running && rows.length) age.textContent += ' All model cutoffs have passed.'
     }
     update()
-    ticker = setInterval(update,1000)
+    ticker = setInterval(()=>keepReading(results,'.panel',update),1000)
   }
   const [intel,decisions,backtests,performanceView] = groups.Research
   const strategies = ['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call']
 
+  function refreshIntelligence(run, update) {
+    const panels=()=>Array.from(results.querySelectorAll('.panel'))
+    const key=p=>p.tagName==='ARTICLE'?'news':p.querySelector('th')?.textContent
+    const saved=new Map(panels().map(p=>[key(p),{
+      xy:scrollPosition(p), focused:p===document.activeElement, height:p.getBoundingClientRect().height
+    }]))
+    keepReading(results,'.panel',()=>{
+      update()
+      if (feed!==run) return
+      for (const p of panels()) {
+        const old=saved.get(key(p))
+        if (!old) continue
+        if (p===run.news && p.childElementCount===0) p.style.minHeight=old.height+'px'
+        p.scrollTo(...old.xy)
+        if (old.focused) p.focus({preventScroll:true})
+      }
+    })
+  }
   function intelligence(run,frame) {
     const data=frame.snapshot
     if (data.symbol!==run.symbol) throw Error()
     clearTimeout(run.expiry)
     const lifetime=Date.parse(data.evaluated_at)+frame.valid_for*1000-Date.now()
+    if (!(lifetime>0)) {
+      clearExpiredResults()
+      return message('Waiting for a newer observation.')
+    }
+    results.style.minHeight=''
     results.replaceChildren()
-    if (!(lifetime>0)) return message('Waiting for a newer observation.')
     run.expiry=setTimeout(()=>{
       if (feed===run) {
-        results.replaceChildren()
+        refreshView(run,clearExpiredResults)
         message('Snapshot expired. Waiting for the next observation.')
       }
     },lifetime)
@@ -2527,6 +2610,7 @@
   }
   function headlines(run,frame) {
     if (run.id!==frame.snapshot_id || !run.news?.isConnected) return
+    run.news.style.minHeight=''
     run.news.replaceChildren()
     add(run.news,'h3','Yahoo Finance · Headlines may be newer than quotes')
     if (!frame.analysis.news?.length) add(run.news,'p','No recent headlines available.')
@@ -3011,7 +3095,11 @@
           } else {
             add(panel,'p',r.status+' · Scenario P/L '+money(r.net)+' · Missing '+(r.missing??'—'))
             if (r.positions) {
-              const expire=()=>{panel.textContent='Marks expired. Run stress again.'}
+              const expire=()=>{
+                if (!panel.isConnected) return
+                panel.style.minHeight=panel.getBoundingClientRect().height+'px'
+                panel.textContent='Marks expired. Run stress again.'
+              }
               if (r.until*1000<=Date.now()) return expire()
               table(['Holding','Change','Recovery needed'],r.positions.map(x=>[x.symbol,money(x.change),money(x.recovery)]),panel)
               setTimeout(expire,r.until*1000-Date.now())
@@ -3354,6 +3442,8 @@
     else results.before(watchBox)
     active = view
     paperHoldings()
+    watchRecovery=null
+    watchBox.style.minHeight=''
     watchBox.replaceChildren()
     watchBox.hidden=true
     watchReport=null
