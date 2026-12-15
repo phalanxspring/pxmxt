@@ -1319,6 +1319,7 @@
     const focused = document.activeElement
     const key = focused?.closest('.rankGrid tbody')?.querySelector('[data-key]')?.dataset.key
     const lastRegion = results.querySelector('.rankRegion')
+    const shadowOpen=results.querySelector('.shadowStudy')?.open
     const guideOpen=results.querySelector('.rankIntro details')?.open
     const scroll=scrollPosition(lastRegion)
     const quotesScroll=scrollPosition(results.querySelector('.sessionQuotes .panel'))
@@ -1334,6 +1335,7 @@
     run.ticketRefs=new Map(data.opportunities.map((x,i)=>[opportunityKey(x),frame.ticket_refs?.[i]]))
     drawPicks(run,frame)
     discovery(data,preview,frame.details)
+    if (shadowOpen && results.querySelector('.shadowStudy')) results.querySelector('.shadowStudy').open=true
     if (guideOpen) results.querySelector('.rankIntro details').open=true
     if (ticket) {
       const i=data.opportunities.findIndex(item=>opportunityKey(item)===ticket.key)
@@ -2247,6 +2249,23 @@
     const guide=add(intro,'details')
     add(guide,'summary','Probability guide')
     add(guide,'p','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
+    if (data.symbol==='QQQ') {
+      const box=add(results,'details',null,'aiReport shadowStudy')
+      add(box,'summary','QQQ shadow comparison · Separate research scan')
+      const target=add(box,'div')
+      const login=token
+      box.ontoggle=async()=>{
+        if (!box.open || !login || login!==token) return
+        target.replaceChildren()
+        add(target,'p','Loading research…')
+        try {
+          const response=await privateRead('ai-research?shadow_only=true',null,AbortSignal.timeout(8000))
+          if (!box.isConnected || token!==login) return
+          target.replaceChildren()
+          drawShadow(target,response.shadow,false)
+        } catch { target.textContent='Research unavailable.' }
+      }
+    }
     if (!data.opportunities.length) add(results,'p','No eligible opportunities returned for these filters.','rankRegion emptyScan')
     const grid = data.opportunities.length ? rankGrid(data,preview) : null
     data.opportunities.forEach((item,index) => {
@@ -2665,6 +2684,52 @@
     add(guide,'p','P/L is the average for one position at archived terms. Managed exits use model marks less the observed half-spread and matching closing fees. Unresolved paths settle at intrinsic value. Mean time includes closed hours on paths hitting the profit target first. A target needs finite positive max profit. Strike touches are sampled before expiry. Worst mark P5 is the fifth percentile of the lowest observed managed P/L.')
     add(guide,'p','Zero rates and dividends. Constant IV starts from mean leg IV. Heston uses mean reversion 3, long-run variance equal to initial variance, volatility of variance 0.35 and correlation −0.65. Merton adds 2 jumps per year or 12 under elevated risk, with log jump mean −2.5% and standard deviation 4%. Bates combines both effects. The event setting is manual. No exercise, assignment or guaranteed fills.')
   }
+  function drawShadow(parent,s,full) {
+    const line=text=>add(parent,'p',text)
+    if (!s) return line('No research snapshot available. Live ranks are unchanged.')
+    const when=x=>x?stamp(new Date(x*1000).toISOString()):'—'
+    line('QQQ · '+s.version+' · '+label(s.phase)+' for '+s.target+' · Cutoff '+when(s.cutoff))
+    line(s.sessions+' sessions · '+s.samples+' snapshots · '+s.ready+' of '+s.groups+
+      ' groups ready · Last sample '+when(s.last)+' · Invalid records skipped '+s.invalid)
+    if (s.prior) line('Prior session '+s.prior+' · '+s.received+' / '+s.expected+' windows'+
+      (s.incomplete?' · Incomplete session. Shadow changes suspended.':''))
+    line('Research only. These ranks refer to the unattended 0–60 DTE scan. Your filters, Qwen picks and order controls are unchanged.')
+    const f=s.forecast
+    if (s.expired) line('Snapshot expired. Waiting for the next preparation cycle.')
+    else if (!f) line('No current five-minute comparison. No ranks adjusted.')
+    else {
+      line('As of '+when(f.at)+' · '+(f.regime?.join(' / ')||'Incomplete price history'))
+      line('Qwen on this research snapshot · '+(f.qwen==null?'No timely review yet':f.qwen?'Original #'+f.qwen:'Abstained'))
+      line('P(+) estimates a positive five-minute midpoint result after modeled commission. Edge is mean return on maximum loss. SE measures variation across session means.')
+      table(['Original','Shadow','Strategy','DTE','Sessions','Coverage','P(+)','Edge','SE','Reason'],
+        f.rows.map(r=>[r.rank,r.shadow,label(r.strategy),r.dte,r.days??0,percent(r.coverage),
+          percent(r.probability),percent(r.edge),percent(r.se),label(r.reason)]),parent)
+    }
+    if (!full) return
+    line('A swap needs two adjacent groups with at least 20 sessions and 80% coverage. The challenger needs a higher positive rate, stronger return after uncertainty and no greater maximum loss.')
+    const p=s.performance,c=p.calibration
+    line('Frozen shadow vs original #1 · '+p.paired+' / '+p.eligible+' paired scans · '+p.days+
+      ' days · Mean daily difference '+money(p.delta)+' · SE '+money(p.se))
+    if (p.comparisons.length) table(['Comparison','Model','Prompt','Reviews','Abstained','Paired','Mean difference'],
+      p.comparisons.map(r=>[r.lane==='shadow vs Qwen'?r.lane:label(r.lane)+' vs #1',r.model,r.prompt,
+        r.reviews,r.abstained,r.paired,money(r.delta)]),parent)
+    if (p.strata?.length) {
+      line('Qwen picks vs #1 · Session-weighted differences by group · Up to 24 groups')
+      table(['Source','Model','Prompt','Pricing','Strategy','DTE','Regime','Days','Mean difference'],
+        p.strata.map(r=>[label(r.lane),r.model,r.prompt,r.pricing,label(r.strategy),r.dte,r.regime,r.days,money(r.delta)]),parent)
+    }
+    line('Replays were evaluated after the fact. All results use modeled midpoint values. No fills or expiry outcomes are assumed.')
+    line('Positive five-minute marks · '+c.n+' distinct contract-day observations · Brier score '+
+      (c.brier==null?'pending':c.brier.toFixed(4)+' vs 0.2500 for a constant 50% estimate')+'. Lower is better.')
+    if (c.bins.length) table(['Probability band','Count','Mean forecast','Observed positive'],
+      c.bins.map(b=>[b.bin*20+'–'+(b.bin+1)*20+'%',b.n,percent(b.forecast),percent(b.actual)]),parent)
+    if (s.leaders.length) {
+      line('Strategy memory · Up to 12 groups with the most observed sessions')
+      table(['Strategy','DTE','Liquidity / phase / trend / volatility','Days','Matched','Eligible','Coverage','P(+)','Edge','SE'],
+        s.leaders.map(r=>[label(r.strategy),r.dte,r.regime,r.days,r.matched,r.total,percent(r.coverage),
+          percent(r.probability),percent(r.edge),percent(r.se)]),parent)
+    }
+  }
   function researchAI() {
     add(filters,'button','Refresh research','primary')
     return load('/dashboard/ai-research',drawAI)
@@ -2682,6 +2747,9 @@
     add(activity,'summary','Inference activity · Last '+time(s.last))
     add(activity,'p','Most recent 256 requests since restart. Throughput includes request overhead. Transport success does not establish a valid model choice.')
     if (s.calls) table(['Request','Count'],Object.entries(s.types),activity)
+    const study=add(results,'details',null,'aiReport')
+    add(study,'summary','QQQ strategy memory · Calibration and shadow rankings')
+    drawShadow(study,data.shadow,true)
     if (data.backfill) {
       const b=data.backfill
       add(results,'h2','Qwen backfill · Retrospective')

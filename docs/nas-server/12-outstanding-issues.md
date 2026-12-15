@@ -145,3 +145,7 @@ Historical reviews are deliberately excluded from prospective scoring, live aler
 ### L.68 · Evidence limitations
 
 Validate coverage on an approved archive before interpreting any results. Review-only QQQ marks do not label Discovery snapshots without a matching original-leg record. Repeated exposures can dominate a per-review average. Historical model and prompt provenance may be incomplete and must be labeled unknown unless independently recoverable. Keep these comparisons out of prospective performance, alerts, prompts and ranking until the roadmap gates are met.
+
+### L.69–L.74 · Validation still required
+
+The independent shadow method measures short-horizon mark movement using the archive's existing modeled transaction costs. No fill assumption, implied expiry label, model weight update, or automatic promotion. Sparse regimes may remain unmatched. Repeated contracts across groups and correlated sessions limit inference. No peer signal or external news is reconstructed for this comparison. An inconclusive estimate must stay inconclusive. Prospective performance requires new sessions. The 60-session analytic window does not delete underlying history. Monitor disk growth before setting any retention policy. No automatic cleanup of archived trades or research.

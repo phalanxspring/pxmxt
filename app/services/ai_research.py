@@ -265,7 +265,7 @@ async def process(job):
         if not job["memory"]["matched"] and response["theme"]=="losses":
             response["theme"]="coverage"
         result = dict(**response,pricing=job.get("pricing"),change=change,memory=job["memory"],days=job["days"],headlines=news)
-    return dict(**result,at=at.isoformat(),model=model_for("analyst" if job["kind"]=="review" else "brief"))
+    return dict(**result,at=at.isoformat(),prompt_version="three-pass-v1" if job["kind"]=="review" else "brief-v1",model=model_for("analyst" if job["kind"]=="review" else "brief"))
 
 
 class Research:
@@ -275,6 +275,8 @@ class Research:
         self.last = None
         self.failures = 0
         self.last_error = None
+        self.next_shadow = 0
+        self.shadow_error = None
         self.next_index = 0
         self.archive_error = None
         self.retry_at = 0
@@ -312,12 +314,20 @@ class Research:
         if not self.enabled():
             self.state = "disabled"
             return 60
-        if not os.getenv("DASHBOARD_QWEN_HOST"):
-            self.state = "model not configured"
-            return 60
         if shutil.disk_usage(self.root).free<RESERVE:
             self.state = "storage paused"
             return 300
+        if time.monotonic() >= self.next_shadow:
+            try:
+                from app.services import shadow
+                await asyncio.to_thread(shadow.tick, self.root, datetime.now(timezone.utc))
+                self.shadow_error = None
+            except Exception as exc:
+                self.shadow_error = type(exc).__name__
+            self.next_shadow = time.monotonic()+30
+        if not os.getenv("DASHBOARD_QWEN_HOST"):
+            self.state = "model not configured"
+            return 60
         from app.services import ai_backfill
         if time.monotonic()>=self.next_index:
             try:
@@ -350,9 +360,18 @@ class Research:
                 delay = 55
             await asyncio.sleep(delay)
 
+    def shadow_view(self):
+        try:
+            from app.services import shadow
+            if self.enabled() and not self.shadow_error:
+                return shadow.status(self.root, time.time())
+        except Exception:
+            pass
+        return None
+
     def dashboard(self):
         from app.services import ai_backfill
-        data = dict(backfill=ai_backfill.status(self.root),archive_error=self.archive_error,state=self.state,last=self.last,last_error=self.last_error,failures=self.failures,stats=inference_stats.report(),
+        data = dict(shadow=self.shadow_view(),backfill=ai_backfill.status(self.root),archive_error=self.archive_error,state=self.state,last=self.last,last_error=self.last_error,failures=self.failures,stats=inference_stats.report(),
                     reviews=[],briefs=[])
         if not (self.root/"ai-research.sqlite").is_file():
             return data

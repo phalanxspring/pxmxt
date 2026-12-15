@@ -89,9 +89,15 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
-    if (url==='/dashboard/ai-research') {
+    if (url.startsWith('/dashboard/ai-research')) {
+      const shadow={phase:'preopen',target:'2026-12-14',version:'qqq-5m-v1',cutoff:1780000000,
+        sessions:22,samples:48,ready:1,groups:2,invalid:0,leaders:[],
+        forecast:{at:1780000000,regime:['open','up','low'],rows:[
+          {rank:1,shadow:1,strategy:'long_call',dte:1,reason:'few sessions',days:1}]},
+        performance:{paired:0,eligible:1,days:0,comparisons:[],calibration:{n:0,bins:[]}}}
+      if (url.includes('shadow_only')) return Response.json({shadow})
       const memory={total:1,matched:1,abstained:0,positive:1,compared:0,strategies:{long_call:{count:1,positive:1,net:2}}}
-      return Response.json({state:'running',failures:0,stats:{active:0,calls:1,types:{challenge:1},p95:1.5,rate:25,failed:0},
+      return Response.json({shadow,state:'running',failures:0,stats:{active:0,calls:1,types:{challenge:1},p95:1.5,rate:25,failed:0},
         backfill:{pending:3,completed:1,retrying:1,recent:[{at:1780000000,completed:1780000100,
           symbol:'QQQ',kind:'discovery',model:'Qwen',stale:true,legacy:true,focus:'exposure',pick:1,
           rows:[{rank:1,strategy:'long_call',net_pop:.61,maximum_loss:45,expected_net_pnl:1,strength:'exposure',concern:'loss'}]}]},
@@ -491,6 +497,12 @@
     check(desk.querySelector('.liveReview').textContent.includes('Comparing'),'ignore stale mismatch')
     review('prior','qwen')
     await tick()
+    const shadowBox=desk.querySelector('.shadowStudy')
+    shadowBox.open=true
+    await tick()
+    check(shadowBox.textContent.includes('qqq-5m-v1') && !shadowBox.querySelector('button'),'shadow comparison')
+    layout('shadow')
+    shadowBox.open=false
     const historical = desk.querySelector('.liveReview').textContent
     check(historical.includes('Qwen3') && historical.includes('Stale · View only') &&
       historical.includes('71.00%') && locked() &&
@@ -633,6 +645,7 @@
     for (const section of desk.querySelectorAll('.aiReport,.aiReport details')) section.open=true
     check(desk.textContent.includes('Qwen backfill') && desk.textContent.includes('Preferred #1') &&
       desk.textContent.includes('Originally a stale preview') && desk.textContent.includes('Pending retries'),'backfill isolation')
+    check(desk.textContent.includes('Brier score') && desk.textContent.includes('Frozen shadow'),'shadow history')
     layout('AI Research')
     nav('Operations')
     await tick()

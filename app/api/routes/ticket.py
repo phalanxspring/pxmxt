@@ -151,7 +151,7 @@ async def model_lab(rank: int = 1, target: int = 50, stop: int = 50,
 
 
 @router.get("/ai-research")
-def ai_dashboard(claims: dict = Depends(get_current_user)):
+def ai_dashboard(claims: dict = Depends(get_current_user), shadow_only: bool = False):
     from app.services.ai_research import research
     try:
         owner = owner_key(claims)
@@ -160,7 +160,8 @@ def ai_dashboard(claims: dict = Depends(get_current_user)):
     if not broker.authorized(owner):
         raise HTTPException(403)
     try:
-        return JSONResponse(research.dashboard(),headers={"Cache-Control":"private, no-store"})
+        data = {"shadow": research.shadow_view()} if shadow_only else research.dashboard()
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
     except Exception:
         raise HTTPException(503,"AI research unavailable") from None
 

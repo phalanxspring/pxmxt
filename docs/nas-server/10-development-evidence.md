@@ -387,3 +387,7 @@ Log ~/Downloads/qwen-backfill.txt. Isolated suite passed 18,932 tests and 25 sub
 ### L.68 · QQQ retrospective comparison
 
 Base 007bfeb. Evidence in ~/Downloads/outcome-development.txt. Isolated temporary checkout with synthetic SQLite archives, disabled dotenv, placeholder Authentik endpoints and no broker calls. Targeted 37 passed, CLI help passed. Full regression 18,946 passed, 25 subtests passed, two warnings in 134.56 s. Tests include byte-preserving repeat runs, scope exclusions, filtered ranks, abstentions, missing archives and marks, mismatched timing, duplicate marks and changed inputs. No production archive evaluation, migration, model call, service restart or live ranking change.
+
+### L.69–L.74 · QQQ shadow study
+
+Log ~/Downloads/shadow-research.txt. Isolated full suite 18,961 passed, 25 subtests passed, two warnings in 135.03 s. Targeted suite 58 passed. Node syntax checks and isolated Firefox passed at 320, 768 and 1280 pixels including Research and Discovery. Compared all six changed code/test files against both test copies. Synthetic 20-session test demonstrates a bounded change, forward-only evaluation, no same-day training, and first eligible calibration. Other tests cover sparse data, session gaps, owner checks, disabled model, transient retry, no late insertion, separate replay and timely reports, DST, holiday and early close. Synthetic results do not demonstrate market outperformance. No migrations or new brokerage permissions.
