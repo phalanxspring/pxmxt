@@ -9,6 +9,8 @@
     if (name==='Health') return get('health').click()
     if (get('menu').getBoundingClientRect().width) get('menu').click()
     const tab = Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name)
+    const group=tab.closest('details')
+    if (group) group.open=true
     check(tab.getBoundingClientRect().width>0,'nav '+name)
     tab.click()
   }
@@ -201,6 +203,19 @@
     check(!get('desk').hidden && !get('token').value,'login')
     check(!get('inferenceUsage').hidden && get('usageValue').textContent==='1/2 active · 3 queued','usage')
     check(document.activeElement === get('title'),'sign-in focus')
+    nav('Layout')
+    const size=document.querySelector('.layoutFields input')
+    size.value='16'
+    size.dispatchEvent(new Event('input'))
+    layout('preferences')
+    press('Save layout')
+    await tick()
+    check(JSON.parse(localStorage.getItem('pxmxt.layout.v1')).font===16,'layout saved')
+    nav('Layout')
+    document.querySelector('.layoutActions button').click()
+    press('Save layout')
+    await tick()
+    check(document.body.style.getPropertyValue('--desk-font')==='15px','layout reset')
     const form = get('filters')
     form.querySelector('details').open = true
     layout('settings')
@@ -237,6 +252,7 @@
     get('results').querySelector('.rowToggle').click()
     check(get('paperMode').getAttribute('aria-pressed')==='true','paper default')
     const action=get('results').querySelector('.orderAction')
+    check(!!action.closest('.tradeInspector')===(window.testWidth>=1040),'responsive inspector')
     const place=action.querySelector('.placeOrder')
     check(action===action.parentElement.firstElementChild && action.textContent.includes('Execution disabled') &&
       place.offsetHeight>=44 && getComputedStyle(place).backgroundColor==='rgb(255, 69, 69)','prominent order button')
@@ -341,6 +357,13 @@
       if (view==='Holdings') {
         check(get('watchBox').querySelectorAll('.holdingPlots svg').length===2,'paired charts')
         check(get('watchBox').textContent.includes('Review rolling'),'position advice')
+        const position=get('watchBox')
+        position.querySelector('[data-focus="holding-Charts"]').click()
+        position.querySelector('[data-focus="range-15"]').click()
+        check(position.querySelector('.watchAdvice').hidden,'charts only')
+        position.querySelector('.holdingPlots svg').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}))
+        check(position.querySelector('.chartReadout').textContent.includes('501.00'),'keyboard chart')
+        position.querySelector('[data-focus="holding-Overview"]').click()
         const box=get('watchBox'), group=box.querySelector('details[data-group]')
         group.open=true
         const guide=box.querySelector('details:not([data-group])')
@@ -741,6 +764,10 @@
     check(desk.textContent.includes('Qwen backfill') && desk.textContent.includes('Preferred #1') &&
       desk.textContent.includes('Originally a stale preview') && desk.textContent.includes('Pending retries'),'backfill isolation')
     check(desk.textContent.includes('Brier score') && desk.textContent.includes('Frozen shadow'),'shadow history')
+    const topics=desk.querySelector('.sectionTabs')
+    topics.lastElementChild.click()
+    check(desk.querySelectorAll(':scope > section:not([hidden])').length===1,'focused report')
+    topics.firstElementChild.click()
     layout('AI Research')
     nav('Operations')
     await tick()

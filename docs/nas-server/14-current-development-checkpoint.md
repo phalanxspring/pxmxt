@@ -236,3 +236,9 @@ Preserve page and ticket offsets during live frames and delayed reviews. Track v
 ### Holdings and dashboard scroll continuity
 
 Holdings, Notifications and Market Intelligence preserve reading position across automatic refreshes. Group and alert identity drive focus restoration. Transient monitor failures clear displayed data while reserving the prior space until recovery. Risk countdown and Operations mark expiry retain reading space. Discovery behavior remains covered. Navigation, sign-out and account changes reset private watch recovery.
+
+### Workstation · L.75–L.83
+
+Use Layout to preview changes, cancel, or reset and save. Only five display settings persist in browser storage under pxmxt.layout.v1. At 1040 CSS pixels and above the trade inspector and position book sit beside their work areas. Below that width, use inline rows and stacked positions. The compact menu applies through 840 pixels. Research sections default to All sections.
+
+Charts show available server observations, up to 240 per series. Hover or focus a chart with multiple samples and use the arrow keys. The chart readout returns to the latest value on refresh. Grouping remains indicative and chart P/L belongs to the selected leg. The inspector follows matching contract identities. Dropped opportunities remain subject to existing pinned, stale and expiration rules. Live execution stays disabled.

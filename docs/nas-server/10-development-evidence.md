@@ -407,3 +407,9 @@ Base 4dae757. Log ~/Downloads/feed-scroll.txt. Synthetic Firefox reproduced scro
 ### Dashboard reading position · 2026-12-15
 
 Log ~/Downloads/views-scroll.txt. Firefox reproduced chart movement at all three widths. Intermediate analysis offset tests exposed document clamping on small screens. Corrected the offset calculation and gave synthetic notifications stable observation timestamps. Final Firefox reports passed at 320, 768 and 1280 including longer and shorter reviews, expanded position, focus, monitor interruption and recovery, inserted notification and Market Intelligence table scroll. Node syntax passed and 70 targeted tests passed. UI only, no full suite rerun.
+
+### L.75–L.83 · Workstation · 2026-12-15
+
+Baseline fb5029c. Evidence in ~/Downloads/workstation-l83.txt. Browser assets and synthetic Firefox harness only, with isolated SQLite, synthetic identity and mocked providers. The initial 1280 test exposed a chart offset change when advice grew beside a sticky list. Desktop anchoring now excludes the independent list. A subsequent 1280 run failed observed marks. Restoring graph state before expansion draws marks synchronously before restoring scroll.
+
+Node syntax and final Firefox tests passed at 320, 768 and 1280. Additional isolated runs passed at 841, 1040 and 1920 and with maximum layout sliders at the standard widths, including desktop inspector scroll. Tests cover layout persistence/reset, linked inspector, keyboard chart inspection, research sections and prior workflow checks. Targeted suite 76 passed. Full suite 18,977 passed, 25 subtests passed, two warnings in 148.79 seconds. Compared JS, CSS and browser harness against isolated regression and final standard Firefox copies. No live broker test, private record inspection or migration. Release and public asset checks are recorded separately in the terminal log.

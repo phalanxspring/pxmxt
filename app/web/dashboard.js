@@ -43,11 +43,79 @@
     'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
     'Strategy Backtesting':'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m7-4 6 4-6 4z'
   }
+  const wideDesk=window.matchMedia('(min-width: 1040px)')
+  const defaults={font:15,density:'Comfortable',book:29,inspector:36,height:48}
+  const layoutKey='pxmxt.layout.v1'
+  const layout={...defaults}
+  function applyLayout(values,save=false) {
+    for (const [key,min,max] of [['font',14,18],['book',23,40],['inspector',30,48],['height',36,68]]) {
+      if (Number.isInteger(values?.[key]) && values[key]>=min && values[key]<=max) layout[key]=values[key]
+    }
+    if (['Comfortable','Compact'].includes(values?.density)) layout.density=values.density
+    document.body.dataset.density=layout.density
+    for (const [key,unit] of Object.entries({font:'px',book:'%',inspector:'%',height:'svh'}))
+      document.body.style.setProperty('--desk-'+key,layout[key]+unit)
+    if (save) {
+      try {localStorage.setItem(layoutKey,JSON.stringify(layout))}
+      catch {return false}
+    }
+    return true
+  }
+  try {applyLayout(JSON.parse(localStorage.getItem(layoutKey)))} catch {applyLayout(defaults)}
+  function layoutDialog() {
+    menu(false)
+    const pane=add(document.body,'dialog',null,'layoutPreferences')
+    pane.setAttribute('aria-label','Workspace layout')
+    add(pane,'h2','Workspace layout')
+    const before={...layout}
+    let saved=false
+    pane.onclose=()=>{if (!saved) applyLayout(before);pane.remove()}
+    const fields=add(pane,'div',null,'layoutFields')
+    const density=add(add(fields,'label','Row spacing'),'select')
+    for (const choice of ['Comfortable','Compact']) add(density,'option',choice)
+    density.value=layout.density
+    density.onchange=()=>applyLayout({density:density.value})
+    const sliders=[]
+    for (const [key,name,min,max,unit] of [['font','Text size',14,18,' px'],['book','Positions width',23,40,'%'],
+      ['inspector','Inspector width',30,48,'%'],['height','Ranking panel height',36,68,'%']]) {
+      const label=add(fields,'label',name)
+      const output=add(label,'output',layout[key]+unit)
+      const control=Object.assign(add(label,'input'),{type:'range',min,max,value:layout[key]})
+      control.setAttribute('aria-label',name)
+      control.oninput=()=>{applyLayout({[key]:control.valueAsNumber});output.textContent=layout[key]+unit}
+      sliders.push(()=>{control.value=layout[key];output.textContent=layout[key]+unit})
+    }
+    add(pane,'p','Panel widths apply on desktop. Preferences are saved on this device.','ticketHint')
+    const actions=add(pane,'div',null,'layoutActions')
+    button(actions,'Reset',()=>{applyLayout(defaults);density.value=layout.density;sliders.forEach(f=>f())})
+    button(actions,'Cancel',()=>pane.close())
+    button(actions,'Save layout',()=>{
+      saved=true
+      if (!applyLayout(layout,true)) message('Browser storage unavailable. Layout applied for this session.')
+      pane.close()
+    }).className='primary'
+    pane.showModal()
+  }
+  function closeMenus(except=null) {
+    for (const d of $('sidebar').querySelectorAll('details[open]')) if (d!==except) d.open=false
+  }
+  document.addEventListener('click',event=>{
+    if (!$('sidebar').contains(event.target)) closeMenus()
+  })
+  new ResizeObserver(entries=>{
+    document.body.style.setProperty('--bar-height',entries[0].target.offsetHeight+'px')
+  }).observe(document.querySelector('header'))
   function buildNavigation() {
     const ns = 'http://www.w3.org/2000/svg'
     for (const [group,items] of Object.entries(groups)) {
-      const section = add($('sidebar'),'div')
-      add(section,'small',group)
+      let section = add($('sidebar'),'div',null,'workspaceTabs')
+      if (group!=='Workspace') {
+        section.className='navGroup'
+        const menu=add(section,'details')
+        add(menu,'summary',group)
+        menu.ontoggle=()=>{if (menu.open) closeMenus(menu)}
+        section=add(menu,'div',null,'navOptions')
+      }
       for (const view of items) {
         const tab = button(section,view,()=>show(view))
         if (view==='Discovery') tab.id='discoveryTab'
@@ -63,13 +131,18 @@
     }
   }
   function menu(open) {
+    if (!open) closeMenus()
     $('sidebar').classList.toggle('expanded',open)
     $('menu').setAttribute('aria-expanded',String(open))
   }
   $('menu').onclick = ()=>menu(!$('sidebar').classList.contains('expanded'))
   $('health').onclick = ()=>show('System health')
   document.addEventListener('keydown',event=>{
-    if (event.key==='Escape' && $('sidebar').classList.contains('expanded')) {
+    if (event.key==='Escape' && $('sidebar').querySelector('details[open]')) {
+      const opened=$('sidebar').querySelector('details[open]')
+      opened.open=false
+      opened.querySelector('summary').focus()
+    } else if (event.key==='Escape' && $('sidebar').classList.contains('expanded')) {
       menu(false)
       $('menu').focus()
     }
@@ -83,6 +156,7 @@
     clearTimeout(watchTimer)
     clearTimeout(watchDeadline)
     watchJob?.abort()
+    document.querySelector('.layoutPreferences')?.close()
     chooser?.remove()
     chooser=watchJob=selection=watchReport=currentHolding=null
     ownerButton.textContent='Select account'
@@ -244,7 +318,7 @@
   }
   function drawWatch() {
     if (!watchReport || !['Holdings','Notifications'].includes(active)) return
-    const sections='.holdingList,.noticeList,.watchAdvice,.holdingPlots section,.ticketNumbers,details:not([data-group])'
+    const sections=(wideDesk.matches?'':'.holdingList,')+'.noticeList,.watchAdvice,.holdingPlots section,.ticketNumbers,details:not([data-group])'
     keepReading(watchBox,sections,paintWatch)
   }
   function paintWatch() {
@@ -261,6 +335,8 @@
       watchBox.style.minHeight=''
     }
     const focus=watchBox.contains(document.activeElement) ? document.activeElement : null
+    const chartFocus=focus?.closest('.holdingPlots') ?
+      Array.from(watchBox.querySelectorAll('.holdingPlots svg')).indexOf(focus) : -1
     const focused=focus?.dataset.focus
     const summary=focus?.matches('summary') ? focus.parentElement.dataset.group || 'guide' : null
     watchBox.hidden=false
@@ -295,6 +371,7 @@
     if (expanded && watchBox.querySelector('details:not([data-group])')) watchBox.querySelector('details:not([data-group])').open=true
     if (summary) Array.from(watchBox.querySelectorAll('details')).find(d=>
       (d.dataset.group || 'guide')===summary)?.querySelector('summary')?.focus({preventScroll:true})
+    if (chartFocus>=0) watchBox.querySelectorAll('.holdingPlots svg')[chartFocus]?.focus({preventScroll:true})
     if (focused) Array.from(watchBox.querySelectorAll('button')).find(b=>b.dataset.focus===focused)?.focus({preventScroll:true})
     if (!data.rows) return
     const expiry=Math.min(...data.rows.filter(r=>r.signal!=='unavailable').map(r=>r.until))
@@ -337,9 +414,13 @@
     }
     add(watchBox,'h2','Monitoring alerts')
   }
+  let holdingPanel='Overview', horizon=0
   function drawPositions(data,opened) {
     if (!data.rows.length) return add(watchBox,'p',data.skipped?'No verified positions.':'Schwab returned no open positions. Drafts and unfilled orders are excluded.')
-    const list=add(watchBox,'div',null,'holdingList')
+    const stage=add(watchBox,'div',null,'holdingStage')
+    const book=add(stage,'section',null,'book')
+    add(book,'h3','Schwab positions')
+    const list=add(book,'div',null,'holdingList')
     const row=data.rows.find(r=>r.symbol===currentHolding)||data.rows[0]
     currentHolding=row.symbol
     const remaining=new Set(data.rows)
@@ -373,14 +454,26 @@
       add(pick,'b',money(r.pnl),r.pnl>0?'gain':r.pnl<0?'loss':'')
     }
     const m=row.metrics
-    add(watchBox,'h3',row.symbol+' · '+row.asset)
-    const tiles=add(watchBox,'div',null,'ticketNumbers')
+    const detail=add(stage,'section',null,'positionDetail')
+    const caption=add(detail,'div',null,'positionCaption')
+    add(caption,'h3',row.symbol+' · '+row.asset)
+    add(caption,'strong',(row.quantity>0?'Long ':'Short ')+Math.abs(row.quantity)+' · Open P/L '+money(row.pnl),
+      row.pnl>0?'gain':row.pnl<0?'loss':'')
+    const tools=add(detail,'div',null,'sectionTabs')
+    tools.setAttribute('role','group')
+    tools.setAttribute('aria-label','Selected position')
+    for (const name of ['Overview','Charts','Analysis','Metrics']) {
+      const tab=button(tools,name,()=>{holdingPanel=name;drawWatch()})
+      tab.dataset.focus='holding-'+name
+      tab.setAttribute('aria-pressed',String(holdingPanel===name))
+    }
+    const tiles=add(detail,'div',null,'ticketNumbers')
     const pct=n=>n==null?'—':n+'%'
     for (const [name,value] of Object.entries({'Open P/L':money(row.pnl),'Average':money(row.average),
       'Market value':money(row.value),'Midpoint':money(row.contract?.mark),'Spread':pct(m.spread),
       'Underlying move':pct(m.move),'Mark vs entry':pct(m.return_pct),'DTE':m.dte??'—',
       'Strike':money(row.strike),'From strike':pct(m.distance)})) ticketMetric(tiles,name,value)
-    const advice=add(watchBox,'div',null,'watchAdvice')
+    const advice=add(detail,'div',null,'watchAdvice')
     add(advice,'strong','Python · '+watchLabels[row.signal])
     add(advice,'p',row.why)
     add(advice,'strong','Qwen · '+(watchLabels[row.ai] || (row.signal==='unavailable'?'Paused':'Unavailable for this sample')),'aiCell')
@@ -389,11 +482,18 @@
       (m.giveback_pct==null?'':' · '+m.giveback_pct+'% of recent positive peak lost (capped at 100%)'))
     if (row.ai && row.ai!==row.signal) add(advice,'p','Python and Qwen differ. Review the exposure and current quotes.','amber')
     if (m.related) add(advice,'p','Related holdings detected. A leg’s result does not establish profit for a spread.','amber')
-    const graphs=add(watchBox,'div',null,'holdingPlots')
+    const chartBar=add(detail,'div',null,'chartBar')
+    add(chartBar,'strong','Price and P/L')
+    for (const [value,name] of [[15,'15 min'],[60,'1 hour'],[0,'All samples']]) {
+      const b=button(chartBar,name,()=>{horizon=value;drawWatch()})
+      b.dataset.focus='range-'+value
+      b.setAttribute('aria-pressed',String(horizon===value))
+    }
+    const graphs=add(detail,'div',null,'holdingPlots')
     for (const [name,series,spot] of [[row.root+' midpoint',row.prices,true],['Open P/L',row.profits,false]]) {
       const graph=add(graphs,'section',null,'plots')
       add(graph,'h3',name+' · USD')
-      const points=series.map(([time,value])=>[time*1000,value])
+      const points=series.filter(([t])=>!horizon || t>=data.at-horizon*60).map(([time,value])=>[time*1000,value])
       if (!points.length) add(graph,'p','No verified observations available.')
       else {
         chart(graph,[{points,name,color:spot?'#61ceff':'#ff666e',style:spot?'spot':'base',dash:'none'}],
@@ -401,10 +501,14 @@
         if (points.length===1) add(graph,'p','Waiting for the next observation.')
       }
     }
-    watchBox.insertBefore(advice,tiles)
-    watchBox.insertBefore(graphs,tiles)
-    add(watchBox,'p','Underlying quotes use market timestamps. P/L uses Schwab observations at retrieval. Up to 240 points in UTC. Quantity or cost changes reset the series.','ticketHint')
-    const guide=add(watchBox,'details')
+    detail.append(tiles)
+    if (holdingPanel!=='Overview') {
+      advice.hidden=holdingPanel!=='Analysis'
+      tiles.hidden=holdingPanel!=='Metrics'
+      graphs.hidden=chartBar.hidden=holdingPanel!=='Charts'
+    }
+    add(detail,'p','Underlying quotes use market timestamps. P/L uses Schwab observations at retrieval. Up to 240 points in UTC. Quantity or cost changes reset the series.','ticketHint')
+    const guide=add(detail,'details')
     add(guide,'summary','How reviews work')
     add(guide,'p','Illustrative review triggers include expiry today, a long option within two days, a short option near or in the money within seven days, and consecutive P/L declines. Standalone mark changes of −25% or +50% also trigger review. Mark change uses average price, not account equity. Qwen reviews anonymous metrics when available. No replacement contract, fill or roll is assumed.')
   }
@@ -810,7 +914,7 @@
     paperBox.replaceChildren()
     paperBox.hidden=liveView||active!=='Holdings'||!token
     if (paperBox.hidden) return
-    watchBox.before(paperBox)
+    watchBox.after(paperBox)
     add(paperBox,'h2','Paper holdings')
     button(paperBox,'Refresh paper positions',()=>paperHoldings())
     workingLimits(add(paperBox,'div'),version)
@@ -1173,6 +1277,30 @@
         dot.append(title)
       }
     }
+    if (container.closest('.holdingPlots') && series[0].points.length>1) {
+      const points=series[0].points
+      const cursor=draw('line',{x1:80,x2:80,y1:16,y2:162,stroke:'#dfdce1',opacity:0})
+      const inspect=add(container,'output','Latest · '+money(points.at(-1)[1]),'chartReadout')
+      svg.setAttribute('tabindex','0')
+      let index=points.length-1
+      function point(i) {
+        index=Math.min(points.length-1,Math.max(0,i))
+        const [t,v]=points[index]
+        for (const key of ['x1','x2']) cursor.setAttribute(key,x(t))
+        cursor.setAttribute('opacity',.85)
+        inspect.textContent=stamp(t)+' · '+money(v)
+      }
+      svg.onpointermove=e=>{
+        const rect=svg.getBoundingClientRect()
+        const offset=(e.clientX-rect.left)*width/rect.width
+        point(points.reduce((best,p,i)=>Math.abs(x(p[0])-offset)<Math.abs(x(points[best][0])-offset)?i:best,0))
+      }
+      svg.onkeydown=e=>{
+        if (!['ArrowLeft','ArrowRight'].includes(e.key)) return
+        e.preventDefault()
+        point(index+(e.key==='ArrowLeft'?-1:1))
+      }
+    }
     const fmt = t=>stamp(t).slice(5,to-from<86400000?19:16)
     draw('text',{x:2,y:188},fmt(from))
     if (to!==from) draw('text',{x:width-2,y:188,'text-anchor':'end'},fmt(to))
@@ -1218,7 +1346,7 @@
       add(plots,'p','Illustrative paths from '+money(data.underlying_price)+' with constant implied volatility. '+
         'Black–Scholes before expiry, intrinsic value at expiry. Excludes closing costs and slippage.')
     }
-    graph.ontoggle=drawGraphs
+    graph.ontoggle=()=>{if (!graph.querySelector('.plots')) drawGraphs()}
     detail.drawGraphs=drawGraphs
   }
   function explainPreference(panel,all,rows,keys) {
@@ -1482,7 +1610,8 @@
     const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
     const opened = new Set(Array.from(previous.values()).filter(row=>!row.hidden).map(row=>row.dataset.key))
     const focused = document.activeElement
-    const key = focused?.closest('.rankGrid tbody')?.querySelector('[data-key]')?.dataset.key
+    const key = focused?.closest('.rankDetail')?.dataset.key || focused?.closest('.rankGrid tbody')?.dataset.contract
+    const inspectorScroll=scrollPosition(results.querySelector('.tradeInspector'))
     const lastRegion = results.querySelector('.rankRegion')
     const shadowOpen=results.querySelector('.shadowStudy')?.open
     const guideOpen=results.querySelector('.rankIntro details')?.open
@@ -1514,7 +1643,7 @@
         'Analysis unavailable for this snapshot.','panel liveReview')
       panel.tabIndex=0
       panel.setAttribute('aria-label','Latest comparison')
-      results.querySelector('.rankRegion')?.after(panel)
+      results.querySelector('.scanStage')?.after(panel)
       if (frame.snapshot_id && frame.analyzing)
         run.review = {panel,data,preview,details:frame.details,id:frame.snapshot_id,deadline:Date.now()+remaining}
     }
@@ -1531,10 +1660,11 @@
             i===1 ? cell.querySelector('button').textContent!==old.line.cells[i].querySelector('button').textContent :
             cell.textContent!==old.line.cells[i].textContent)) row.line.classList.add('updated')
       } else if (previous.size) add(row.line.cells[1],'span','New','movement')
-      if (opened.has(row.dataset.key)) row.expand(true)
       for (const sub of ['.plGraph','.explanation']) {
         if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
       }
+      // Paint the open graphs before restoring the inspector scroll offset.
+      if (opened.has(row.dataset.key)) row.expand(true)
       if (key === row.dataset.key) {
         const target=focused.closest('.placeOrder') ? row.querySelector('.placeOrder') :
           focused.closest('.plGraph') ? row.querySelector('.plGraph summary') :
@@ -1544,6 +1674,7 @@
     }
     const region = results.querySelector('.rankRegion')
     region?.scrollTo(...scroll)
+    results.querySelector('.tradeInspector')?.scrollTo(...inspectorScroll)
     const quotePanel=results.querySelector('.sessionQuotes .panel')
     quotePanel?.scrollTo(...quotesScroll)
     if (focused?.dataset.column) region?.querySelector('[data-column="'+focused.dataset.column+'"]')?.focus({preventScroll:true})
@@ -2285,8 +2416,17 @@
     }
   }
 
+  wideDesk.addEventListener('change',()=>{
+    for (const item of results.querySelectorAll('.rankDetail:not([hidden])')) item.expand(true)
+  })
   function rankGrid(data,preview) {
-    const region = add(results,'div',null,'rankRegion')
+    const stage=add(results,'div',null,'scanStage')
+    const region = add(stage,'div',null,'rankRegion')
+    const inspector=add(stage,'aside',null,'tradeInspector')
+    inspector.setAttribute('aria-label','Trade inspector')
+    inspector.tabIndex=0
+    add(inspector,'h3','Trade inspector')
+    const hint=add(inspector,'p','Select a row to review pricing, risk and contract details.')
     region.tabIndex=0
     region.setAttribute('role','region')
     region.setAttribute('aria-label','Ranked opportunities · Scroll for more columns')
@@ -2340,7 +2480,7 @@
       const toggle=button(strategy,label(leg.strategy),()=>{
         expand(detail.hidden)
         if (!detail.hidden) detail.pin?.()
-        if (!detail.hidden) {
+        if (!detail.hidden && !wideDesk.matches) {
           const action=detail.querySelector('.orderAction').getBoundingClientRect()
           const bounds=region.getBoundingClientRect()
           region.scrollTop+=Math.max(0,action.bottom-bounds.bottom+8)
@@ -2382,7 +2522,15 @@
         if (sort.index===9) reorder()
       }
       function expand(open) {
-        detail.hidden=more.hidden=!open
+        const dock=open && wideDesk.matches
+        if (dock && detail.parentNode!==inspector) {
+          inspector.querySelector('.rankDetail')?.expand(false)
+          inspector.append(detail)
+          inspector.scrollTop=0
+        } else if (!dock && detail.parentNode!==td) td.append(detail)
+        hint.hidden=!!inspector.querySelector('.rankDetail')
+        detail.hidden=!open
+        more.hidden=!open || dock
         toggle.setAttribute('aria-expanded',String(open))
         body.classList.toggle('expandedRow',open)
         if (open) detail.drawGraphs?.()
@@ -2440,6 +2588,7 @@
       const details = grid.append(item,index)
       details.pin=()=>drawPicks(feed,null,{data,index,info:context?.[index],preview,pin:true})
       details.dataset.key = opportunityKey(item)
+      details.line.parentNode.dataset.contract=details.dataset.key
       details.dataset.rank = index+1
       details.dataset.pop = leg.net_probability_of_profit
       const action=add(details,'div',null,'orderAction')
@@ -3025,6 +3174,29 @@
       if (n) add(card,'p',b.event+' · '+stamp(n.time)+' · '+n.title)
       else if (['regime','preopen'].includes(b.kind)) add(card,'p','No relevant headline selected.')
     }
+    const controls=add(results,'div',null,'sectionTabs')
+    controls.setAttribute('role','group')
+    controls.setAttribute('aria-label','Research sections')
+    const pages=[]
+    for (const title of results.querySelectorAll(':scope > h2')) {
+      const page=document.createElement('section')
+      title.before(page)
+      while (page.nextElementSibling && page.nextElementSibling!==controls &&
+        (page.nextElementSibling===title || page.nextElementSibling.tagName!=='H2'))
+        page.append(page.nextElementSibling)
+      pages.push(page)
+    }
+    results.prepend(controls)
+    function select(current) {
+      for (const [i,tab] of Array.from(controls.children).entries()) {
+        const page=pages[i-1]
+        tab.setAttribute('aria-pressed',String(i===current))
+        if (page) page.hidden=current!==0 && i!==current
+      }
+    }
+    button(controls,'All sections',()=>select(0))
+    pages.forEach((page,i)=>button(controls,page.firstChild.textContent.split(' · ')[0],()=>select(i+1)))
+    select(0)
   }
   function clearStudies() {
     results.querySelectorAll('.privateStudy').forEach(el=>el.replaceChildren())
@@ -3441,6 +3613,7 @@
     if (view==='Holdings') filters.before(watchBox)
     else results.before(watchBox)
     active = view
+    $('viewport').dataset.view=view
     paperHoldings()
     watchRecovery=null
     watchBox.style.minHeight=''
@@ -3594,5 +3767,6 @@
   }
   filters.oninput = () => active==='Discovery' ? queueFeed() : reset()
   buildNavigation()
+  button($('sidebar'),'Layout',layoutDialog).id='layoutButton'
   callback()
 })()

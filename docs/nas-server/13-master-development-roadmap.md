@@ -474,3 +474,14 @@ The comparison worker uses the versioned qqq-5m-v1 method. It never changes Disc
 - L.74 shows the separate QQQ study inside Discovery and the expanded evidence in AI Research. Authorization uses the existing paired owner. Session readiness is independent of sign-in.
 
 Before any proposal to promote, require a locked prospective holdout of at least 30 distinct affected sessions, 80% paired coverage, positive paired daily improvement exceeding twice its session standard error against both rank one and timely Qwen, Brier below 0.25, separate stressed cost and liquidity review and unchanged risk gates. Define affected sessions by actual changed picks. Review serial dependence, selection bias and an additional unseen period independently. The dashboard's rolling aggregates alone cannot authorize promotion.
+
+### L.75–L.83 · Dashboard workstation
+
+- L.75–76 use a dark surface, high contrast labels, aligned numeric values, red accents, a persistent desktop command bar and grouped History and Research navigation.
+- L.77 links one desktop Discovery selection to a separate inspector. Narrow layouts expand in the ranking table. Retention uses the existing contract and pinned-pick logic.
+- L.78 pairs the grouped Schwab book with a single leg's Overview, Charts, Analysis and Metrics. Chart ranges filter existing observations. Paper records stay in their own section.
+- L.79 separates quote, entry and paper action areas within the existing ticket and keeps the Schwab, Legs, Risk & fees and Forecast pages.
+- L.80 keeps Qwen explanations beside the selected opportunity and adds section controls to AI Research.
+- L.81 applies shared table, alert, heading and panel treatments to history, notifications and risk views.
+- L.82 adds local layout controls for text, row spacing, panel widths and ranking height.
+- L.83 covers responsive Firefox regressions, isolated suite and release verification. No trading, inference, collection or database changes.
