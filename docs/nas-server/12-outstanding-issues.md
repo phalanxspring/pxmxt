@@ -141,3 +141,7 @@ At 15:40 UTC, 12 of 15 QQQ discovery attempts had payloads. Two returned 502 and
 ### Backfill limitations · 2026-12-14
 
 Historical reviews are deliberately excluded from prospective scoring, live alerts, tickets and order decisions. Missing quotes, rejected collections, unsaved refreshes, historical account state, prior market depth and news cannot be reconstructed from the saved ranking metrics. Discovery sampling is throttled to one per minute per symbol or once per 30 minutes for stale previews, with exceptions for freshness transitions. Backfill does not recreate expired pre-open or other calendar brief windows. A busy model can delay catch-up. Monitor disk growth and invalid archive counts.
+
+### L.68 · Evidence limitations
+
+Validate coverage on an approved archive before interpreting any results. Review-only QQQ marks do not label Discovery snapshots without a matching original-leg record. Repeated exposures can dominate a per-review average. Historical model and prompt provenance may be incomplete and must be labeled unknown unless independently recoverable. Keep these comparisons out of prospective performance, alerts, prompts and ranking until the roadmap gates are met.

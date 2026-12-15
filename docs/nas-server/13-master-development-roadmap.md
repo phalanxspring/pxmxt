@@ -449,3 +449,15 @@ Independent scroll areas, retrieval time and request-slot utilization implemente
 ### Qwen recovery · 2026-12-14
 
 Delivered durable missing-review detection and retrospective analysis for saved QQQ forecasts, quarter-hour regimes and archived owner Discovery samples. Further work could add pagination for older replay results and archived point-in-time context where available.
+
+### L.68–L.74 · Qwen evidence and ranking roadmap
+
+Use the current 14B model and existing local QQQ archives. No additional market subscriptions, model training, execution changes or automatic promotion. Each milestone depends on acceptance of the preceding evidence.
+
+1. **L.68 — Outcome linkage.** Read-only retrospective report. Match a completed QQQ review to frozen candidates and the next five-minute original-leg marks. Compare paired midpoint P/L against original rank one. Count gaps, invalid records and abstentions separately. Require deterministic replay, no writes and no contamination of prospective metrics.
+2. **L.69 — Strategy memory.** Version the dataset by model, prompt, strategy and DTE. Add all-candidate coverage, distinct sessions, repeat-position clustering and matched comparisons. Keep retrospective, prospective and actual fills separate. Validate idempotent rebuilding and owner isolation. Add longer horizons only with verified contract continuity and expiry data.
+3. **L.70 — Regime matching.** Reconstruct only information available at decision time. Match volatility, trend, liquidity and session phase using prior sessions. Test time cutoffs, stale data and missing peers. Return no adjustment for sparse evidence.
+4. **L.71 — Calibration.** Define targets separately for positive five-minute marks, expiry profitability and worthless expiry. Require corresponding labels. Freeze training windows and evaluate chronologically with purged overlapping outcomes, reliability bins, Brier scores and session-level uncertainty versus unadjusted forecasts.
+5. **L.72 — Shadow reranking.** Predeclare minimum independent sessions, coverage, risk limits and improvement criteria before holdout testing. Compare original, Qwen and bounded challenger ranks on identical eligible candidates after costs. Require prospective out-of-sample evidence and explicit review before any live influence. Preserve deterministic gates and instant fallback.
+6. **L.73 — Overnight preparation.** Idempotent session-close summaries and pre-open snapshots on the existing worker, with cutoff, version, completeness and retry status. Test holidays, early closes, DST, outages and restart recovery. Expire stale snapshots.
+7. **L.74 — Dashboard attribution.** Show sample coverage, original and shadow ranks, reasons, uncertainty and abstentions in Research and Discovery. Validate owner scope, mobile layout and unchanged order restrictions. Keep live promotion a separate decision.

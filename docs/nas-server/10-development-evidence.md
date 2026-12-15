@@ -383,3 +383,7 @@ Base 4271968. In isolated Firefox, simulated QQQ quotes and multiple Qwen review
 ### 2026-12-14 · Automatic Qwen replay
 
 Log ~/Downloads/qwen-backfill.txt. Isolated suite passed 18,932 tests and 25 subtests with two dependency warnings in 144.36 s. Targeted suite passed 32 tests. Tests cover timeout, retry after worker replacement, duplicate suppression, malformed archive isolation, missing regime reports, owner scoping, protected prospective metrics and absence of contemporary news. Firefox passed at 320, 768 and 1280 widths. Already loaded Qwen3-14B completed a synthetic QQQ three-pass job without transport failures and a separate 25-row synthetic Discovery replay in 5.55 s. Outage was mocked. No shutdown of the user's model or additional brokerage requests. Release files matched the tested copies.
+
+### L.68 · QQQ retrospective comparison
+
+Base 007bfeb. Evidence in ~/Downloads/outcome-development.txt. Isolated temporary checkout with synthetic SQLite archives, disabled dotenv, placeholder Authentik endpoints and no broker calls. Targeted 37 passed, CLI help passed. Full regression 18,946 passed, 25 subtests passed, two warnings in 134.56 s. Tests include byte-preserving repeat runs, scope exclusions, filtered ranks, abstentions, missing archives and marks, mismatched timing, duplicate marks and changed inputs. No production archive evaluation, migration, model call, service restart or live ranking change.

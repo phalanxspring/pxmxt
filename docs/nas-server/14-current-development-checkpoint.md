@@ -204,3 +204,9 @@ Supersedes the prior foreground-only behavior. An active dashboard Discovery sca
 ### 2026-12-14 · Automatic review recovery
 
 Base bcf63ae. QQQ and paired Discovery catch-up runs on the hosted research worker without a browser. Research → AI Research displays pending, retrying and completed retrospective reviews on refresh. Existing five-minute QQQ collection, comparison quote permissions, issuer configuration and execution restrictions remain unchanged. Source details in document 16 and limitations in document 12.
+
+### L.68 · Offline QQQ retrospective comparisons
+
+Base 007bfeb. Run `python -m review.backfill_outcomes /path/to/isolated/archive --limit 500` from the repository in the configured environment. Input is a trusted, consistent archive copy containing samples.sqlite and backfill.sqlite. The tool opens both read-only. Default selection is the latest 500 completed QQQ review jobs by observation time, maximum 5000. Regimes, pending reviews and owner-specific Discovery snapshots are outside this cohort.
+
+Read counts before the mean. The denominator is paired reviews only, including unchanged picks. Positive differences indicate higher modeled dollar P/L for the Qwen pick relative to original rank one on that snapshot. The collector estimates entry on the quoted side and subsequent midpoint less modeled commission. Missing marks, invalid joins and missing baselines have no assigned profit or loss. These results cannot establish execution quality, independent sample size, prospective accuracy or expiry probabilities. No dashboard wiring or service restart is required. See roadmap L.69 for stratification.
