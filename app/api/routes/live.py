@@ -104,6 +104,13 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             deadline = min(expires, result.evaluated_at.timestamp()+lifetime)
             if ticket_owner and preview is None and deadline > time.time():
                 frame["ticket_refs"] = ticket_broker.register(ticket_owner, result, deadline)
+                if preview_service and hasattr(preview_service, "review_chain"):
+                    from app.api.routes.paper import match_scanned_chain
+                    try:
+                        await run_in_threadpool(match_scanned_chain, ticket_owner, preview_service.review_chain)
+                    except Exception:
+                        # An unavailable simulator must not break Discovery.
+                        frame["paper_check_unavailable"] = True
             if preview is not None or not result.opportunities:
                 await depth.close()
             context = None

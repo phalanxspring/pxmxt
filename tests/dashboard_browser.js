@@ -42,7 +42,7 @@
       check(options.headers['X-Dashboard']==='paper' && options.method==='POST','paper header')
       const body=JSON.parse(options.body)
       if (body.action==='confirm_paper_fill' && body.id==='sim') return Response.json({state:'simulated_fill',fill_credit:'1.90'})
-      check(body.limit_cents===190 && body.long_contract==='P90','limit')
+      check(body.day===true && body.limit_cents===190 && body.long_contract==='P90','limit')
       return Response.json({id:'sim',ticket:body,quote:{net_credit:'1.90'},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/operations?usage=true') {
@@ -133,8 +133,13 @@
     if (failure && url.startsWith('/api/v1/opportunities/')) return failure
     if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
       quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
+    if (url.includes('/paper/working?')) return Response.json([{id:'pending',ticket:{symbol:'SPY',strategy:'bull_put',quantity:1,
+      long_contract:'P90',short_contract:'P95'},state:'working',limit_credit:'2',day_end:'2026-12-15T21:00:00Z'}])
     if (url.includes('/paper/orders?')) return Response.json([{state:'simulated_fill',fill_credit:'1.90',
-      ticket:{symbol:'SPY',quantity:1,long_contract:'P90',short_contract:'P95'},quote:{net_credit:'1.90'}}])
+      ticket:{symbol:'SPY',quantity:1,long_contract:'P90',short_contract:'P95'},quote:{net_credit:'1.90'}},
+      {state:'manual_fill',fill_credit:'0.30',gross_credit:30,processed_at:'2026-12-15T15:00:00Z',
+       ticket:{symbol:'SPY',strategy:'bear_call',quantity:1,expiration:'2026-12-15',long_contract:'C105',short_contract:'C100'},
+       quote:{max_loss:470,net_credit:'0.30'}}])
     if (url.includes('strategies=bull_put')) return Response.json({symbol:'SPY',profile:'balanced',
       applied_policy:{research_mode:false},opportunities:[{opportunity:{strategy:'bull_put',
         expiration:'2026-12-18',analysis:{quantity:1,multiplier:100,net_credit:1.9},commission_cost:1.30,
@@ -260,7 +265,10 @@
     check(document.querySelector('.paperAction').textContent.includes('Paper fill saved'),'paper confirmed')
     press('View paper holdings')
     await tick()
-    check(get('paperHoldings').querySelectorAll('details').length===1,'paper grouped')
+    check(get('paperHoldings').querySelectorAll('details').length===2,'paper grouped')
+    check(get('paperHoldings').textContent.includes('Manual paper copy') &&
+      get('paperHoldings').textContent.includes('Cancel paper order'),'manual and working')
+    layout('paper positions')
     check(get('watchBox').textContent.includes('Possible bull put spread'),'paired holding')
     nav('Paper orders')
     check(!streams[0].signal.aborted,'scan continues during order history')

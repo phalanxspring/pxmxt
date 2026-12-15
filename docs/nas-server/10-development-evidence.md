@@ -395,3 +395,7 @@ Log ~/Downloads/shadow-research.txt. Isolated full suite 18,961 passed, 25 subte
 ### Reported trade outcomes
 
 Base 33bcd50. Log ~/Downloads/holding-history.txt. Targeted 34 passed. Isolated full suite 18,971 passed, 25 subtests passed, two warnings in 132.55 s. Node syntax checks and synthetic Firefox checks passed at 320, 768 and 1280 pixels. Verified test copy equality. Tests include isolation by owner and selection, duplicate suppression, ambiguous, late, future and incomplete matches. No model credit, automatic P/L, new Schwab request type or database migration.
+
+### Paper Day orders and manual copies
+
+Base 25b9c22. Log ~/Downloads/paper-limits.txt. First targeted run had one failure due to a future chain relative to the frozen discovery clock. Synchronized both fixture clocks, retained the negative old-chain check and passed all 50 targeted tests. Isolated regression passed 18,977 tests and 25 subtests with two warnings in 133.63 seconds. Node syntax checks and isolated Firefox checks at 320, 768 and 1280 passed. Changed application and test files matched both isolated copies. Verified the authorized manual entry through the updated owner-scoped first-page holdings query using a read-only connection. No actual broker request for the copy, schema migration or live order.

@@ -708,13 +708,52 @@
   paperBox.hidden=true
   paperBox.id='paperHoldings'
   let paperGeneration=0
+  async function workingLimits(parent,version,page=0) {
+    try {
+      const response=await fetch(paperPath+'/working?offset='+20*page,{
+        headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)})
+      if (!response.ok) throw Error()
+      const rows=await response.json()
+      if (version!==paperGeneration) return
+      parent.replaceChildren()
+      if (rows.length || page) add(parent,'h3','Paper Day orders')
+      for (const row of rows) {
+        const t=row.ticket
+        const card=add(parent,'div',null,'aiReport')
+        add(card,'strong',t.symbol+' · '+label(t.strategy)+' × '+t.quantity+' · '+label(row.state))
+        add(card,'p',t.long_contract+' / '+t.short_contract+' · Limit '+premium(row.limit_credit)+' · Ends '+stamp(row.day_end))
+        if (row.state!=='working') continue
+        const status=add(card,'p','Rechecks on fresh live Discovery scans for this ticker or when you check below.')
+        for (const [title,action] of [['Check price now','recheck'],['Cancel paper order','cancel_day']]) {
+          button(card,title,async()=>{
+            if (liveView || version!==paperGeneration) return
+            const controls=card.querySelectorAll('button')
+            controls.forEach(b=>b.disabled=true)
+            try {
+              const next=await privateRead('paper',{id:row.id,action},AbortSignal.timeout(30000))
+              if (version!==paperGeneration) return
+              if (next.state!=='working') return paperHoldings()
+              status.textContent='Still working · No eligible fresh fill at the limit.'
+            } catch(e) {
+              if (e===401) return disconnect()
+              status.textContent='Check Paper orders for current status.'
+            } finally {controls.forEach(b=>b.disabled=false)}
+          })
+        }
+      }
+      if (page) button(parent,'Previous limits',()=>workingLimits(parent,version,page-1))
+      if (rows.length===20) button(parent,'More limits',()=>workingLimits(parent,version,page+1))
+    } catch {if (version===paperGeneration) add(parent,'p','Day orders unavailable.')}
+  }
   async function paperHoldings(page=0) {
     const version=++paperGeneration
     paperBox.replaceChildren()
     paperBox.hidden=liveView||active!=='Holdings'||!token
     if (paperBox.hidden) return
     watchBox.before(paperBox)
-    add(paperBox,'h2','Paper holdings · simulated fills')
+    add(paperBox,'h2','Paper holdings')
+    button(paperBox,'Refresh paper positions',()=>paperHoldings())
+    workingLimits(add(paperBox,'div'),version)
     try {
       const response=await fetch(paperPath+'/orders?fills_only=true&offset='+20*page,{
         headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)})
@@ -723,20 +762,26 @@
       if (!response.ok) throw Error()
       const rows=await response.json()
       if (version!==paperGeneration) return
-      if (!rows.length) add(paperBox,'p',page?'End of fills.':'No simulated fills yet.')
+      if (!rows.length) add(paperBox,'p',page?'End of fills.':'No paper positions yet.')
       for (const r of rows) {
         const t=r.ticket,q=r.final_quote||r.quote
         const group=add(paperBox,'details')
         add(group,'summary',t.symbol+' · '+label(t.strategy)+' × '+t.quantity+' · '+t.expiration+' · '+premium(r.fill_credit))
+        if (r.state==='manual_fill') {
+          add(group,'p','Manual paper copy · User-reported fill · Recorded '+stamp(r.processed_at))
+          add(group,'p','Short '+t.short_contract+' · Long '+t.long_contract)
+          add(group,'p','Gross credit '+money(r.gross_credit)+' · Max loss before fees '+money(q.max_loss)+' · Actual fees unknown')
+        } else {
         add(group,'p','Filled '+stamp(r.processed_at)+' · Opening fees '+money(q.opening_fees)+' · Max loss at fill '+money(q.max_loss))
         add(group,'p','Long '+t.long_contract+' @ '+money(q.buy_ask)+' · Short '+t.short_contract+' @ '+money(q.sell_bid))
+        }
         const result=add(group,'p','Entry record only. No automatic settlement or exit assumed.')
         const mark=button(group,'Refresh spread P/L',async()=>{
           if (liveView || version!==paperGeneration) return
           mark.disabled=true
           try {
             const x=await privateRead('paper',{action:'mark',id:r.id},AbortSignal.timeout(25000))
-            result.textContent='Estimated exit P/L '+money(x.pnl)+' after fees · '+premium(x.close_credit)+' to close · Snapshot '+stamp(x.at)
+            result.textContent='Estimated exit P/L '+money(x.pnl)+(x.before_fees?' before fees · ':' after fees · ')+premium(x.close_credit)+' to close · Snapshot '+stamp(x.at)
           } catch(e) {
             if (e===401) return disconnect()
             result.textContent='No eligible fresh spread quote. Entry record preserved.'
@@ -760,7 +805,7 @@
       const confirming=!!preview
       const body=confirming?{action:'confirm_paper_fill',id:preview.id}:{
         symbol:t.symbol,strategy:t.leg.strategy,expiration:t.leg.expiration,quantity:t.count.valueAsNumber,
-        long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,limit_cents:Math.round(t.limit.valueAsNumber*100)}
+        long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,day:true,limit_cents:Math.round(t.limit.valueAsNumber*100)}
       pending=submit.disabled=true
       status.textContent=confirming?'Recording simulation…':'Checking fresh prices…'
       try {
@@ -769,8 +814,8 @@
         if (confirming) {
           done=true
           clearTimeout(expiry)
-          status.textContent=r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):'Simulation cancelled · price moved.'
-          if (r.state==='simulated_fill') button(box,'View paper holdings',()=>show('Holdings'))
+          status.textContent=r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):r.state==='working'?'Working until '+stamp(r.day_end)+' · Check Holdings.':label(r.state)
+          if (['simulated_fill','working'].includes(r.state)) button(box,'View paper holdings',()=>show('Holdings'))
           return
         }
         if (before!==generation || !t.liveQuotes || liveView) {
@@ -778,7 +823,7 @@
           return
         }
         preview=r
-        status.textContent='Simulate '+r.ticket.quantity+' × '+label(r.ticket.strategy)+' at '+premium(r.quote.net_credit)+' or better · Fees '+money(r.quote.opening_fees)+' · Max loss '+money(r.quote.max_loss)
+        status.textContent='Simulate '+r.ticket.quantity+' × '+label(r.ticket.strategy)+' at '+premium(r.limit_credit??r.quote.net_credit)+' or better · Fees '+money(r.quote.opening_fees)+' · Max loss at limit '+money(r.limit_loss??r.quote.max_loss)
         submit.textContent='Confirm paper trade'
         expiry=setTimeout(()=>t.paperReset('Preview expired.'),Math.max(0,Date.parse(r.expires_at)-Date.now()))
       } catch(e) {
@@ -807,7 +852,7 @@
       const reason=t.quotes?.length!==2?'Paper simulator supports vertical spreads only.':
         !t.liveQuotes?'Requires fresh streaming quotes.':
         !t.valid||t.count.valueAsNumber>10||t.tif.value!=='Day'?'Use valid Day terms and 1–10 spreads.':''
-      hint.textContent=done?'':reason||'Simulation only · Immediate fill or cancel · $0.65 per leg per contract · Preview first'
+      hint.textContent=done?'':reason||'Simulation only · Day limit · Rechecks during live scans or manually in Holdings · $0.65 per leg per contract · Preview first'
       submit.disabled=!!reason||pending||done||liveView
     }
   }
@@ -908,7 +953,7 @@
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
           r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
-          premium(r.quote.net_credit),premium(r.fill_credit),label(r.state)]))
+          r.state==='manual_fill'?'—':premium(r.limit_credit??r.quote.net_credit),premium(r.fill_credit),label(r.state)]))
       if (page) button(results,'Previous',()=>orders(page-1))
       if (rows.length===20) button(results,'Next',()=>orders(page+1))
     })

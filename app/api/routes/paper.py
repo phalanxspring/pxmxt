@@ -1,4 +1,4 @@
-"""Owner-scoped, simulated fill-or-kill verticals. No broker order interface."""
+"""Owner-scoped, simulated verticals. No broker order interface."""
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Callable, Literal
@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_opportunity_discovery_factory
@@ -14,7 +15,7 @@ from app.api.routes.opportunities import _discovery_slot, _validated
 from app.api.routes.research import Database, Owner
 from app.database.models import ResearchSnapshot
 from app.database.repositories.research import record, snapshots
-from app.market_calendar import MarketCalendar, is_market_open
+from app.market_calendar import MarketCalendar, get_market_session, is_market_open
 from app.market_time import exchange_date
 from app.schemas.opportunities import OpportunityDiscoveryResponse
 from app.schemas.opportunity_requests import OpportunityDiscoveryRequest
@@ -88,11 +89,18 @@ def preview(ticket: Ticket, owner: Owner, session: Database, factory: Factory):
     return create_preview(ticket,owner,session,factory)
 
 
-def create_preview(ticket,owner,session,factory,limit_cents=None):
+def create_preview(ticket,owner,session,factory,limit_cents=None, day=False):
     quote = price(ticket, factory)
     if limit_cents is not None:
         direction = 1 if ticket.strategy in ("bull_put","bear_call") else -1
-        if Decimal(quote["net_credit"])*100 < direction*limit_cents:
+        if day:
+            width = abs(Decimal(str(quote["long_strike"]))-Decimal(str(quote["short_strike"])))
+            limit = Decimal(direction*limit_cents)/100
+            risk = (width if direction == 1 else Decimal(0))-limit
+            maximum = risk*100*ticket.quantity + Decimal(str(quote["opening_fees"]))
+            if abs(limit) >= width or maximum > Decimal(str(OpportunityDiscoveryRequest().maximum_loss)):
+                raise HTTPException(409, "Invalid spread limit or risk")
+        elif Decimal(quote["net_credit"])*100 < direction*limit_cents:
             raise HTTPException(409,"Paper market outside limit")
     at = clock()
     key = str(uuid4())
@@ -100,6 +108,12 @@ def create_preview(ticket,owner,session,factory,limit_cents=None):
                    expires_at=(at + timedelta(seconds=30)).isoformat(), mode="paper")
     if limit_cents is not None:
         payload["limit_cents"] = limit_cents
+    if day:
+        market = get_market_session(MarketCalendar.NYSE, exchange_date(at))
+        if not market or not market.market_open <= at < market.market_close:
+            raise HTTPException(409, "Market closed")
+        payload.update(day=True, day_end=market.market_close.isoformat(),
+                       limit_credit=str(limit), limit_loss=float(maximum))
     record(session, owner, "paper_preview", key, at, payload)
     session.commit()
     return payload
@@ -112,6 +126,9 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
     prior = session.scalar(snapshots(owner, "paper_order", key, now).limit(1))
     if prior:
         return prior.payload
+    working = session.scalar(snapshots(owner, "paper_working", key, now).limit(1))
+    if working:
+        return working_view(working.payload, now)
     row = session.scalar(snapshots(owner, "paper_preview", key, now).limit(1))
     if row is None:
         raise HTTPException(404, "No paper preview")
@@ -120,6 +137,17 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
     if now >= expiry:
         raise HTTPException(409, "Preview expired")
     ticket = Ticket.model_validate(payload["ticket"])
+    if payload.get("day"):
+        if now >= datetime.fromisoformat(payload["day_end"]):
+            raise HTTPException(409, "Market closed")
+        pending = dict(payload, state="working", processed_at=now.isoformat(), fill_credit=None)
+        session.add(ResearchSnapshot(owner=owner, kind="paper_working", series=key,
+                                     observed_at=created, payload=pending))
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+        return revisit(owner, session, key, factory)
     session.rollback()  # Release the read transaction before provider I/O.
     fresh = price(ticket, factory)
     at = clock()
@@ -147,13 +175,104 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
     return receipt
 
 
+def working_view(payload, now):
+    return dict(payload, state="expired") if now >= datetime.fromisoformat(payload["day_end"]) else payload
+
+
+def outstanding(owner):
+    terminal = aliased(ResearchSnapshot)
+    return select(ResearchSnapshot).where(
+        ResearchSnapshot.owner == owner, ResearchSnapshot.kind == "paper_working",
+        ~select(terminal.id).where(terminal.owner == owner, terminal.kind == "paper_order",
+                                   terminal.series == ResearchSnapshot.series).exists())
+
+
+def revisit(owner, session, key, factory, cancel=False):
+    now = clock()
+    prior = session.scalar(snapshots(owner, "paper_order", key, now).limit(1))
+    if prior:
+        return prior.payload
+    row = session.scalar(snapshots(owner, "paper_working", key, now).limit(1))
+    if not row:
+        raise HTTPException(404)
+    payload, created = row.payload, row.observed_at
+    session.rollback()
+    end = datetime.fromisoformat(payload["day_end"])
+    state, fresh = "cancelled", None
+    if now >= end:
+        return working_view(payload, now)
+    if not cancel:
+        try:
+            fresh = price(Ticket.model_validate(payload["ticket"]), factory)
+        except HTTPException:
+            return working_view(payload, clock())
+        if (any(fresh[k] != payload["quote"][k] for k in ("long_strike", "short_strike"))
+                or Decimal(fresh["net_credit"]) < Decimal(payload["limit_credit"])
+                or fresh["max_loss"] > payload["limit_loss"] + 1e-8):
+            return working_view(payload, clock())
+        state = "simulated_fill"
+    at = clock()
+    if at >= end:
+        return working_view(payload, at)
+    receipt = dict(payload, state=state, processed_at=at.isoformat(), final_quote=fresh,
+                   fill_credit=fresh["net_credit"] if fresh else None)
+    session.add(ResearchSnapshot(owner=owner, kind="paper_order", series=key,
+                                 observed_at=created, payload=receipt))
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        return session.scalar(snapshots(owner, "paper_order", key, clock()).limit(1)).payload
+    return receipt
+
+
+@router.get("/working")
+def working_orders(owner: Owner, session: Database, offset: int = Query(0, ge=0, le=1000000)):
+    now = clock()
+    rows = session.scalars(outstanding(owner).order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
+    return [working_view(row.payload, now) for row in rows]
+
+
 @router.get("/orders")
 def orders(owner: Owner, session: Database, fills_only: bool = False,
            offset: int = Query(0, ge=0, le=1_000_000)):
-    query = select(ResearchSnapshot).where(
-        ResearchSnapshot.owner == owner, ResearchSnapshot.kind == "paper_order"
-    )
+    kinds = ResearchSnapshot.kind == "paper_order"
+    if not fills_only:
+        pending = outstanding(owner).with_only_columns(ResearchSnapshot.id).correlate(None)
+        kinds = kinds | ResearchSnapshot.id.in_(pending)
+    query = select(ResearchSnapshot).where(ResearchSnapshot.owner == owner, kinds)
     if fills_only:
-        query = query.where(ResearchSnapshot.payload["state"].as_string() == "simulated_fill")
+        query = query.where(ResearchSnapshot.payload["state"].as_string().in_(("simulated_fill", "manual_fill")))
     rows = session.scalars(query.order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
-    return [row.payload for row in rows]
+    now = clock()
+    return [working_view(row.payload, now) if row.kind == "paper_working" else row.payload
+            for row in rows]
+
+
+
+def match_scanned_chain(owner, chain):
+    """Reuse an authenticated live scan. The adapter cannot request broker data."""
+    from app.database.connection import SessionLocal
+    from app.services.opportunity_discovery import OpportunityDiscoveryService
+
+    class Snapshot:
+        def get_option_chain(self, symbol, **kwargs):
+            if symbol != chain.underlying_symbol:
+                raise HTTPException(409)
+            return chain.model_copy(update={"ingestion_report": None, "contracts": [
+                q for q in chain.contracts
+                if kwargs["from_date"] <= q.contract.expiration <= kwargs["to_date"]
+                and kwargs.get("option_type") in (None, q.contract.option_type)]})
+
+    with SessionLocal() as db:
+        orders = db.scalars(outstanding(owner).where(
+            ResearchSnapshot.payload["ticket"]["symbol"].as_string() == chain.underlying_symbol,
+            ResearchSnapshot.payload["day_end"].as_string() > clock().isoformat()
+        ).order_by(ResearchSnapshot.id).limit(8)).all()
+        keys = [r.series for r in orders if
+                datetime.fromisoformat(r.payload["processed_at"]) < chain.as_of]
+        db.rollback()
+        for key in keys:
+            receipt = revisit(owner, db, key, lambda: OpportunityDiscoveryService(Snapshot()))
+            if receipt["state"] == "simulated_fill":
+                break  # Never reuse the same displayed liquidity for another order in this pass.

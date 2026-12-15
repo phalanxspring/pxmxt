@@ -255,12 +255,13 @@ from uuid import UUID
 
 
 class PaperPreview(paper.Ticket):
+    day: bool = Field(default=False,strict=True)
     limit_cents: int = Field(strict=True,gt=0,le=100000000)
 
 
 class PaperAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["confirm_paper_fill","mark"]
+    action: Literal["confirm_paper_fill","mark","recheck","cancel_day"]
     id: UUID
 
 
@@ -273,12 +274,14 @@ def paper_action(request: Request, body: PaperPreview | PaperAction, session: pa
             or request.headers.get("content-type")!="application/json"):
         raise HTTPException(403)
     if isinstance(body,PaperPreview):
-        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"limit_cents"}))
-        return paper.create_preview(ticket,owner,session,factory,limit_cents=body.limit_cents)
+        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"limit_cents","day"}))
+        return paper.create_preview(ticket,owner,session,factory,limit_cents=body.limit_cents,day=body.day)
+    if body.action in ("recheck","cancel_day"):
+        return paper.revisit(owner,session,str(body.id),factory,cancel=body.action=="cancel_day")
     if body.action=="confirm_paper_fill":
         return paper.execute(body.id,paper.Confirmation(action=body.action),owner,session,factory)
     row = session.scalar(paper.snapshots(owner,"paper_order",str(body.id),paper.clock()).limit(1))
-    if not row or row.payload["state"]!="simulated_fill":
+    if not row or row.payload["state"] not in ("simulated_fill","manual_fill"):
         raise HTTPException(404)
     receipt = row.payload
     ticket = paper.Ticket.model_validate(receipt["ticket"])
@@ -288,5 +291,8 @@ def paper_action(request: Request, body: PaperPreview | PaperAction, session: pa
         raise HTTPException(409)
     close_credit = quote["long_bid"]-quote["short_ask"]
     change = (float(receipt["fill_credit"])+close_credit)*100*ticket.quantity
+    if receipt["state"] == "manual_fill":
+        return dict(at=quote["oldest_observation"],close_credit=close_credit,
+                    pnl=round(change,2),before_fees=True)
     return dict(at=quote["oldest_observation"],close_credit=close_credit,
                 pnl=round(change-receipt["final_quote"]["opening_fees"]-quote["opening_fees"],2))

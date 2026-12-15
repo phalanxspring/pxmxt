@@ -149,3 +149,7 @@ Validate coverage on an approved archive before interpreting any results. Review
 ### L.69–L.74 · Validation still required
 
 The independent shadow method measures short-horizon mark movement using the archive's existing modeled transaction costs. No fill assumption, implied expiry label, model weight update, or automatic promotion. Sparse regimes may remain unmatched. Repeated contracts across groups and correlated sessions limit inference. No peer signal or external news is reconstructed for this comparison. An inconclusive estimate must stay inconclusive. Prospective performance requires new sessions. The 60-session analytic window does not delete underlying history. Monitor disk growth before setting any retention policy. No automatic cleanup of archived trades or research.
+
+### Paper execution limitations
+
+A displayed bid and ask with sufficient size on both legs is a conservative simulation. It cannot reconstruct package liquidity or reproduce a broker's fill timing or price improvement. There is no order queue priority, partial fill, reservation across concurrent streams, exchange routing or account reconciliation. Scans may omit original contracts. Day orders beyond the first eight outstanding for a ticker may require manual checks. No unattended broker polling is added. User-reported manual copies do not credit model success.
