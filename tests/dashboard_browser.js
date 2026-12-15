@@ -489,6 +489,32 @@
     await tick()
     check(get('results').textContent.includes('Rule-based comparison'),'analysis fallback')
     layout('live')
+    const pinned=()=>Array.from(get('pickBoard').querySelectorAll('details')).find(d=>d.textContent.includes('C110'))
+    pinned().open=true
+    pinned().querySelector('summary').focus({preventScroll:true})
+    window.scrollTo(0,document.documentElement.scrollHeight)
+    const pickList=get('pickBoard')
+    pickList.scrollTop=pinned().getBoundingClientRect().top-pickList.getBoundingClientRect().top+pickList.scrollTop-8
+    await tick()
+    const oldY=window.scrollY, pickTop=pinned().getBoundingClientRect().top
+    check(oldY>0 && pickList.scrollTop>0,'scrolled down to pick')
+    pushFrame(0,'QQQ',.72,'C110')
+    await tick()
+    check(Math.abs(window.scrollY-oldY)<2,'page jumped during refresh '+oldY+' to '+window.scrollY)
+    check(pinned().open && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'reranked pick moved')
+    check(document.activeElement===pinned().querySelector('summary'),'pick focus')
+    review('0.72','qwen')
+    await tick()
+    check(Math.abs(window.scrollY-oldY)<2 && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'review jumped')
+    const expiredFrame={status:200,valid_for:1,snapshot:{symbol:'QQQ',evaluated_at:new Date(Date.now()-5000).toISOString()}}
+    streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(expiredFrame)+'\n\n'))
+    await tick()
+    check(!get('results').querySelector('.rankRegion') && pinned().textContent.includes('Stale'),'expired results removed')
+    check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved')
+    pushFrame(0,'QQQ',.73,'C110')
+    await tick()
+    check(pinned().open && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2 &&
+      get('results').querySelector('.rankRegion'),'recovered pick moved')
     const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
     const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
       expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))

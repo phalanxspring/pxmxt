@@ -1009,6 +1009,7 @@
     }
   }
   function stopFeed() {
+    results.style.minHeight=''
     clearTimeout(debounce)
     resumeVisible = false
     picks.hidden=true
@@ -1344,6 +1345,53 @@
     panel.title='Underlying observed '+stamp(data.quality.underlying_observation.observed_at)+
       ' · Age reflects the oldest input for each row.'
   }
+  // A synchronous DOM rebuild can clamp document scroll before the replacement
+  // rows exist. Track the visible expanded contract separately from its rank.
+  function readingAnchor(container, selector, field) {
+    if (!container || container.hidden) return null
+    const bounds=container.getBoundingClientRect()
+    if (bounds.bottom<=0 || bounds.top>=innerHeight) return null
+    const visible=Array.from(container.querySelectorAll(selector)).filter(node=>{
+      const rect=node.getBoundingClientRect()
+      return rect.bottom>Math.max(0,bounds.top) && rect.top<Math.min(innerHeight,bounds.bottom)
+    })
+    const node=visible.find(el=>el.contains(document.activeElement)) || visible[0]
+    if (!node) return null
+    const key=node.dataset[field], offset=node.getBoundingClientRect().top-bounds.top
+    const rowIndex=node.line?.rowIndex
+    return next=>{
+      if (!next) return
+      const match=Array.from(next.querySelectorAll(selector)).find(el=>el.dataset[field]===key)
+      // When order is unchanged keep the exact scroll offset despite wrapping badges.
+      if (match && (rowIndex==null || match.line?.rowIndex!==rowIndex)) next.scrollTop+=match.getBoundingClientRect().top-next.getBoundingClientRect().top-offset
+    }
+  }
+  function refreshView(run, update) {
+    if (run!==feed || run.intelligence) return update()
+    const x=window.scrollX, y=window.scrollY
+    const boardTop=picks.hidden?null:picks.getBoundingClientRect().top
+    const pick=readingAnchor(picks,'details[open]','pick')
+    const rank=readingAnchor(results.querySelector('.rankRegion'),'.rankDetail:not([hidden])','key')
+    const dialog=ticket?.dialog
+    const ticketScroll=scrollPosition(dialog)
+    try { return update() }
+    finally {
+      if (feed===run) {
+        rank?.(results.querySelector('.rankRegion'))
+        pick?.(picks)
+        if (dialog?.isConnected) dialog.scrollTo(...ticketScroll)
+        const delta=pick && !picks.hidden && boardTop!=null ?
+          picks.getBoundingClientRect().top+window.scrollY-boardTop-y : 0
+        window.scrollTo(x,y+delta)
+      }
+    }
+  }
+  function clearExpiredResults() {
+    // Drop expired prices and controls immediately, keeping space until replacement.
+    if (results.querySelector('.rankRegion'))
+      results.style.minHeight=results.getBoundingClientRect().height+'px'
+    results.replaceChildren()
+  }
   function liveSnapshot(run, frame) {
     const data = frame.snapshot
     if (data.symbol !== run.symbol) throw Error()
@@ -1364,11 +1412,12 @@
     }
     clearTimeout(run.expiry)
     if (!(remaining>0)) {
-      results.replaceChildren()
+      clearExpiredResults()
       stalePicks(run)
       ticketUnavailable('Quote expired')
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
+    results.style.minHeight=''
     const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
     const opened = new Set(Array.from(previous.values()).filter(row=>!row.hidden).map(row=>row.dataset.key))
     const focused = document.activeElement
@@ -1442,25 +1491,28 @@
       $('status').classList.remove('streaming')
     } else message('Live · '+data.symbol+' · Ranked '+stamp(data.evaluated_at)+' · Refreshing about every 8 s')
     if (!preview) $('status').classList.add('streaming')
-    run.expiry = setTimeout(()=>{
+    run.expiry = setTimeout(()=>refreshView(run,()=>{
       if (feed !== run) return
-      results.replaceChildren()
+      clearExpiredResults()
       stalePicks(run)
       ticketUnavailable('Quote expired')
       message('Snapshot expired. Waiting for fresh quotes…',true)
-    },remaining)
+    }),remaining)
   }
   function retryFeed(run, delay) {
     run.retry = setTimeout(()=>{ if (isRunning(run)) readFeed(run) },delay)
   }
   function feedFailure(run, status, detail, headers) {
+    return refreshView(run,()=>handleFeedFailure(run,status,detail,headers))
+  }
+  function handleFeedFailure(run, status, detail, headers) {
     run.latest=run.review=run.lastReview=null
     run.retrying=true
     stalePicks(run)
     clearTimeout(run.expiry)
     if (run!==background) {
       ticketUnavailable('Feed interrupted')
-      results.replaceChildren()
+      clearExpiredResults()
     }
     if (status===401) {
       disconnect()
@@ -1532,8 +1584,7 @@
           if (run.intelligence) {
             if (frame.analysis) headlines(run,frame)
             else intelligence(run,frame)
-          } else if (frame.analysis) renderReview(run,frame)
-          else liveSnapshot(run,frame)
+          } else refreshView(run,()=>frame.analysis ? renderReview(run,frame) : liveSnapshot(run,frame))
         }
       }
     } catch {

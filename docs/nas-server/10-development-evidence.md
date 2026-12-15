@@ -399,3 +399,7 @@ Base 33bcd50. Log ~/Downloads/holding-history.txt. Targeted 34 passed. Isolated 
 ### Paper Day orders and manual copies
 
 Base 25b9c22. Log ~/Downloads/paper-limits.txt. First targeted run had one failure due to a future chain relative to the frozen discovery clock. Synchronized both fixture clocks, retained the negative old-chain check and passed all 50 targeted tests. Isolated regression passed 18,977 tests and 25 subtests with two warnings in 133.63 seconds. Node syntax checks and isolated Firefox checks at 320, 768 and 1280 passed. Changed application and test files matched both isolated copies. Verified the authorized manual entry through the updated owner-scoped first-page holdings query using a read-only connection. No actual broker request for the copy, schema migration or live order.
+
+### Discovery reading position · 2026-12-15
+
+Base 4dae757. Log ~/Downloads/feed-scroll.txt. Synthetic Firefox reproduced scroll jumps from 2287 to 1269, 1462 to 512 and 1064 to 221 pixels at 320, 768 and 1280 widths. An intermediate fix moved the list from 80 to 52 pixels on badge reflow. Limited rank adjustments to actual reorder. Final browser reports passed all three widths including active pick, focus, reranking, expiry, recovery and sorted opportunities. Used explicit browser reports since the log filter can also match failure strings. Node syntax checks passed. Targeted dashboard, hosted and stream tests passed 53. UI-only change, no full Python rerun.
