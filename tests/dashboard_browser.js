@@ -58,6 +58,9 @@
       return Response.json({queue:{interactive:'Qwen',research:'Qwen'},inference:{},health:{},peers:[],
         study:{training:{},holdout:{},cost:0},benchmark:{mae:[],adjusted:[]}})
     }
+    if (url==='/dashboard/holdings?history=true') return Response.json({records:[
+      {symbol:'QQQ',strategy:'bear_call',expiry:'2026-12-14',quantity:1,short:'C500',long:'C501',
+        requested:1780000000,outcome:'expired_worthless',source:'user_reported'}]})
     if (url.startsWith('/dashboard/holdings')) {
       if (options.method==='POST') {
         const change=JSON.parse(options.body)
@@ -639,6 +642,10 @@
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
+    nav('Trade outcomes')
+    await tick()
+    check(desk.textContent.includes('C500') && desk.textContent.includes('No verified settlement'),'reported expiry')
+    layout('Trade outcomes')
     nav('AI Research')
     await tick()
     check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')

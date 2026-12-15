@@ -391,3 +391,7 @@ Base 007bfeb. Evidence in ~/Downloads/outcome-development.txt. Isolated temporar
 ### L.69–L.74 · QQQ shadow study
 
 Log ~/Downloads/shadow-research.txt. Isolated full suite 18,961 passed, 25 subtests passed, two warnings in 135.03 s. Targeted suite 58 passed. Node syntax checks and isolated Firefox passed at 320, 768 and 1280 pixels including Research and Discovery. Compared all six changed code/test files against both test copies. Synthetic 20-session test demonstrates a bounded change, forward-only evaluation, no same-day training, and first eligible calibration. Other tests cover sparse data, session gaps, owner checks, disabled model, transient retry, no late insertion, separate replay and timely reports, DST, holiday and early close. Synthetic results do not demonstrate market outperformance. No migrations or new brokerage permissions.
+
+### Reported trade outcomes
+
+Base 33bcd50. Log ~/Downloads/holding-history.txt. Targeted 34 passed. Isolated full suite 18,971 passed, 25 subtests passed, two warnings in 132.55 s. Node syntax checks and synthetic Firefox checks passed at 320, 768 and 1280 pixels. Verified test copy equality. Tests include isolation by owner and selection, duplicate suppression, ambiguous, late, future and incomplete matches. No model credit, automatic P/L, new Schwab request type or database migration.

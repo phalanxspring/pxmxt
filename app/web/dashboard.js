@@ -23,7 +23,7 @@
   }
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
-    History:['Paper orders','Discoveries','Fills'],
+    History:['Trade outcomes','Paper orders','Discoveries','Fills'],
     Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations']
   }
   const paths = {
@@ -31,6 +31,7 @@
     Holdings:'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2',
     Risk:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7v5m0 4v.1',
     Notifications:'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0',
+    'Trade outcomes':'M4 4h16v16H4zM7 12l3 3 7-7',
     'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
     Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
@@ -104,6 +105,7 @@
     watchBox.replaceChildren()
     clearStudies()
     selection=data.selected
+    if (active==='Trade outcomes') return show(active)
     ownerButton.textContent='•••• '+data.suffix
     pollWatch()
   }
@@ -167,6 +169,10 @@
         clearStudies()
         currentHolding=null
         if (ticket) ticket.resetAccount()
+        if (active==='Trade outcomes') {
+          selection=data.selected || null
+          return show(active)
+        }
       }
       selection=data.selected || null
       ownerButton.textContent=selection?'•••• '+data.suffix:'Select account'
@@ -222,6 +228,9 @@
       toggle.dataset.focus='pause'
     }
     add(watchBox,'p',watchMessage(data)+(data.at?' · '+watchTime(data.at):''),'ticketHint')
+    if (data.history_unavailable) add(watchBox,'p','Reported outcomes unavailable. Broker positions remain visible.','amber')
+    if (data.rows?.some(r=>r.reported_expiry) && active==='Holdings')
+      button(watchBox,'View reported expiry in history',()=>show('Trade outcomes'))
     if (data.skipped) add(watchBox,'p',data.skipped+' unverified positions. Coverage incomplete.','amber')
     if (data.running) add(watchBox,'small','Server active after sign-out · Execution disabled')
     if (active==='Notifications') drawNotices(data)
@@ -288,7 +297,7 @@
         group.dataset.group=JSON.stringify(pair.map(x=>x.symbol))
         group.open=opened.has(group.dataset.group)
         const total=pair.every(x=>Number.isFinite(x.pnl))?low.pnl+high.pnl:null
-        add(group,'summary',r.root+' · Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread · '+
+        add(group,'summary',(pair.every(x=>x.reported_expiry)?'Awaiting Schwab removal · ':'')+r.root+' · Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread · '+
           low.strike+' / '+high.strike+' · '+r.expiry+' · '+money(total))
         add(group,'p','Inferred from offsetting quantities · Combined open P/L '+money(total)+' · Select a leg for its chart and review.')
         pair.forEach(x=>legButton(group,x))
@@ -299,6 +308,7 @@
       pick.dataset.focus=r.symbol
       pick.setAttribute('aria-pressed',String(r===row))
       add(pick,'strong',r.symbol)
+      if (r.reported_expiry) add(pick,'small','Expired worthless · User reported · Awaiting Schwab removal','amber')
       add(pick,'span',r.quantity+' · '+watchLabels[r.signal])
       add(pick,'b',money(r.pnl),r.pnl>0?'gain':r.pnl<0?'loss':'')
     }
@@ -3261,6 +3271,16 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
+    if (view==='Trade outcomes') {
+      button(filters,'Refresh',()=>show('Trade outcomes'))
+      return load('/dashboard/holdings?history=true',data=>{
+        add(results,'h2','Reported trade outcomes')
+        note('Selected account · Owner reports only. No verified settlement, realized P/L or model score is inferred.')
+        table(['Reported','Symbol','Strategy','Expiry','Short call','Long call','Quantity','Outcome','Source'],
+          data.records.map(r=>[stamp(new Date(r.requested*1000).toISOString()),r.symbol,label(r.strategy),
+            r.expiry,r.short,r.long,r.quantity,label(r.outcome),label(r.source)]))
+      })
+    }
     if (view === 'Discovery') {
       const preset = add($('title'),'small','Checking market hours…')
       preset.id = 'sessionPreset'

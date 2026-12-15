@@ -67,7 +67,7 @@ async def lookup(request: Request, claims: dict = Depends(get_current_user)):
 
 
 @router.get("/holdings")
-async def holdings(full: bool = False, claims: dict = Depends(get_current_user)):
+async def holdings(full: bool = False, claims: dict = Depends(get_current_user), history: bool = False):
     from app.services.position_watch import monitor
     try:
         owner = owner_key(claims)
@@ -75,6 +75,12 @@ async def holdings(full: bool = False, claims: dict = Depends(get_current_user))
         raise HTTPException(403) from None
     if not broker.authorized(owner):
         raise HTTPException(403)
+    if history:
+        from app.services.reported_outcomes import history as reported_history
+        try:
+            return JSONResponse(reported_history(monitor, owner), headers={"Cache-Control":"private, no-store"})
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(503, "Reported history unavailable") from None
     return JSONResponse(monitor.status(owner, full), headers={"Cache-Control": "private, no-store"})
 
 

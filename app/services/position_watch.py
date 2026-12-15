@@ -393,6 +393,12 @@ class Monitor:
         except Exception:
             report, delay = dict(state="unavailable"), 60
         if revision == self.revision:
+            if "rows" in report:
+                try:
+                    from app.services.reported_outcomes import observe
+                    observe(self.owner, self.selection["binding"], report)
+                except (OSError, ValueError, TypeError, KeyError):
+                    report["history_unavailable"] = True
             self.notify(report)
             self.data = report
             if "rows" in report:
