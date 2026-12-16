@@ -177,3 +177,7 @@ Before deployment, 143 retained QQQ frames lacked spot_time. Never manufacture t
 ### L.176 · Evidence boundaries
 
 At 09:50 Eastern on Dec 16, five QQQ scans covered 125 observations and 69 distinct strategy/contract sets. Only 73 of the first 100 due had a subsequent five-minute midpoint. 27 were absent from the next filtered chain. Preserve missing marks as unknown. The archive cannot support verified fills, a complete path per candidate, or full virtual trading for every symbol. Current scoring covers eligible same-day Decision Desk rows, including unselected candidates. Entry windows assume unchanged market inputs and do not project a future probability threshold. Realized profits, assignment, exercise and queue priority are outside these approximations. Validate close availability and later coverage before relying on calibration. No automatic promotion or model retraining.
+
+### Paper simulation boundaries · 2026-12-16
+
+The old generic preview message did not retain a cause per attempt. Do not infer why a particular historical preview failed. In an isolated archive replay some pairs remained ineligible before ranking. Market simulation uses displayed prices and size with no actual execution, queue priority or slippage model. Unavailable quotes remain unavailable. Manual Schwab copies represent reported executions only, without a broker cross-check or performance credit.

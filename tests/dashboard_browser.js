@@ -51,9 +51,15 @@
     if (url==='/dashboard/paper') {
       check(options.headers['X-Dashboard']==='paper' && options.method==='POST','paper header')
       const body=JSON.parse(options.body)
-      if (body.action==='confirm_paper_fill' && body.id==='sim') return Response.json({state:'simulated_fill',fill_credit:'1.90'})
-      check(body.day===true && body.limit_cents===190 && body.long_contract==='P90','limit')
-      return Response.json({id:'sim',ticket:body,quote:{net_credit:'1.90'},expires_at:new Date(Date.now()+30000).toISOString()})
+      if (body.action==='confirm_paper_research' && body.id==='sim') return Response.json({state:'simulated_fill',research_only:true,fill_credit:'1.90'})
+      if (body.order_type==='market') {
+        check(!('limit_cents' in body) && !('day' in body),'paper market excludes limit')
+        if (!window.checkedPaperRisk) {
+          window.checkedPaperRisk=true
+          return Response.json({detail:'Paper policy: excessive_maximum_loss'},{status:409})
+        }
+      } else check(body.day===true && body.limit_cents===190 && body.long_contract==='P90','limit')
+      return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/operations?usage=true') {
       check(options.headers.Authorization==='Bearer synthetic','meter auth')
@@ -304,7 +310,20 @@
     press('Place order')
     press('Place paper trade')
     await tick()
-    press('Confirm paper trade')
+    check(document.querySelector('.paperAction').textContent.includes('$500 including opening fees'),'paper reason')
+    const orderType=document.querySelector('.paperAction select')
+    orderType.value='limit'
+    orderType.dispatchEvent(new Event('change'))
+    press('Place paper trade')
+    await tick()
+    check(document.querySelector('.paperAction').textContent.includes('or better'),'day preview')
+    orderType.value='market'
+    orderType.dispatchEvent(new Event('change'))
+    press('Place paper trade')
+    await tick()
+    check(document.querySelector('.paperAction').textContent.includes('Repriced on confirmation'),'market preview')
+    check(document.querySelector('.paperAction strong')?.textContent.includes('Research only'),'explicit research warning')
+    press('Confirm research simulation')
     await tick()
     check(document.querySelector('.paperAction').textContent.includes('Paper fill saved'),'paper confirmed')
     press('View paper holdings')

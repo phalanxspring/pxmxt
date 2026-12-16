@@ -98,3 +98,59 @@ def test_manual(dashboard, db_session):
     record(db_session,owner,"paper_order","manual",AT,{"state":"manual_fill","source":"user_reported"})
     db_session.commit()
     assert c.get(BASE+"/orders?fills_only=true").json()[0]["state"] == "manual_fill"
+
+
+def test_market_fresh_price_and_retry(dashboard):
+    c,provider=dashboard
+    request=dict(TICKET,order_type="market")
+    for extra in (dict(limit_cents=1),dict(day=True),dict(account="live"),dict(order_type="live")):
+        assert c.post(URL,json={**request,**extra}).status_code==422
+    preview=c.post(URL,json=request)
+    assert preview.status_code==200,preview.text
+    action=dict(CONFIRM,id=preview.json()["id"])
+    assert c.get(BASE+"/orders").json()==[]
+    provider.get_option_chain.return_value=chain(2.95)
+    receipt=c.post(URL,json=action).json()
+    assert receipt["state"]=="simulated_fill" and float(receipt["fill_credit"])==1.85
+    assert receipt["order_type"]=="market"
+    assert c.post(URL,json=action).json()==receipt
+    assert c.get(BASE+"/orders?fills_only=true").json()==[receipt]
+    assert provider.get_option_chain.call_count==2
+
+
+def test_market_rechecks_size_and_risk(dashboard):
+    c,provider=dashboard
+    request=dict(TICKET,order_type="market")
+    denied=c.post(URL,json=dict(request,quantity=3))
+    assert denied.status_code==409 and "excessive_maximum_loss" in denied.text
+    key=c.post(URL,json=request).json()["id"]
+    provider.get_option_chain.return_value=chain(size=0)
+    assert c.post(URL,json=dict(CONFIRM,id=key)).status_code==409
+    assert c.get(BASE+"/orders").json()==[]
+
+
+@pytest.mark.parametrize("terms",[dict(order_type="market"),dict(day=True,limit_cents=10)])
+def test_research_requires_explicit_confirmation(dashboard,terms):
+    c,provider=dashboard
+    provider.get_option_chain.return_value=chain(1.20)
+    preview=c.post(URL,json=dict(TICKET,**terms))
+    assert preview.status_code==200,preview.text
+    row=preview.json()
+    assert row["research_only"] and row["quote"]["expected_net_pnl"]<0
+    assert c.post(URL,json=dict(CONFIRM,id=row["id"])).status_code==409
+    assert c.post(BASE+"/orders/"+row["id"],json=CONFIRM).status_code==409
+    assert c.get(BASE+"/orders").json()==[]
+    confirmation=dict(action="confirm_paper_research",id=row["id"])
+    fill=c.post(URL,json=confirmation).json()
+    assert fill["state"]=="simulated_fill" and fill["research_only"]
+    assert c.post(URL,json=confirmation).json()==fill
+    assert provider.get_option_chain.call_count==2
+
+
+def test_positive_preview_cannot_silently_turn_research(dashboard):
+    c,provider=dashboard
+    key=c.post(URL,json=dict(TICKET,order_type="market")).json()["id"]
+    provider.get_option_chain.return_value=chain(1.20)
+    assert c.post(URL,json=dict(action="confirm_paper_research",id=key)).status_code==409
+    assert c.post(URL,json=dict(CONFIRM,id=key)).status_code==409
+    assert not c.get(BASE+"/orders").json()

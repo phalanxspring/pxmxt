@@ -43,17 +43,19 @@ def clock():
     return datetime.now(timezone.utc)
 
 
-def price(ticket, factory):
+def price(ticket, factory, *, research=False):
     now = clock()
     days = (ticket.expiration - exchange_date(now)).days
     if not 0 <= days <= 365 or not is_market_open(MarketCalendar.NYSE, now):
         raise HTTPException(409, "Paper session closed or invalid expiry")
     config = OpportunityDiscoveryRequest(
         strategies=(ticket.strategy,), quantity=ticket.quantity, min_dte=days, max_dte=days,
+        research_mode=research,
         limit=100, max_quote_age_seconds=15, commission_per_contract_per_leg=0.65,
     ).to_config()
     with _discovery_slot(factory) as service:
-        result = _validated(service.discover(ticket.symbol, config=config),
+        result = _validated(service.discover(ticket.symbol, config=config,
+                            requested_pair=(ticket.long_contract,ticket.short_contract)),
                             config, OpportunityDiscoveryResponse)
     now = clock()
     observation = result.quality.underlying_observation
@@ -77,10 +79,17 @@ def price(ticket, factory):
         credit = Decimal(str(sell.bid)) - Decimal(str(buy.ask))
         if not credit or (credit > 0) != (ticket.strategy in ("bull_put", "bear_call")):
             raise HTTPException(409, "Inconsistent premium")
+        if not leg.economics.positive_profit_possible:
+            raise HTTPException(409,"Paper policy: no_positive_profit")
         return dict(net_credit=str(credit), max_loss=leg.economics.net_max_loss,
+                    expected_net_pnl=leg.expected_net_pnl,
                     opening_fees=leg.commission_cost, buy_ask=buy.ask, sell_bid=sell.bid,
                     long_bid=buy.bid, short_ask=sell.ask, long_strike=buy.contract.strike, short_strike=sell.contract.strike,
                     oldest_observation=min(times).isoformat(), evaluated_at=now.isoformat())
+    if result.ranking_diagnostics and result.candidate_count==1:
+        for rejected in result.ranking_diagnostics.rejection_counts:
+            if rejected.count:
+                raise HTTPException(409,"Paper policy: "+rejected.reason.value)
     raise HTTPException(409, "No eligible match under paper policy")
 
 
@@ -89,8 +98,10 @@ def preview(ticket: Ticket, owner: Owner, session: Database, factory: Factory):
     return create_preview(ticket,owner,session,factory)
 
 
-def create_preview(ticket,owner,session,factory,limit_cents=None, day=False):
-    quote = price(ticket, factory)
+def create_preview(ticket,owner,session,factory,limit_cents=None, day=False, market_order=False):
+    if market_order and (day or limit_cents is not None):
+        raise HTTPException(422,"Conflicting paper terms")
+    quote = price(ticket, factory, research=day or market_order)
     if limit_cents is not None:
         direction = 1 if ticket.strategy in ("bull_put","bear_call") else -1
         if day:
@@ -106,6 +117,10 @@ def create_preview(ticket,owner,session,factory,limit_cents=None, day=False):
     key = str(uuid4())
     payload = dict(id=key, ticket=ticket.model_dump(mode="json"), quote=quote,
                    expires_at=(at + timedelta(seconds=30)).isoformat(), mode="paper")
+    if (day or market_order) and quote["expected_net_pnl"]<=0:
+        payload["research_only"] = True
+    if market_order:
+        payload["order_type"] = "market"
     if limit_cents is not None:
         payload["limit_cents"] = limit_cents
     if day:
@@ -121,6 +136,10 @@ def create_preview(ticket,owner,session,factory,limit_cents=None, day=False):
 
 @router.post("/orders/{order_id}")
 def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: Database, factory: Factory):
+    return confirm(order_id,owner,session,factory,research=False)
+
+
+def confirm(order_id,owner,session,factory,*,research):
     key = str(order_id)
     now = clock()
     prior = session.scalar(snapshots(owner, "paper_order", key, now).limit(1))
@@ -136,6 +155,8 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
     expiry = datetime.fromisoformat(payload["expires_at"])
     if now >= expiry:
         raise HTTPException(409, "Preview expired")
+    if bool(payload.get("research_only"))!=research:
+        raise HTTPException(409,"Research confirmation mismatch")
     ticket = Ticket.model_validate(payload["ticket"])
     if payload.get("day"):
         if now >= datetime.fromisoformat(payload["day_end"]):
@@ -149,15 +170,22 @@ def execute(order_id: UUID, confirmation: Confirmation, owner: Owner, session: D
             session.rollback()
         return revisit(owner, session, key, factory)
     session.rollback()  # Release the read transaction before provider I/O.
-    fresh = price(ticket, factory)
+    fresh = price(ticket, factory, research=research)
     at = clock()
     if not created <= at < expiry:
         raise HTTPException(409, "Preview expired")
     old = payload["quote"]
     if any(old[k] != fresh[k] for k in ("long_strike", "short_strike")):
         raise HTTPException(409, "Contract identity changed")
-    filled = (Decimal(fresh["net_credit"]) >= Decimal(old["net_credit"])
-              and fresh["max_loss"] <= old["max_loss"])
+    if payload.get("order_type")=="market":
+        # Repricing has already checked both executable sides, size and all
+        # paper-policy gates. The displayed preview is not a price guarantee.
+        if not 0 < fresh["max_loss"] <= OpportunityDiscoveryRequest().maximum_loss:
+            raise HTTPException(409,"Paper policy: excessive_maximum_loss")
+        filled = True
+    else:
+        filled = (Decimal(fresh["net_credit"]) >= Decimal(old["net_credit"])
+                  and fresh["max_loss"] <= old["max_loss"])
     receipt = dict(**payload, state="simulated_fill" if filled else "cancelled",
                    final_quote=fresh, processed_at=at.isoformat(),
                    fill_credit=fresh["net_credit"] if filled else None)
@@ -203,7 +231,7 @@ def revisit(owner, session, key, factory, cancel=False):
         return working_view(payload, now)
     if not cancel:
         try:
-            fresh = price(Ticket.model_validate(payload["ticket"]), factory)
+            fresh = price(Ticket.model_validate(payload["ticket"]), factory, research=bool(payload.get("research_only")))
         except HTTPException:
             return working_view(payload, clock())
         if (any(fresh[k] != payload["quote"][k] for k in ("long_strike", "short_strike"))

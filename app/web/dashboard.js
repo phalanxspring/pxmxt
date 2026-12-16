@@ -168,11 +168,15 @@
     watchBox.hidden=true
     $('exitAlerts').hidden=true
   }
-  async function privateRead(path,body,signal) {
+  async function privateRead(path,body,signal,explainPaper=false) {
     const headers={Authorization:'Bearer '+token}
     if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
     const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       credentials:'omit',redirect:'error',cache:'no-store',signal})
+    if (explainPaper && path==='paper' && response.status===409) {
+      const data=await response.json().catch(()=>null)
+      throw {status:409,detail:data?.detail}
+    }
     if (!response.ok) throw response.status
     return response.json()
   }
@@ -948,6 +952,7 @@
           add(group,'p','Short '+t.short_contract+' · Long '+t.long_contract)
           add(group,'p','Gross credit '+money(r.gross_credit)+' · Max loss before fees '+money(q.max_loss)+' · Actual fees unknown')
         } else {
+        if (r.research_only) add(group,'strong','Research simulation · Nonpositive expected P/L at preview','loss')
         add(group,'p','Filled '+stamp(r.processed_at)+' · Opening fees '+money(q.opening_fees)+' · Max loss at fill '+money(q.max_loss))
         add(group,'p','Long '+t.long_contract+' @ '+money(q.buy_ask)+' · Short '+t.short_contract+' @ '+money(q.sell_bid))
         }
@@ -968,29 +973,59 @@
       if (rows.length===20) button(paperBox,'More fills',()=>paperHoldings(page+1))
     } catch {if (version===paperGeneration) add(paperBox,'p','Unable to load paper fills.')}
   }
+  function paperProblem(error) {
+    const code=error?.status??error
+    const messages=new Map([
+      ['Paper policy: excessive_maximum_loss','Maximum loss exceeds $500 including opening fees. Check quantity and spread width.'],
+      ['Paper policy: insufficient_probability','Current net POP is below the 60% paper minimum.'],
+      ['Paper policy: insufficient_expected_net_pnl','Expected net P/L is no longer positive after paper fees.'],
+      ['Paper policy: insufficient_expected_return','Expected return no longer meets the paper minimum.'],
+      ['Paper policy: no_positive_profit','No positive profit remains after fees.'],
+      ['Invalid spread limit or risk','Limit must be inside the width and total risk including fees must be ≤ $500.'],
+      ['No eligible match under paper policy','Pair unavailable in the fresh scan. Check both quotes (15 s), volume ≥ 50, open interest ≥ 500 and leg spreads ≤ 15%.'],
+      ['Paper session closed or invalid expiry','Session closed or expiration unavailable.'],
+      ['Market closed','Market closed.'],
+      ['Unverified market observation','Underlying quote is delayed or unverified.'],
+      ['Stale market evidence','Quote older than 15 seconds or timestamp invalid. Wait for fresh prices.'],
+      ['Insufficient displayed liquidity or unsupported contract','Insufficient displayed size or unsupported contract.'],
+      ['Inconsistent premium','The current bid and ask do not produce a valid spread price.'],
+      ['Preview expired','Preview expired. Request a fresh preview.'],
+      ['Research confirmation mismatch','Review the warning and request a new paper preview.'],
+      ['Contract identity changed','Contract terms changed. Reopen the spread.']
+    ])
+    if (code===409) return messages.get(error.detail)||'Fresh quotes did not pass the paper checks.'
+    return ({403:'Paper access requires the paired login.',422:'Check ticket terms and quantity.',
+      429:'Scanner busy. Retry after the next refresh.',503:'Market data unavailable. Check System Health.'})[code]||
+      'Unable to retrieve a paper preview. Check the connection and retry.'
+  }
   function paperControls(t,order) {
     if (liveView) return
     const box=add(order,'section',null,'paperAction')
     order.querySelector('.ticketInputs').after(box)
+    const kind=add(add(box,'label','Paper order type'),'select')
+    add(kind,'option','Market · simulated').value='market'
+    add(kind,'option','Day limit').value='limit'
+    kind.onchange=()=>t.paperReset()
     const status=add(box,'p')
     status.setAttribute('role','status')
     let pending=false,done=false,preview=null,generation=0,expiry
     const submit=button(box,'Place paper trade',async()=>{
-      if (liveView || ticket!==t || pending || done || !t.valid || !t.liveQuotes || submit.disabled) return
+      if (liveView || ticket!==t || pending || done || !t.liveQuotes || submit.disabled) return
       const before=generation
       const confirming=!!preview
-      const body=confirming?{action:'confirm_paper_fill',id:preview.id}:{
+      const body=confirming?{action:preview.research_only?'confirm_paper_research':'confirm_paper_fill',id:preview.id}:{
         symbol:t.symbol,strategy:t.leg.strategy,expiration:t.leg.expiration,quantity:t.count.valueAsNumber,
-        long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,day:true,limit_cents:Math.round(t.limit.valueAsNumber*100)}
-      pending=submit.disabled=true
+        long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,
+        ...(kind.value==='market'?{order_type:'market'}:{day:true,limit_cents:Math.round(t.limit.valueAsNumber*100)})}
+      pending=submit.disabled=kind.disabled=true
       status.textContent=confirming?'Recording simulation…':'Checking fresh prices…'
       try {
-        const r=await privateRead('paper',body,AbortSignal.timeout(30000))
+        const r=await privateRead('paper',body,AbortSignal.timeout(30000),true)
         if (ticket!==t) return
         if (confirming) {
           done=true
           clearTimeout(expiry)
-          status.textContent=r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):r.state==='working'?'Working until '+stamp(r.day_end)+' · Check Holdings.':label(r.state)
+          status.textContent=(r.research_only?'Research simulation · ':'')+(r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):r.state==='working'?'Working until '+stamp(r.day_end)+' · Check Holdings.':label(r.state))
           if (['simulated_fill','working'].includes(r.state)) button(box,'View paper holdings',()=>show('Holdings'))
           return
         }
@@ -999,17 +1034,22 @@
           return
         }
         preview=r
-        status.textContent='Simulate '+r.ticket.quantity+' × '+label(r.ticket.strategy)+' at '+premium(r.limit_credit??r.quote.net_credit)+' or better · Fees '+money(r.quote.opening_fees)+' · Max loss at limit '+money(r.limit_loss??r.quote.max_loss)
-        submit.textContent='Confirm paper trade'
+        status.textContent='Simulate '+r.ticket.quantity+' × '+label(r.ticket.strategy)+(kind.value==='market'?' · Indicative ':' at ')+premium(r.limit_credit??r.quote.net_credit)+(kind.value==='market'?' · Repriced on confirmation · Fees ':' or better · Fees ')+money(r.quote.opening_fees)+(kind.value==='market'?' · Estimated max loss ':' · Max loss at limit ')+money(r.limit_loss??r.quote.max_loss)
+        if (r.research_only) {
+          add(status,'strong','Research only · Modeled expected P/L '+money(r.quote.expected_net_pnl)+
+            ' at current quotes after opening fees. This simulation can lose money.','loss')
+        }
+        submit.textContent=r.research_only?'Confirm research simulation':'Confirm paper trade'
         expiry=setTimeout(()=>t.paperReset('Preview expired.'),Math.max(0,Date.parse(r.expires_at)-Date.now()))
       } catch(e) {
         if (e===401) return disconnect()
-        if (confirming && e!==409) {
+        if (confirming && (e?.status??e)!==409) {
           done=true
           status.textContent='Confirmation uncertain. Check Paper orders before retrying.'
-        } else t.paperReset('No fill. Check the limit, session and fresh quotes.')
+        } else t.paperReset((confirming?'Not confirmed. ':'Preview unavailable. ')+paperProblem(e))
       } finally {
         pending=false
+        kind.disabled=done
         t.paperReady()
       }
     })
@@ -1027,8 +1067,11 @@
     t.paperReady=()=>{
       const reason=t.quotes?.length!==2?'Paper simulator supports vertical spreads only.':
         !t.liveQuotes?'Requires fresh streaming quotes.':
-        !t.valid||t.count.valueAsNumber>10||t.tif.value!=='Day'?'Use valid Day terms and 1–10 spreads.':''
-      hint.textContent=done?'':reason||'Simulation only · Day limit · Rechecks during live scans or manually in Holdings · $0.65 per leg per contract · Preview first'
+        !t.count.validity.valid||t.count.valueAsNumber>10?'Use 1–10 whole spreads.':
+        kind.value==='limit'&&(!t.valid||t.tif.value!=='Day')?'Use a valid limit and Day duration.':''
+      hint.textContent=done?'':reason||(kind.value==='market'?
+        'Simulation only · Ignores draft limit and duration. Buys at ask, sells at bid on confirmation. Price can worsen. $500 total risk cap, $0.65 per leg per contract.':
+        'Simulation only · Day limit · Rechecks during live scans or manually in Holdings · $0.65 per leg per contract · Preview first')
       submit.disabled=!!reason||pending||done||liveView
     }
   }
@@ -1168,11 +1211,12 @@
   }
   function orders(page=0) {
     load(paperPath+'/orders?offset='+page*20+(active==='Fills'?'&fills_only=true':''),rows=>{
-      note('Simulations only · Most recent first · Page '+(page+1))
+      note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
           r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
-          r.state==='manual_fill'?'—':premium(r.limit_credit??r.quote.net_credit),premium(r.fill_credit),label(r.state)]))
+          r.state==='manual_fill'?'—':r.order_type==='market'?'Market':premium(r.limit_credit??r.quote.net_credit),premium(r.fill_credit),
+          r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):(r.research_only?'Research · ':'')+label(r.state)]))
       if (page) button(results,'Previous',()=>orders(page-1))
       if (rows.length===20) button(results,'Next',()=>orders(page+1))
     })

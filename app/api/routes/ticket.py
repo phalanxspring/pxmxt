@@ -309,25 +309,34 @@ class PaperPreview(paper.Ticket):
     limit_cents: int = Field(strict=True,gt=0,le=100000000)
 
 
+class PaperMarket(paper.Ticket):
+    order_type: Literal["market"]
+
+
 class PaperAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["confirm_paper_fill","mark","recheck","cancel_day"]
+    action: Literal["confirm_paper_fill","confirm_paper_research","mark","recheck","cancel_day"]
     id: UUID
 
 
 @router.post("/paper")
-def paper_action(request: Request, body: PaperPreview | PaperAction, session: paper.Database,
+def paper_action(request: Request, body: PaperPreview | PaperMarket | PaperAction, session: paper.Database,
                  factory: paper.Factory, owner: str = Depends(paired)):
     """Paper-only adapter. The existing ledger owns preview expiry and idempotency."""
     if (not os.getenv("DASHBOARD_ORIGIN") or request.headers.get("origin")!=os.environ["DASHBOARD_ORIGIN"]
             or request.headers.get("x-dashboard")!="paper"
             or request.headers.get("content-type")!="application/json"):
         raise HTTPException(403)
+    if isinstance(body,PaperMarket):
+        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"order_type"}))
+        return paper.create_preview(ticket,owner,session,factory,market_order=True)
     if isinstance(body,PaperPreview):
         ticket = paper.Ticket.model_validate(body.model_dump(exclude={"limit_cents","day"}))
         return paper.create_preview(ticket,owner,session,factory,limit_cents=body.limit_cents,day=body.day)
     if body.action in ("recheck","cancel_day"):
         return paper.revisit(owner,session,str(body.id),factory,cancel=body.action=="cancel_day")
+    if body.action=="confirm_paper_research":
+        return paper.confirm(body.id,owner,session,factory,research=True)
     if body.action=="confirm_paper_fill":
         return paper.execute(body.id,paper.Confirmation(action=body.action),owner,session,factory)
     row = session.scalar(paper.snapshots(owner,"paper_order",str(body.id),paper.clock()).limit(1))
@@ -336,7 +345,7 @@ def paper_action(request: Request, body: PaperPreview | PaperAction, session: pa
     receipt = row.payload
     ticket = paper.Ticket.model_validate(receipt["ticket"])
     session.rollback()
-    quote = paper.price(ticket,factory)
+    quote = paper.price(ticket,factory,research=True)
     if any(quote[k]!=receipt["final_quote"][k] for k in ("long_strike","short_strike")):
         raise HTTPException(409)
     close_credit = quote["long_bid"]-quote["short_ask"]

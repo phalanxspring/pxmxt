@@ -254,6 +254,7 @@ class OpportunityDiscoveryService:
             OpportunityDiscoveryConfig()
         ),
         now: datetime | None = None,
+        requested_pair: tuple[str,str] | None = None,
     ) -> OpportunityDiscoveryResult:
         """Retrieve, evaluate, and rank spread candidates."""
 
@@ -261,7 +262,7 @@ class OpportunityDiscoveryService:
         if isinstance(config, SingleDiscoveryConfig):
             raise ValueError("Use standalone discovery for single legs")
         snapshot = self._prepare(symbol, config, now)
-        return self._spreads(config, snapshot, self._limits.max_pair_evaluations)
+        return self._spreads(config, snapshot, self._limits.max_pair_evaluations, requested_pair=requested_pair)
 
     def discover_all(self, symbol, *, config, allow_short=False):
         """Screen both families against one snapshot and one workload budget."""
@@ -279,9 +280,14 @@ class OpportunityDiscoveryService:
         spreads = self._spreads(config, snapshot, remaining, combined=True)
         return spreads, singles, config.strategies + strategies
 
-    def _spreads(self, config, snapshot, budget, *, combined=False):
+    def _spreads(self, config, snapshot, budget, *, combined=False, requested_pair=None):
         prepared, evaluated_at, scan_min = snapshot
         analytical_chain = prepared.chain
+        if requested_pair is not None:
+            # Restrict only after provider, resource and freshness checks. Paper
+            # revaluation must not depend on where unrelated spreads rank.
+            pair = [q for q in analytical_chain.contracts if q.contract.contract_symbol in requested_pair]
+            analytical_chain = analytical_chain.model_copy(update={"contracts":pair,"ingestion_report":None})
         quality_config = prepared.quality_config
         quality = summarize_opportunity_quality(prepared)
         contract_count = prepared.original_contract_count

@@ -515,3 +515,7 @@ L.139–147 compare entry price retention and timed exits, window duration, dela
 ### L.161–176 · QQQ probability stability
 
 L.161–168 store distinct observed prices and probabilities by opportunity and principal, calculate 30/120/300/900-second means, adaptive exponentially weighted estimates, dispersion, recent change, acceleration and drop flags. L.169–172 evaluate previous expiry outcomes and scenario dispersion, provide bounded facts to Qwen3-14B and penalize instability in low-maintenance management sorting. L.173–176 add timestamped Discovery plots, leg-level Holdings alerts, scan-term ticket metrics and prospective QQQ research. Original ranks and execution gates remain independent. Also preserve nested inspector menus and introduce an adjustable live entry-window metric across symbols.
+
+### Paper usability follow-up
+
+Add a paired paper Market simulation alongside Day limit, exact contract selection after chain validation, distinct research confirmation for nonpositive expected P/L and diagnostic feedback. Preserve immutable fills, working orders and broker execution boundaries.
