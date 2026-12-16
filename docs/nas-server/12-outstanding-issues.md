@@ -153,3 +153,9 @@ The independent shadow method measures short-horizon mark movement using the arc
 ### Paper execution limitations
 
 A displayed bid and ask with sufficient size on both legs is a conservative simulation. It cannot reconstruct package liquidity or reproduce a broker's fill timing or price improvement. There is no order queue priority, partial fill, reservation across concurrent streams, exchange routing or account reconciliation. Scans may omit original contracts. Day orders beyond the first eight outstanding for a ticker may require manual checks. No unattended broker polling is added. User-reported manual copies do not credit model success.
+
+### L.98 · Prospective validation required
+
+Verify the first scheduled qualified forecast, local Qwen response and matching Schwab daily bar during the next eligible session. A daily candle is a reference close, not an official settlement or fill. Revisions and corporate actions require separate reconciliation. The above/below model assumes continuous prices. Scoring below uses strict inequality. A tie is not a below event. Touch estimates are model paths, not validated prints. Missing 0DTE IV requires at least six consecutive returns with positive variation. Estimated VWAP uses changes in reported volume and sampled spot, not a trade tape. Gamma is unsigned, displayed size is not signed flow, and peer movement is a simple mean. Strike coverage depends on the existing chain window.
+
+No evidence of predictive advantage yet. Measure performance on unseen sessions, across regimes and time buckets, with session-clustered uncertainty and a frozen holdout before considering any promotion. Calibration rows overlap. The fixed GARCH coefficients, diffusion, IV time scaling and regularization are research assumptions. News is limited to available recent archived review headlines. Historical data are not used to invent prior live predictions.

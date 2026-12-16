@@ -140,7 +140,7 @@ def snapshot(prepared, result, market):
                          commission=getattr(item,"opportunity",item).commission_cost))
     names = sorted({leg["id"] for row in rows for leg in row["legs"]})
     checks = {name:benchmark(quotes[name],chain.underlying_price,at) for name in names}
-    return chain, dict(checks=checks, at=at.isoformat(), model="BS-v1", policy=POLICY.model_dump(mode="json"),
+    return chain, dict(spot_time=result.quality.underlying_observation.observed_at.isoformat(), checks=checks, at=at.isoformat(), model="BS-v1", policy=POLICY.model_dump(mode="json"),
                        original=prepared.original_contract_count, forecasts=rows)
 
 
@@ -194,7 +194,14 @@ class Collector:
     def record(self,db,slot,market,read):
         from fastapi import HTTPException
         try:
-            chain, data = snapshot(*read(),market)
+            from app.data.providers.schwab import research_volume
+            extra = {}
+            token = research_volume.set(extra)
+            try:
+                chain, data = snapshot(*read(),market)
+            finally:
+                research_volume.reset(token)
+            data.update(extra)
             if int(datetime.fromisoformat(data["at"]).timestamp())//PERIOD != slot:
                 raise ValueError("Observation outside sampling slot")
             previous = db.execute("SELECT payload,slot FROM samples WHERE slot<? AND payload IS NOT NULL ORDER BY slot DESC LIMIT 1",(slot,)).fetchone()

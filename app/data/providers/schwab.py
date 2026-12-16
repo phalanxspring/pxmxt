@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from datetime import date, datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 import math
@@ -32,6 +33,10 @@ from app.data.providers.schwab_metadata import (
     normalize_chain_metadata,
     normalize_contract_metadata,
 )
+
+
+# Optional capture within the scheduled chain request. No change to the public chain schema.
+research_volume = ContextVar("research_volume", default=None)
 
 
 class SchwabDataError(RuntimeError):
@@ -774,6 +779,12 @@ class SchwabMarketDataProvider:
             normalized_contract_count=len(contracts),
             rejected_quotes=tuple(rejected_quotes),
         )
+
+        capture = research_volume.get()
+        if capture is not None and symbol == "QQQ" and underlying:
+            shares = underlying.get("totalVolume")
+            if type(shares) is int and 0 <= shares < 10**12:
+                capture["share_volume"] = shares
 
         return OptionChain(
             underlying_symbol=symbol,

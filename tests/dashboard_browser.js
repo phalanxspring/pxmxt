@@ -102,6 +102,13 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/strike-forecast')) {
+      const at=Date.now()/1000
+      return Response.json({current:true,latest:{at,end:at+1200,until:at+240,day:'2026-12-14',
+        spot:501,median:502,regime:'mixed',review:{bias:'mixed',support:'pressure',challenge:'gamma'},
+        bands:{80:[495,508]},grid:[{strike:500,below:.4,above:.6,touch:.8}]},
+        history:[[at,501,502,null,[495,508]]]})
+    }
     if (url.startsWith('/dashboard/ai-research')) {
       const shadow={phase:'preopen',target:'2026-12-14',version:'qqq-5m-v1',cutoff:1780000000,
         sessions:22,samples:48,ready:1,groups:2,invalid:0,leaders:[],
@@ -757,6 +764,11 @@
     await tick()
     check(desk.textContent.includes('C500') && desk.textContent.includes('No verified settlement'),'reported expiry')
     layout('Trade outcomes')
+    nav('Closing Forecast')
+    await tick()
+    check(desk.textContent.includes('40.00%') && desk.textContent.includes('pressure') &&
+      desk.querySelector('.plots svg') && desk.textContent.includes('No scored closes'),'strike forecast')
+    layout('Closing Forecast')
     nav('AI Research')
     await tick()
     check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')

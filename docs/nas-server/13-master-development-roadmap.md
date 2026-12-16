@@ -485,3 +485,12 @@ Before any proposal to promote, require a locked prospective holdout of at least
 - L.81 applies shared table, alert, heading and panel treatments to history, notifications and risk views.
 - L.82 adds local layout controls for text, row spacing, panel widths and ranking height.
 - L.83 covers responsive Firefox regressions, isolated suite and release verification. No trading, inference, collection or database changes.
+
+### L.84–L.98 · QQQ strike research
+
+- L.84–85 record prospective regular-close forecasts alongside the existing five-minute archive. Add the selected spot observation time and optional cumulative QQQ share volume. Use a separate local research ledger and Schwab daily prices.
+- L.86–88 estimate a continuous log-price distribution using near-money same-day IV and a fixed-parameter GARCH proxy. Simulate 8,192 seeded Brownian bridge extrema for remaining-session touch probabilities.
+- L.89–91 measure momentum, sampled interval VWAP, peak option volume and unsigned gamma, displayed size imbalance, peer returns and regime. Unknown inputs stay unavailable in the display.
+- L.92–94 use regularized linear regression with a zero-centered Gaussian prior and a capped log-return adjustment after 20 scored sessions. Blend implied and historical variances equally until 20 paired sessions, then use inverse Brier losses with smoothing. The structured Qwen3-14B review is separate from numerical forecasts.
+- L.95–97 report prospective calibration, forecast history and ranges in Research → Closing Forecast. Show closing probabilities beside QQQ selections, separately from expiration metrics.
+- L.98 covers synthetic walk-forward and browser validation and shadow deployment. Prospective evaluation continues. Never promote based on in-sample fit or an individual trade.

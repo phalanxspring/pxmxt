@@ -156,6 +156,24 @@ async def model_lab(rank: int = 1, target: int = 50, stop: int = 50,
         _lab_slot.release()
 
 
+@router.get("/strike-forecast")
+def strike_forecast(claims: dict = Depends(get_current_user), full: bool = False):
+    from datetime import datetime, timezone
+    from app.services import strike_desk
+    from app.services.qqq_research import collector
+    try:
+        owner = owner_key(claims)
+    except ValueError:
+        raise HTTPException(403) from None
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    try:
+        data = strike_desk.report(collector.root,datetime.now(timezone.utc),full)
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
+    except Exception:
+        raise HTTPException(503,"Strike research unavailable") from None
+
+
 @router.get("/ai-research")
 def ai_dashboard(claims: dict = Depends(get_current_user), shadow_only: bool = False):
     from app.services.ai_research import research

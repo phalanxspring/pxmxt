@@ -17,6 +17,8 @@ async def hosted(scope, receive, send):
         from app.services.qqq_research import collector
         from app.services.ai_research import research as ai_worker
         from app.services.operations import operations
+        from app.services import strike_desk
+        strikes = asyncio.create_task(strike_desk.run())
         studies = asyncio.create_task(operations.run())
         worker = asyncio.create_task(monitor.run())
         research = asyncio.create_task(collector.run())
@@ -24,6 +26,9 @@ async def hosted(scope, receive, send):
         try:
             return await app(scope, receive, send)
         finally:
+            strikes.cancel()
+            with suppress(asyncio.CancelledError):
+                await strikes
             studies.cancel()
             with suppress(asyncio.CancelledError):
                 await studies
@@ -61,7 +66,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/strike-forecast", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

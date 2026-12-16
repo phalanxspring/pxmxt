@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Trade outcomes','Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -38,6 +38,7 @@
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
     Operations:'M4 19V5h16v14zM6 14l4-5 4 5 4-6',
+    'Closing Forecast':'M3 3v18h18M6 16l5-6 4 3 6-8',
     'AI Research':'M4 18V7h16v11H4zM8 11h8m-8 3h5M12 4v3',
     'Model Lab':'M3 20h18M5 17V9m5 8V4m5 13V7m5 10v-5',
     'Model Performance':'M3 3v18h18M6 16l5-6 4 3 6-8',
@@ -459,6 +460,7 @@
     add(caption,'h3',row.symbol+' · '+row.asset)
     add(caption,'strong',(row.quantity>0?'Long ':'Short ')+Math.abs(row.quantity)+' · Open P/L '+money(row.pnl),
       row.pnl>0?'gain':row.pnl<0?'loss':'')
+    if (row.root==='QQQ' && row.strike) strikeLabel(add(detail,'p',null,'ticketHint'),row.strike)
     const tools=add(detail,'div',null,'sectionTabs')
     tools.setAttribute('role','group')
     tools.setAttribute('aria-label','Selected position')
@@ -656,6 +658,8 @@
     reset()
     selectMode(false)
     token = ''
+    strikeCache=null
+    strikeDeadline=0
     paperHoldings()
     $('token').value = ''
     filters.replaceChildren()
@@ -2114,6 +2118,7 @@
     const detail=add(risk,'section')
     add(risk,'p','Estimates exclude slippage, exercise fees and early assignment. Short legs can be assigned independently.','ticketHint')
     const summary=add(broker,'p',null,'ticketHint')
+    if (data.symbol==='QQQ') strikeLabel(add(analysis,'p',null,'ticketHint'),leg.short_quote?.contract.strike ?? leg.strike)
     add(analysis,'h3','Expiration outcomes')
     const forecast=add(analysis,'section')
     const graph=add(analysis,'details')
@@ -2388,6 +2393,11 @@
     ticketMetric(metrics,'Max loss',Number.isFinite(loss)?money(loss):'Unlimited','loss')
     ticketMetric(metrics,'Max profit',Number.isFinite(profit)?money(profit):'Unlimited',profit>0?'gain':'loss')
     ticketMetric(metrics,'Break-even',profit>0?money(breakeven):'None')
+    if (t.symbol==='QQQ' && profit>0) {
+      ticketMetric(metrics,'Today’s shadow median − break-even','—')
+      metrics.lastElementChild.querySelector('b').dataset.breakEven=breakeven
+      paintStrikes()
+    }
     t.quick=metrics
     displayForecast(t,{cash,units,profit,loss,call,fees})
     add(t.detail,'h3','Local impact')
@@ -2449,10 +2459,16 @@
       })
       for (const group of groups) grid.append(group.body)
     }
-    const names=preview?[...columnNames,'Age']:columnNames
+    const names=preview?[...columnNames,'Age']:[...columnNames]
+    if (data.symbol==='QQQ') names.push('Close below · shadow')
     names.forEach((name,index)=>{
       const th=add(head,'th')
       th.scope='col'
+      if (name==='Close below · shadow') {
+        th.textContent=name
+        th.title='QQQ today · Short strike for spreads, contract strike for singles'
+        return
+      }
       const control=button(th,name,()=>{
         sort.dir=sort.index===index ? -sort.dir : [3,4,5,6,8,9].includes(index)?-1:1
         sort.index=index
@@ -2508,6 +2524,7 @@
         ageBadge(age,data.chain_as_of,data.quality.underlying_observation.observed_at,...quoteTimes(item))
         values.push(-Number(age.querySelector('.quoteAge')?.dataset.quoted))
       }
+      if (data.symbol==='QQQ') strikeLabel(cell('—'),leg.short_quote?.contract.strike ?? leg.strike,true)
       const more=body.insertRow()
       const td=more.insertCell()
       td.colSpan=names.length
@@ -2602,6 +2619,7 @@
       const order=button(action,'Place order',()=>openTicket(data,item,context?.[index],preview,suffix))
       order.className='placeOrder primary'
       order.setAttribute('aria-haspopup','dialog')
+      if (data.symbol==='QQQ') strikeLabel(add(details,'p',null,'ticketHint'),leg.short_quote?.contract.strike ?? leg.strike)
       if (feed?.qwen) {
         const box = add(details,'details',null,'explanation')
         add(box,'summary','Qwen explanation')
@@ -3068,6 +3086,140 @@
         s.leaders.map(r=>[label(r.strategy),r.dte,r.regime,r.days,r.matched,r.total,percent(r.coverage),
           percent(r.probability),percent(r.edge),percent(r.se)]),parent)
     }
+  }
+  // Shared private request for all rows on a page. Never apply an archived forecast to a ticket.
+  let strikeDeadline=0
+  function strikeLabel(node,k,compact=false) {
+    if (!(k>0)) return
+    node.dataset.barrier=k
+    node.dataset.compact=compact?'1':'0'
+    node.textContent='—'
+    if (strikeCache) paintBarrier(node)
+    refreshStrikes()
+  }
+  function refreshStrikes() {
+    if (!token || document.hidden || Date.now()<strikeDeadline) return
+    const login=token
+    strikeDeadline=Date.now()+30000
+    privateRead('strike-forecast',null,AbortSignal.timeout(7000))
+      .catch(()=>null).then(data=>{
+        if (login!==token) return
+        const f=data?.current && data.latest
+        strikeCache=f || null
+        paintStrikes()
+      })
+  }
+  let strikeCache=null
+  function paintStrikes() {
+    document.querySelectorAll('[data-barrier]').forEach(paintBarrier)
+    for (const node of document.querySelectorAll('[data-break-even]')) {
+      node.textContent=strikeCache && Date.now()<strikeCache.until*1000 ?
+        money(strikeCache.median-Number(node.dataset.breakEven)):'—'
+    }
+  }
+  function paintBarrier(el) {
+      const f=strikeCache
+      const valid=f && Date.now()<f.until*1000
+      const k=Number(el.dataset.barrier)
+      const r=valid && f.grid.find(row=>row.strike===k)
+      const info=r?'QQQ · '+f.day+' close · '+money(k)+' · Below '+percent(r.below)+
+        ' · Above '+percent(r.above)+' · Touch '+percent(r.touch)+' · Shadow estimate as of '+stamp(f.at*1000):
+        'QQQ close estimate unavailable for this strike'
+      el.title=info
+      const text=el.dataset.compact==='1'?(r?percent(r.below):'—'):info
+      if (el.textContent!==text) el.textContent=text
+  }
+  setInterval(()=>{
+    if (!token || !document.querySelector('[data-barrier]')) return
+    paintStrikes()
+    refreshStrikes()
+  },5000)
+  function drawClosing(data) {
+    const f=data.latest
+    const page=controller
+    setTimeout(async()=>{
+      if (!token || controller!==page || active!=='Closing Forecast') return
+      try {
+        const response=await privateRead('strike-forecast?full=true',null,AbortSignal.timeout(12000))
+        if (controller!==page || active!=='Closing Forecast') return
+        const panels=Array.from(results.querySelectorAll('.panel'))
+        const positions=panels.map(scrollPosition)
+        const focused=panels.indexOf(document.activeElement)
+        keepReading(results,'h2,.panel,.plots',()=>{
+          results.replaceChildren()
+          drawClosing(response)
+          results.querySelectorAll('.panel').forEach((panel,i)=>{
+            if (positions[i]) panel.scrollTo(...positions[i])
+            if (i===focused) panel.focus({preventScroll:true})
+          })
+        })
+        message('Closing Forecast updated.')
+      } catch (err) {
+        if (page!==controller) return
+        if (err===401) return disconnect()
+        message('Forecast refresh unavailable. Use Refresh forecast to retry.',true)
+      }
+    },60000)
+    add(results,'h2','QQQ · Closing forecast')
+    if (!f) return note('Waiting for a qualified regular-session QQQ sample. No previous close is substituted.')
+    const time=add(results,'p',null,'amber')
+    function freshness() {
+      if (!time.isConnected) return
+      const current=data.current && Date.now()<f.until*1000
+      time.textContent=(current?'Shadow forecast':'Historical · Stale')+' · '+stamp(f.at*1000)+
+        ' → '+stamp(f.end*1000)+' · No execution or ranking changes'
+      if (current) setTimeout(freshness,Math.min(30000,f.until*1000-Date.now()+1))
+    }
+    freshness()
+    stats({'QQQ at sample':money(f.spot),'Median close':money(f.median),
+      'Regime':label(f.regime),'Learned drift':f.learned?'Active':'Off · collecting'})
+    add(results,'h2','Strike probabilities · Regular close')
+    note('Touch covers the remaining session. Above and below assume a continuous price distribution. These estimates do not predict fills, assignment or later expirations.')
+    const rows=[...f.grid].sort((a,b)=>Math.abs(a.strike-f.spot)-Math.abs(b.strike-f.spot))
+    table(['Strike · nearest first','Below','Above','Touch','IV alone · below','Model gap'],
+      rows.map(r=>[money(r.strike),percent(r.below),percent(r.above),percent(r.touch),percent(r.implied),percent(r.dispersion)]))
+    const panel=results.lastElementChild
+    panel.classList.add('strikeHeat')
+    Array.from(panel.querySelectorAll('tbody tr')).forEach((tr,i)=>{
+      for (const [j,key] of ['below','above','touch'].entries())
+        tr.cells[j+1].style.backgroundColor='rgba(194,44,58,'+rows[i][key]*.55+')'
+    })
+    add(results,'h2','Qwen · Independent context')
+    note(f.review?label(f.review.bias)+' · Supporting factor — '+label(f.review.support)+
+      ' · Counterweight — '+label(f.review.challenge):'No verified model review for this sample.')
+    stats({'IV variance weight':percent(f.iv_weight),'Implied move · σ':percent(f.implied),'GARCH estimate · σ':percent(f.realized),
+      '15 min momentum':percent(f.momentum),'Peer move':percent(f.peers),
+      'Sampled VWAP':f.vwap==null?'—':money(f.vwap),'Displayed size imbalance':percent(f.pressure),
+      'Peak gamma strike':f.gamma==null?'—':money(f.gamma),'Peak option volume':f.volume_peak==null?'—':money(f.volume_peak)})
+    if (f.headlines?.length) {
+      const news=add(results,'details')
+      add(news,'summary','Archived headlines provided to Qwen')
+      for (const title of f.headlines) add(news,'p',title)
+    }
+    note('Unsigned gamma and displayed sizes cannot establish dealer direction or trade initiation. VWAP approximates interval prices using changes in cumulative share volume. Model gap compares the two volatility estimates’ below-strike probabilities.')
+    add(results,'h2','Closing ranges')
+    table(['Modeled interval','Lower','Upper'],Object.entries(f.bands).map(([n,v])=>[n+'%',money(v[0]),money(v[1])]))
+    const points=data.history.filter(r=>f.at-r[0]<7*3600).reverse()
+    if (points.length) {
+      const plot=add(results,'div',null,'plots')
+      add(plot,'h3','Spot (blue) · Median close (red) · 80% limits (gray)')
+      chart(plot,[r=>r[1],r=>r[2],r=>r[4][0],r=>r[4][1]].map((get,i)=>({
+        points:points.map(r=>[r[0]*1000,get(r)]),name:['Spot','Median','Lower','Upper'][i],
+        color:['#61ceff','#ff6262','#aaa','#aaa'][i],dash:i>1?'4 3':'none'})),
+        points[0][0]*1000,f.at*1000,true)
+      plot.querySelector('svg').setAttribute('aria-label','QQQ spot and projected close by forecast time, USD')
+    }
+    add(results,'h2','Prospective validation')
+    const s=data.scores
+    if (s) {
+      stats({'Sessions':s.days,'Forecasts':s.samples,'Median MAE':money(s.error),'Spot MAE':money(s.absolute),
+        RMSE:money(s.rmse),'Below Brier':s.brier.toFixed(4),'Spot Brier':s.baseline.toFixed(4),'80% coverage':percent(s.coverage)})
+      table(['Strike observations','Mean predicted below','Observed below'],
+        s.calibration.map(r=>[r[0],percent(r[1]),percent(r[2])]))
+      note('Up to 2,340 scored forecasts. Same-day samples overlap. The baseline carries spot to close. Lower errors are better.')
+    } else note('No scored closes yet. Reliability has not been established.')
+    table(['Forecast UTC','Spot','Median','Schwab daily close'],data.history.map(r=>[
+      stamp(r[0]*1000),money(r[1]),money(r[2]),r[3]==null?'Pending':money(r[3])]))
   }
   function researchAI() {
     add(filters,'button','Refresh research','primary')
@@ -3630,6 +3782,10 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
+    if (view==='Closing Forecast') {
+      button(filters,'Refresh forecast',()=>show(view))
+      return load('/dashboard/strike-forecast?full=true',drawClosing)
+    }
     if (view==='Trade outcomes') {
       button(filters,'Refresh',()=>show('Trade outcomes'))
       return load('/dashboard/holdings?history=true',data=>{

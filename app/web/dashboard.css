@@ -619,3 +619,4 @@ body[data-density=Compact]{--pad:6px}
 .signed .ticketNumbers>div{background:#17191c;border-color:var(--edge)}
 .signed .noticeList .panel,.signed .aiReport,.signed .researchLog{background:#101215;border:1px solid var(--edge)}
 .signed .noticeList .panel{border-left:3px solid var(--amber)}
+.strikeHeat{max-height:45svh;overflow:auto}.strikeHeat td{text-align:right;font-variant-numeric:tabular-nums}
