@@ -187,6 +187,18 @@ def evaluate(snapshot, previous, now):
             favorable = (contract[exit_side]-avg)*size > 0
             metrics["profit_window"] = pnl > 0 and favorable and available >= abs(size)
 
+        window = None
+        if not reason and root=="QQQ" and dte==0:
+            previous = old.get("exit_window") if old.get("signal")!="unavailable" else None
+            stamp = contract["at"]
+            if previous and not 0<=stamp-previous["at"]<=45:
+                previous = None
+            gain = (contract[exit_side]-avg)*size
+            metrics["narrowing"] = bool(previous and previous["open"] and stamp>previous["at"]
+                and (not metrics["profit_window"] or gain<=previous["gain"]*.75))
+            since = previous["since"] if previous and previous["open"] and metrics["profit_window"] else stamp
+            window = dict(at=stamp,since=since,gain=gain,open=metrics["profit_window"],
+                          seconds=int(stamp-since))
         signal, why = assess(metrics) if not reason else ("unavailable", reason)
         if metrics["related"] and signal != "unavailable":
             why += " Review the whole underlying group before changing any leg."
@@ -195,7 +207,7 @@ def evaluate(snapshot, previous, now):
         multiplier = (100 if option and isinstance(reference,dict) and reference.get("multiplier")==100
                       and reference.get("nonStandard") is False else None)
         rows.append(dict(symbol=h.symbol, root=root, asset=h.asset, quantity=size, average=avg,
-                         multiplier=multiplier,
+                         exit_window=window, multiplier=multiplier,
                          value=float(h.market_value) if h.market_value is not None else None, pnl=pnl, strike=strike,
                          expiry=option.expiration.isoformat() if option else None,
                          contract=contract, underlying=underlying, metrics=metrics, until=until,
@@ -319,8 +331,8 @@ class Monitor:
             if row["signal"] == "unavailable" or row["until"] <= now:
                 continue
             m = row["metrics"]
-            for kind in ("profit_window", "declining"):
-                if not m[kind]:
+            for kind in ("profit_window", "declining", "narrowing"):
+                if not m.get(kind):
                     continue
                 identity = (row["symbol"], row["quantity"], row["average"], kind)
                 current.add(identity)
@@ -343,9 +355,9 @@ class Monitor:
         state = "starting" if sel["running"] else "paused"
         result = dict(state=state, running=sel["running"], selected=public_id, suffix=sel["suffix"])
         result["events"] = self.events if full else []
-        result["count"] = sum(int(r["metrics"][kind]) for r in self.data.get("rows", [])
+        result["count"] = sum(int(r["metrics"].get(kind,False)) for r in self.data.get("rows", [])
                               if r["signal"] != "unavailable" and r["until"] > time.time()
-                              for kind in ("profit_window","declining"))
+                              for kind in ("profit_window","declining","narrowing"))
         if full and self.data:
             result.update(self.data)
             result["server_time"] = time.time()

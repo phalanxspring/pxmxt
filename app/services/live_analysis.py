@@ -74,6 +74,13 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and "timing" in context:
+        extra += ("Use management style and reaction delay in seconds when comparing 0DTE trades. "
+                  "Timing by original rank=[difficulty 0-100 lower easier, limit entry retention, "
+                  "target capture, timed exit EV dollars, median target window seconds, conditional loss reversal]. "
+                  "These are conditional scenarios, not observed fills. Null is unknown. Low maintenance favors "
+                  "robust exits. Expiration income weighs credit retention but consider assignment, early "
+                  "liquidation and loss size. Never claim guaranteed profit or alter numeric results. ")
     request = dict(
         model=MODEL, temperature=0, max_tokens=160 if context else 80,
         response_format={"type":"json_schema","json_schema":{

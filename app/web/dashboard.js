@@ -404,10 +404,11 @@
       const card=add(list,'article',null,'panel')
       card.dataset.reader=JSON.stringify([e.symbol,e.at,e.kind])
       const gain=e.kind==='profit_window'
-      add(card,'strong',gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
+      add(card,'strong',e.kind==='narrowing'?'Exit window narrowing · Review whole position':gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
       add(card,'p',e.symbol+' · '+watchTime(e.at)+' · '+(current?'Still detected':'Historical'))
       add(card,'p','Open P/L '+(e.previous==null?'':money(e.previous)+' → ')+money(e.pnl)+' · '+e.side+' '+money(e.price))
-      if (!gain) add(card,'p',e.why || 'P/L fell twice in succession or crossed from profit to zero or loss.')
+      if (e.kind==='narrowing') add(card,'p','Quoted leg gain fell by at least 25% or the profitable exit lost price or size support. Before fees.')
+      else if (!gain) add(card,'p',e.why || 'P/L fell twice in succession or crossed from profit to zero or loss.')
       if (e.giveback!=null) add(card,'p',e.giveback+'% of recent open profit lost at observation (capped at 100%)')
       if (e.ai && e.ai_reason) add(card,'p','Qwen focus at observation · '+label(e.ai_reason))
       if (e.related) add(card,'p','Individual leg only. Review all related positions together.','amber')
@@ -479,6 +480,9 @@
     const advice=add(detail,'div',null,'watchAdvice')
     add(advice,'strong','Python · '+watchLabels[row.signal])
     add(advice,'p',row.why)
+    if (row.signal!=='unavailable' && row.exit_window) add(advice,'p',
+      (m.narrowing?'Narrowing · ':'')+(row.exit_window.open?'Profitable exit observed over '+row.exit_window.seconds+' s':'No supported profitable exit')+
+      ' · Sampled leg quotes before fees. Check all legs together.')
     add(advice,'strong','Qwen · '+(watchLabels[row.ai] || (row.signal==='unavailable'?'Paused':'Unavailable for this sample')),'aiCell')
     if (row.ai && row.ai_reason) add(advice,'p','Qwen focus · '+label(row.ai_reason))
     if (row.signal!=='unavailable' && m.trend) add(advice,'p','Three-sample P/L trend · '+m.trend+
@@ -1066,6 +1070,7 @@
     }
     const leg=r=>r.item.opportunity||r.item
     const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
+      ease(b.info?.management,run.style)-ease(a.info?.management,run.style)||
       leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
       (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
     run.rankedPicks=ordered
@@ -1079,7 +1084,7 @@
     picks.hidden=!pool.size
     if (!pool.size) return
     add(picks,'h2','Qwen picks · '+run.symbol)
-    add(picks,'small','This scan · Up to 50 unique picks and selections · Current first, then net POP, expected P/L and pick count. Prior marks are view only.')
+    add(picks,'small','This scan · Up to 50 unique picks and selections · Current first, then management fit when modeled, net POP, expected P/L and pick count. Prior marks are view only.')
     let rank=0
     for (const r of run.rankedPicks) {
       const l=leg(r),selected=run.pin===r.key
@@ -1094,6 +1099,7 @@
       add(d,'p','Worthless '+percent(l.worthless_probability)+' · Max profit probability '+percent(l.max_profit_probability))
       add(d,'p','Qwen picks '+r.count+' · Expected P/L '+money(l.expected_net_pnl)+' · Max loss '+money(l.economics?.net_max_loss??l.maximum_loss)+' · '+stamp(r.data.chain_as_of))
       for (const q of quotes) add(d,'p',q.name+' · Bid '+money(q.bid)+' / Ask '+money(q.ask))
+      if (r.current) timingView(d,r.info?.management)
       button(d,'Open ticket',()=>{
         run.pin=r.key
         openTicket(r.data,r.item,r.info,r.preview)
@@ -1665,7 +1671,7 @@
             i===1 ? cell.querySelector('button').textContent!==old.line.cells[i].querySelector('button').textContent :
             cell.textContent!==old.line.cells[i].textContent)) row.line.classList.add('updated')
       } else if (previous.size) add(row.line.cells[1],'span','New','movement')
-      for (const sub of ['.plGraph','.explanation']) {
+      for (const sub of ['.plGraph','.explanation','.executionTiming']) {
         if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
       }
       // Paint the open graphs before restoring the inspector scroll offset.
@@ -1749,7 +1755,7 @@
     arm()
     try {
       const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include','X-Discovery-Details':'include',
-        ...(!run.intelligence ? {'X-Ticket-Details':'include'} : {}),
+        ...(!run.intelligence ? {'X-Ticket-Details':'include','X-Management-Style':run.style||managementStyles[0]} : {}),
         ...(run.qwen && !run.intelligence ? {'X-Research-Samples':'include'} : {}),
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
@@ -1816,6 +1822,7 @@
     ticket.status.textContent=reason+' · Stale · Last snapshot only · '+stamp(ticket.asOf)
     ticket.status.className='amber'
     ticket.mid.disabled=ticket.natural.disabled=true
+    ticket.timingPanel.replaceChildren()
     ticket.liveQuotes=false
     ticket.paperReset?.(reason)
     fillOutlook(ticket)
@@ -2120,6 +2127,7 @@
     add(risk,'p','Estimates exclude slippage, exercise fees and early assignment. Short legs can be assigned independently.','ticketHint')
     const summary=add(broker,'p',null,'ticketHint')
     if (data.symbol==='QQQ') strikeLabel(add(analysis,'p',null,'ticketHint'),leg.short_quote?.contract.strike ?? leg.strike)
+    const timingPanel=add(analysis,'section')
     add(analysis,'h3','Expiration outcomes')
     const forecast=add(analysis,'section')
     const graph=add(analysis,'details')
@@ -2136,7 +2144,7 @@
     add(analysis,'p','Your assumptions only. Unfilled orders earn zero. Extra cost is total slippage per share across legs, beyond modeled fees. Partial fills are excluded.','ticketHint')
     add(analysis,'h3','Qwen · Scan outlook')
     const ai=add(analysis,'div')
-    ticket={forecast,distribution,scenario,fill,slip,ai,dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
+    ticket={timingPanel,forecast,distribution,scenario,fill,slip,ai,dialog,key:opportunityKey(item),symbol:data.symbol,credit,count,limit,fee,balance,tif,
       mid,natural,market,status,outlook,impact,legs,detail,summary}
     paperControls(ticket,order)
     brokerPanel(broker,ticket)
@@ -2149,6 +2157,10 @@
     if (!item || data.symbol!==t.symbol || opportunityKey(item)!==t.key)
       return ticketUnavailable('Selected contracts left the rankings')
     const leg=item.opportunity || item
+    const openTiming=t.timingPanel.querySelector('details')?.open
+    t.timingPanel.replaceChildren()
+    timingView(t.timingPanel,info?.management)
+    if (openTiming && t.timingPanel.firstChild) t.timingPanel.firstChild.open=true
     const quotes=ticketQuotes(item,info)
     const complete=quotes.every(q=>Number.isFinite(q.bid)&&Number.isFinite(q.ask))
     const net=(side)=>quotes.reduce((sum,q)=>sum+(q.buy?1:-1)*
@@ -2430,7 +2442,40 @@
   wideDesk.addEventListener('change',()=>{
     for (const item of results.querySelectorAll('.rankDetail:not([hidden])')) item.expand(true)
   })
-  function rankGrid(data,preview) {
+  const managementStyles=['Low maintenance','Expiration income','Balanced','Active management','Momentum','Scalping']
+  function ease(m,style) {
+    if (!m?.selected || m.difficulty==null) return -Infinity
+    const r=m.selected
+    const robustness=100-m.difficulty
+    const value=50+50*Math.tanh(r.ev/m.risk)
+    const weight=({'Low maintenance':.7,'Expiration income':.6,Balanced:.45,
+      'Active management':.3,Momentum:.2,Scalping:.15})[style]??.7
+    return robustness*weight+value*(1-weight)
+  }
+  function timingView(parent,m) {
+    if (!m) return
+    const panel=add(parent,'details',null,'executionTiming')
+    const x=m.selected
+    add(panel,'summary','Execution difficulty · '+(m.difficulty==null?'Unavailable':m.difficulty+'/100')+
+        ' · '+m.delay+' s response')
+    add(panel,'p','QQQ 0DTE · '+m.paths+' simulated paths · '+m.seconds+' s horizon · Lower difficulty is easier. Original scan terms only.')
+    add(panel,'p','Target '+money(m.target)+' · '+(m.credit?'50% of opening credit after fees':'25% of entry cost')+
+      ' · Stop at 50% of risk. Exit at first trigger plus delay or at the horizon, whichever comes first.')
+    add(panel,'p','Target before stop '+percent(m.target_hit)+' · Median first window '+
+      (m.window==null?'unavailable':m.window+' s')+' · Loss after target if held '+percent(m.surrender)+
+      ' · Flat spot exit '+money(m.flat))
+    if (x) add(panel,'p','Delayed target capture '+percent(x.capture)+' · Positive exit '+percent(x.profit)+
+      ' · Timed EV '+money(x.ev)+' · Response past horizon '+percent(x.late))
+    else add(panel,'p','Insufficient time to model this response delay.','amber')
+    table(['Delay','Limit retained','Capture','Profit','Timed EV'],m.delays.map(d=>
+      [d.seconds+' s',percent(d.entry),percent(d.capture),percent(d.profit),money(d.ev)]),panel)
+    add(panel,'p','Entry sensitivity tests whether the original limit still crosses displayed prices. Exit scenarios assume immediate entry, constant IV and spread widths, and quoted size. They include modeled opening and closing fees. No fills are guaranteed.')
+    add(panel,'p','At most 30 minutes, ending at least five minutes before the close. Windows are capped by this horizon. Broker liquidation may occur earlier. Expiration is separate. '+(m.credit?
+      'Keeping the credit requires the appropriate expiry outcome. Short legs can be assigned independently.':'An in-the-money option can be exercised. Check funding and broker deadlines.'),'amber')
+  }
+  function rankGrid(data,preview,context) {
+    const timed=context?.some(x=>x.management)
+    const style=feed?.style||managementStyles[0]
     const stage=add(results,'div',null,'scanStage')
     const region = add(stage,'div',null,'rankRegion')
     const inspector=add(stage,'aside',null,'tradeInspector')
@@ -2444,7 +2489,7 @@
     const grid = add(region,'table',null,'rankGrid')
     grid.setAttribute('aria-label','Ranked opportunities')
     const head = grid.createTHead().insertRow()
-    const sort = feed ? (feed.sort ??= {index:0,dir:1}) : {index:0,dir:1}
+    const sort = feed?.sort || {index:timed?-1:0,dir:1}
     const groups = []
     function reorder() {
       const {index,dir} = sort
@@ -2454,6 +2499,7 @@
         else th.removeAttribute('aria-sort')
       }
       groups.sort((a,b)=>{
+        if (index===-1) return b.ease-a.ease || a.values[0]-b.values[0]
         const x=a.values[index], y=b.values[index]
         if (x==null || y==null) return (x==null)-(y==null)
         return dir*(typeof x==='string'?x.localeCompare(y):x-y) || a.values[0]-b.values[0]
@@ -2462,6 +2508,7 @@
     }
     const names=preview?[...columnNames,'Age']:[...columnNames]
     if (data.symbol==='QQQ') names.push('Close below · shadow')
+    if (timed) names.push('Difficulty')
     names.forEach((name,index)=>{
       const th=add(head,'th')
       th.scope='col'
@@ -2471,6 +2518,7 @@
         return
       }
       const control=button(th,name,()=>{
+        if (feed) feed.sort=sort
         sort.dir=sort.index===index ? -sort.dir : [3,4,5,6,8,9].includes(index)?-1:1
         sort.index=index
         reorder()
@@ -2489,7 +2537,8 @@
       const rank=index+1
       const values=[rank,leg.strategy,leg.expiration,leg.net_probability_of_profit,
         leg.worthless_probability,leg.max_profit_probability,unbounded?Infinity:profit,loss,leg.expected_net_pnl,0]
-      const group={body,values}
+      const m=context?.[index]?.management
+      const group={body,values,ease:ease(m,style)}
       groups.push(group)
       const cell=(value,cls)=>add(tr,'td',value,cls)
       cell('#'+rank,'rankNumber')
@@ -2526,6 +2575,11 @@
         values.push(-Number(age.querySelector('.quoteAge')?.dataset.quoted))
       }
       if (data.symbol==='QQQ') strikeLabel(cell('—'),leg.short_quote?.contract.strike ?? leg.strike,true)
+      if (timed) {
+        values[names.length-1]=m?.difficulty
+        cell(m?.difficulty==null?'—':m.difficulty+'/100')
+        if (m?.difficulty!=null) add(strategy,'span','Difficulty '+m.difficulty+'/100','strikes')
+      }
       const more=body.insertRow()
       const td=more.insertCell()
       td.colSpan=names.length
@@ -2579,6 +2633,8 @@
     received.dateTime=retrievalTime(data)
     add(intro,'span',(data.scanned_strategies?'Scanned '+data.scanned_strategies.length+' strategies · ':'')+
       'Ranked by '+(data.scanned_strategies?mixedMetric[data.profile]:label(data.profile)))
+    if (context?.some(x=>x.management)) add(intro,'span',(feed?.style||managementStyles[0])+
+      ' · Shadow order by ease and timed return. # is original rank. Unmodeled rows follow.')
     const guide=add(intro,'details')
     add(guide,'summary','Probability guide')
     add(guide,'p','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
@@ -2601,7 +2657,7 @@
       }
     }
     if (!data.opportunities.length) add(results,'p','No eligible opportunities returned for these filters.','rankRegion emptyScan')
-    const grid = data.opportunities.length ? rankGrid(data,preview) : null
+    const grid = data.opportunities.length ? rankGrid(data,preview,context) : null
     data.opportunities.forEach((item,index) => {
       const leg = item.opportunity || item
       const details = grid.append(item,index)
@@ -2627,6 +2683,7 @@
         add(box,'summary','Qwen explanation')
         add(box,'p','Waiting for this snapshot’s review…','pending')
       }
+      timingView(details,context?.[index]?.management)
       if (feed) plotRow(details,context?.[index],feed,data,preview)
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
         ' · Commission '+money(leg.commission_cost)+' · Expected return on risk '+percent(leg.expected_return_on_risk))
@@ -3139,6 +3196,14 @@
   function decisionResults(data) {
     const b=data.study
     add(results,'h2','QQQ · Decision desk')
+    const sampling=data.sampling
+    if (sampling) {
+      add(results,'h3','QQQ · Forward quote replay')
+      note('Latest batch '+(sampling.latest?stamp(sampling.latest*1000):'pending')+
+        ' · 15 s sampling · 120 s reaction · '+sampling.matched+' of '+sampling.total+' complete cases across '+sampling.days+' sessions')
+      note('Target capture · Predicted '+percent(sampling.predicted)+' · Observed quotes '+percent(sampling.observed)+
+        ' · Brier '+(sampling.brier?.toFixed(4)??'pending')+' · Quotes only, no verified fills.')
+    }
     if (!b) return note('Waiting for the next qualified regular-session QQQ scan. Execution disabled.')
     const status=add(results,'p',null,'amber')
     const p=data.portfolio
@@ -3196,6 +3261,7 @@
       add(card,'p','Raw POP '+percent(r.raw)+' · Disagreement '+percent(r.gap)+' · Prior scored sessions '+(r.prior?.days||0))
       if (r.matched) add(card,'p','Similar historical five-minute marks · '+r.matched.days+' days · Coverage '+
         percent(r.matched.coverage)+' · Positive '+percent(r.matched.probability))
+      timingView(card,r.management)
       table(['Scenario','POP','EV','99% VaR','99% ES'],Object.entries(r.scenarios).map(([k,v])=>
         [k,percent(v.pop),money(v.ev),money(v.var),money(v.es)]),card)
       table(['Leg','IV','IV − SVI','Volume','OI','Buy / sell','Tree gap'],r.legs.map((l,i)=>
@@ -3779,7 +3845,7 @@
       url.searchParams.set(name,name==='minimum_probability_of_profit'?(value/100).toFixed(4):String(value))
     }
     saved.session=state
-    background={symbol:prior.symbol,url:url.pathname+url.search,qwen:prior.qwen,
+    background={symbol:prior.symbol,style:prior.style,url:url.pathname+url.search,qwen:prior.qwen,
       picks:prior.picks,pin:prior.pin,sort:prior.sort,expiration:prior.expiration}
     stalePicks(background)
     readFeed(background)
@@ -3922,6 +3988,8 @@
       }
       dte.value = '0'
       field('Rank by','profile',['high_probability_income','balanced','maximum_expected_value'])
+      field('Management style','management',managementStyles)
+      filters.elements.management.parentElement.className='managementStyle'
       const advanced = settings()
       const tools = add(advanced,'div',null,'filterTools')
       const toggle = add(tools,'label',null,'qwenSwitch')
@@ -3992,7 +4060,7 @@
   function startDiscovery(symbol,suffix) {
     $('stopLive').disabled = false
     message('Connecting to live discovery for '+symbol+'…')
-    feed = {symbol,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
+    feed = {symbol,style:filters.elements.management.value,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
     readFeed(feed)
   }
   filters.onsubmit = event => {
@@ -4005,6 +4073,7 @@
     if (active==='Discovery') {
       const symbol = args.get('symbol').trim().toUpperCase()
       args.delete('symbol')
+      args.delete('management')
       const pop = 'minimum_probability_of_profit'
       args.set(pop,(Number(args.get(pop))/100).toFixed(4))
       args.set('min_dte','0')

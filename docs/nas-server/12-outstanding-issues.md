@@ -169,3 +169,7 @@ The execution study is a coarse per-strategy full-fill cohort with a Wilson inte
 Portfolio scenarios require current monitored inventory, supported QQQ contracts and adequate history for any included peer equities. They exclude unsupported positions rather than silently treating those positions as flat. Quantity comparisons test a hypothetical ES budget only. The roll comparison requires a possible matched vertical, considers later expirations already on the shortlist and excludes closing commissions. Existing deterioration alerts remain advisory.
 
 Score comparisons by session with repeated snapshots clustered. Evaluate a frozen future holdout, coverage, turnover, fill bias and distinct stressed regimes before considering any use in live ranking. No additional data providers, external broker collection or restart are implied by this development checkpoint.
+
+### L.160 · Pending forward validation
+
+Before deployment, 143 retained QQQ frames lacked spot_time. Never manufacture this timestamp or count replay as prospective observation. Verify fresh captures, daily-bar settlement, committee review and delayed target coverage after regular sessions. Quotes do not identify queue position or actual fills. Sub-15-second effects are simulations. Fixed volatility, constant widths, capped windows and immediate entry limit interpretation. Missing or gapped replay remains unscored. No automatic promotion. Optional external carry, expanded breadth and broker fill inputs remain unconfigured.

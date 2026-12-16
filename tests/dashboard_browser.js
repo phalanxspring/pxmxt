@@ -236,6 +236,7 @@
     layout('settings')
     check(form.elements.strategies.value==='all_strategies' &&
       form.elements.strategies.querySelector('[value=short_call]').disabled,'default strategies')
+    check(form.elements.management.value==='Low maintenance','management default')
     check(form.elements.max_dte.value==='0','today default')
     form.elements.max_dte.value='7'
     form.requestSubmit(activeSubmit(form))

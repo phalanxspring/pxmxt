@@ -12,6 +12,7 @@ from statistics import mean
 
 import numpy as np
 
+from app.analytics import management
 from app.analytics import desk_models as models
 from app.analytics.exit_paths import simulate
 from app.analytics.research_models import surface
@@ -169,8 +170,21 @@ def build(db,root,sample,slot,now):
                     cache[name] = leg_info(quotes[name],at,chain.underlying_price,curve,
                                            policy["risk_free_rate"],fitted)
                 legs.append(dict(cache[name],units=100*x["side"]))
-            rows.append(analyze(row,legs,chain.underlying_price,slot,calibration,flow,context,
-                                fills.get(row["strategy"],{})))
+            candidate = analyze(row,legs,chain.underlying_price,slot,calibration,flow,context,
+                                fills.get(row["strategy"],{}))
+            if candidate["expiry"]==day:
+                inputs = [dict(kind=l["kind"],iv=l["iv"],strike=l["strike"],side=x["side"],
+                               bid=q.bid_size,ask=q.ask_size,bid_price=q.bid,ask_price=q.ask)
+                          for l,x in zip(legs,row["legs"]) for q in [quotes[x["id"]]]]
+                seconds = (get_market_session(MarketCalendar.NYSE,exchange_date(at)).market_close-at).total_seconds()
+                timing = management.model(chain.underlying_price,inputs,legs[0]["t"],seconds-300,
+                                          row["commission"],1,legs[0]["rate"],policy["dividend_yield"])
+                candidate["management"] = timing
+                if not timing or not timing["selected"]:
+                    candidate["failures"].append("timing unavailable")
+                elif timing["selected"]["ev"]<=0:
+                    candidate["failures"].append("nonpositive timed exit scenario")
+            rows.append(candidate)
         except (ValueError,KeyError,ArithmeticError):
             continue
     rows.sort(key=lambda r:(-r["score"],r["rank"]))
@@ -197,14 +211,19 @@ def build(db,root,sample,slot,now):
 async def committee(body):
     inputs = [{key:r[key] for key in ("rank","strategy","pop","gap","ev","risk","es","size","failures")}
               for r in body["rows"]]
+    for entry,r in zip(inputs,body["rows"]):
+        m = r.get("management")
+        if m and m["selected"]:
+            entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
+        entry["failures"] = len(entry["failures"])
     ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
     evidence_only = dict(rows=inputs,regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
     analyst = await ai.ask("desk_analyst",
-        "Compare only eligible shadow cases. Select zero if evidence is insufficient. Never recommend execution.",
+        "Compare only zero-failure shadow cases. Prefer low maintenance. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
     skeptic = await ai.ask("desk_skeptic",
-        "Blind challenge. Identify the strongest reason to reject a comparison and veto one rank, or zero.",
+        "Blindly check timing (difficulty, simulated capture, timed EV) and expiration risks. Identify the strongest reason to reject a comparison and veto one rank, or zero.",
         evidence_only,dict(veto=ai.option([0]+[r["rank"] for r in inputs]),
                            concern=ai.option(["tail","calibration","liquidity","model disagreement","uncertain"])))
     return dict(**analyst,**skeptic,comparison=0 if analyst["rank"]==skeptic["veto"] else analyst["rank"])
@@ -295,7 +314,12 @@ def exposure(root,slot,body,watch,now,budget,chosen):
 
 
 def report(root,now,watch,budget,rank):
+    from app.services.execution_watch import report as watch_report
     result = dict(state="waiting",execution_allowed=False,decision="No qualifying trade")
+    try:
+        result["sampling"] = watch_report(root,now)
+    except (ValueError,sqlite3.Error,KeyError):
+        result["sampling"] = None
     if not (root/FILE).is_file():
         return result
     with closing(reader(root/FILE)) as db:

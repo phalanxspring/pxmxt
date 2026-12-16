@@ -17,7 +17,8 @@ async def hosted(scope, receive, send):
         from app.services.qqq_research import collector
         from app.services.ai_research import research as ai_worker
         from app.services.operations import operations
-        from app.services import strike_desk, decision_desk
+        from app.services import strike_desk, decision_desk, execution_watch
+        sampling = asyncio.create_task(execution_watch.run())
         decisions = asyncio.create_task(decision_desk.run())
         strikes = asyncio.create_task(strike_desk.run())
         studies = asyncio.create_task(operations.run())
@@ -27,6 +28,9 @@ async def hosted(scope, receive, send):
         try:
             return await app(scope, receive, send)
         finally:
+            sampling.cancel()
+            with suppress(asyncio.CancelledError):
+                await sampling
             decisions.cancel()
             with suppress(asyncio.CancelledError):
                 await decisions

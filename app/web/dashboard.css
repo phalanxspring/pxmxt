@@ -620,3 +620,12 @@ body[data-density=Compact]{--pad:6px}
 .signed .noticeList .panel,.signed .aiReport,.signed .researchLog{background:#101215;border:1px solid var(--edge)}
 .signed .noticeList .panel{border-left:3px solid var(--amber)}
 .strikeHeat{max-height:45svh;overflow:auto}.strikeHeat td{text-align:right;font-variant-numeric:tabular-nums}
+.executionTiming{margin:10px 0;padding:8px;border:1px solid var(--edge);background:#111317;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.executionTiming .panel{overflow:auto;max-width:100%}
+.executionTiming summary{color:var(--ink)}
+@container(min-width:1100px){
+  #filters.discoveryControls{grid-template-columns:minmax(80px,.7fr) minmax(145px,1fr) minmax(130px,1fr) minmax(160px,1fr) minmax(160px,1fr) auto auto}
+}
+@container(min-width:856px) and (max-width:1099px){
+  .managementStyle{grid-row:2;grid-column:1/3}
+}

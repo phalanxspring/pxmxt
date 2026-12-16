@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
+from app.analytics import management
 from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
@@ -118,6 +119,15 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 try:
                     details = await run_in_threadpool(discovery_context.describe,
                         preview_service.review_chain, result, params)
+                    style = getattr(connection,"headers",{}).get("x-management-style","Low maintenance")
+                    if style not in management.STYLES:
+                        style = "Low maintenance"
+                    if preview is None and symbol=="QQQ":
+                        try:
+                            await run_in_threadpool(management.attach,details,result,params,style)
+                        except (ArithmeticError,ValueError,KeyError,TypeError,AttributeError):
+                            for d in details:
+                                d.pop("management",None)
                     if with_analysis:
                         candidates = live_analysis.evidence(result)
                         names = {name for row in candidates for name in row.contracts}
@@ -129,6 +139,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                             except (OSError,ValueError,KeyError,TypeError,AttributeError):
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
+                        if any(d.get("management") for d in details):
+                            context.update(management.briefing(details,style))
                     frame["details"] = details
                 except Exception:
                     context = None
@@ -138,6 +150,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             if with_analysis:
                 frame.update(snapshot_id=uuid4().hex,
                              analyzing=bool(result.opportunities and deadline > time.time()))
+            if preview is None and include_context:
+                frame["valid_for"] = max(0,min(frame["valid_for"],deadline-time.time()))
             yield _event(frame)
             rows = ()
             if frame.get("analyzing"):
