@@ -519,3 +519,7 @@ L.161–168 store distinct observed prices and probabilities by opportunity and 
 ### Paper usability follow-up
 
 Add a paired paper Market simulation alongside Day limit, exact contract selection after chain validation, distinct research confirmation for nonpositive expected P/L and diagnostic feedback. Preserve immutable fills, working orders and broker execution boundaries.
+
+### Qwen recovery extension
+
+Recover missed Decision Desk and Closing Forecast model passes from frozen evidence. Keep retrospective outputs in AI Research separate from contemporaneous commentary, candidate eligibility, notifications, scoring and execution. No trading permission changes.

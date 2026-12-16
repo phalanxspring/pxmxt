@@ -213,7 +213,7 @@ def build(db,root,sample,slot,now):
                           get_market_session(MarketCalendar.NYSE,exchange_date(at)).market_close.timestamp()))
 
 
-async def committee(body):
+def committee_inputs(body):
     inputs = [{key:r[key] for key in ("rank","strategy","pop","gap","ev","risk","es","size","failures")}
               for r in body["rows"]]
     for entry,r in zip(inputs,body["rows"]):
@@ -223,13 +223,22 @@ async def committee(body):
         if m and m["selected"]:
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
         entry["failures"] = len(entry["failures"])
-    ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
-    evidence_only = dict(rows=inputs,regime=body["context"]["hmm"],
+    return dict(rows=inputs,regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
-    analyst = await ai.ask("desk_analyst",
+
+
+async def committee(body):
+    return await review_inputs(committee_inputs(body))
+
+
+async def review_inputs(evidence_only, *, retrospective=False):
+    inputs = evidence_only["rows"]
+    ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
+    prefix = "Retrospective replay. Use only the supplied frozen evidence. " if retrospective else ""
+    analyst = await ai.ask("backfill" if retrospective else "desk_analyst",prefix+
         "Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
-    skeptic = await ai.ask("desk_skeptic",
+    skeptic = await ai.ask("backfill" if retrospective else "desk_skeptic",prefix+
         "Blindly check timing (difficulty, simulated capture, timed EV) and expiration risks. Identify the strongest reason to reject a comparison and veto one rank, or zero.",
         evidence_only,dict(veto=ai.option([0]+[r["rank"] for r in inputs]),
                            concern=ai.option(["tail","calibration","liquidity","model disagreement","uncertain"])))

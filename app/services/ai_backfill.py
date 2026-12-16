@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime
 import gzip
 import json
+import math
 import os
 import re
 import sqlite3
@@ -58,7 +59,7 @@ def checked(db,scope,key):
     # A malformed historical record must not block every later sample.
     try:
         yield
-    except (KeyError,IndexError,TypeError,ValueError,ArithmeticError,EOFError,gzip.BadGzipFile,zlib.error):
+    except (AttributeError,KeyError,IndexError,TypeError,ValueError,ArithmeticError,EOFError,gzip.BadGzipFile,zlib.error):
         db.execute("INSERT OR IGNORE INTO invalid VALUES(?,?)",(scope,key))
 
 
@@ -118,6 +119,53 @@ def index_discovery(db,who,session,now):
         advance(db,who,sample.id)
 
 
+REPLAYS = ("decision_desk","closing_forecast")
+
+
+def index_replays(root,db,now):
+    """Read only archived model inputs, never live reviews or realized outcomes."""
+    from app.services import decision_desk, strike_desk
+    sources = (
+        ("decision_desk",decision_desk.FILE,"studies","review",decision_desk.committee_inputs),
+        ("closing_forecast",strike_desk.FILE,"predictions","comment",strike_desk.comment_inputs),
+    )
+    for kind,file,table,column,extract in sources:
+        path = root/file
+        if not path.is_file():
+            continue
+        # Leave a full extra slot for live inference and its commit. The
+        # original workers only write within their short observation windows.
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=1)) as source:
+            records = source.execute(f"""SELECT slot,CASE WHEN {column} IS NULL THEN body END
+                FROM {table} WHERE slot>? AND slot<? ORDER BY slot LIMIT 40""",
+                (cursor(db,kind),int(now)//ai.PERIOD-1)).fetchall()
+        with db:
+            for slot,raw in records:
+                key = f"{kind}-{slot}"
+                if raw is not None:
+                    with checked(db,"qqq",key):
+                        body = json.loads(raw)
+                        if kind=="decision_desk":
+                            observed = datetime.fromisoformat(body["at"])
+                            if observed.utcoffset() is None:
+                                raise ValueError("Missing time zone")
+                            at = observed.timestamp()
+                            deadline = body["until"]
+                        else:
+                            at = body["at"]
+                            deadline = min(body["end"],at+ai.PERIOD)
+                        if not (math.isfinite(at) and int(at)//ai.PERIOD==slot
+                                and math.isfinite(deadline) and deadline<now):
+                            raise ValueError("Invalid archived observation")
+                        if kind!="decision_desk" or body["rows"]:
+                            evidence = extract(body)
+                            if len(json.dumps(evidence.get("inputs",evidence),allow_nan=False,
+                                              separators=(",",":")))>14000:
+                                raise ValueError("Oversized archive")
+                            enqueue(db,"qqq",key,at,dict(kind=kind,at=at,symbol="QQQ",evidence=evidence))
+                advance(db,kind,slot)
+
+
 def index(root,now):
     from app.database.connection import SessionLocal
     who = owner()
@@ -127,6 +175,7 @@ def index(root,now):
         if who:
             with db, SessionLocal() as session:
                 index_discovery(db,who,session,now)
+        index_replays(root,db,now)
 
 
 def next_job(root,now):
@@ -137,13 +186,18 @@ def next_job(root,now):
         return None
     scope,key,details = row
     job = json.loads(details)
-    if scope=="qqq":
+    if scope=="qqq" and job["kind"] not in REPLAYS:
         with closing(ai.ledger(root)) as reports:
             job["memory"] = ai.summarize(reports,job["at"])
     return scope,key,job
 
 
 async def evaluate(job):
+    if job["kind"] in REPLAYS:
+        from app.services import decision_desk, strike_desk
+        module = decision_desk if job["kind"]=="decision_desk" else strike_desk
+        review = await module.review_inputs(job["evidence"],retrospective=True)
+        return dict(model=model_for("backfill"),retrospective=True,review=review)
     if job["kind"]!="discovery":
         return await ai.process(job)
     rows = job["rows"]
@@ -180,13 +234,18 @@ def status(root):
             count(CASE WHEN completed IS NULL AND attempts>0 THEN 1 END)
             FROM jobs WHERE scope IN ('qqq',?)""",(who,)).fetchone()
         skipped = db.execute("SELECT count(*) FROM invalid WHERE scope IN ('qqq',?)",(who,)).fetchone()[0]
+        recovery = {}
+        for kind in REPLAYS:
+            count,done_count = db.execute("""SELECT count(*),count(completed) FROM jobs
+                WHERE scope='qqq' AND key GLOB ?""",(kind+"-*",)).fetchone()
+            recovery[kind] = dict(completed=done_count,pending=count-done_count)
         recent = []
         for at,completed,details,result in db.execute("""SELECT observed,completed,details,result
                 FROM jobs WHERE scope IN ('qqq',?) AND completed IS NOT NULL
                 ORDER BY completed DESC LIMIT 20""",(who,)):
             job,report = json.loads(details),json.loads(result)
             recent.append(dict(at=at,completed=completed,kind=job["kind"],symbol=job["symbol"],
-                stale=job.get("stale",False),legacy=job.get("legacy",False),model=report["model"],
+                replay=report.get("review"),stale=job.get("stale",False),legacy=job.get("legacy",False),model=report["model"],
                 rows=report.get("rows",[]),pick=report.get("pick"),regime=report.get("regime"),
                 focus=report.get("focus",report.get("theme"))))
-    return dict(skipped=skipped,pending=total-done,completed=done,retrying=retry,recent=recent)
+    return dict(recovery=recovery,skipped=skipped,pending=total-done,completed=done,retrying=retry,recent=recent)

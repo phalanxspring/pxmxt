@@ -181,3 +181,7 @@ At 09:50 Eastern on Dec 16, five QQQ scans covered 125 observations and 69 disti
 ### Paper simulation boundaries · 2026-12-16
 
 The old generic preview message did not retain a cause per attempt. Do not infer why a particular historical preview failed. In an isolated archive replay some pairs remained ineligible before ranking. Market simulation uses displayed prices and size with no actual execution, queue priority or slippage model. Unavailable quotes remain unavailable. Manual Schwab copies represent reported executions only, without a broker cross-check or performance credit.
+
+### Historical review limits
+
+A replay cannot recreate an unrecorded scan or recover a missing source forecast. It produces a new interpretation using the configured research model. Lost network responses can cause a second inference request, but only one completion is retained per source slot. Long outages may take time to drain. The original live review fields remain blank when live inference was unavailable.

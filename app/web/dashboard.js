@@ -3608,11 +3608,25 @@
       const b=data.backfill
       add(results,'h2','Qwen backfill · Retrospective')
       stats({'Pending':b.pending,'Completed':b.completed,'Pending retries':b.retrying})
+      for (const [kind,counts] of Object.entries(b.recovery||{}))
+        note(label(kind)+' · '+counts.completed+' recovered · '+counts.pending+' awaiting replay')
       if (b.skipped) note(b.skipped+' invalid archive entries skipped.')
       if (data.archive_error) note('Archive indexing interrupted. Counts may be incomplete. Retrying automatically.')
       note('Latest 20 catch-up reviews · Archived data only. Excluded from live picks, alerts and performance. Original news and order flow may be missing.')
       for (const r of b.recent) {
         const box=add(results,'details',null,'aiReport')
+        if (r.replay) {
+          const x=r.replay
+          const desk=r.kind==='decision_desk'
+          const outcome=desk?(x.comparison?'Historical rank #'+x.comparison:'Abstained'):label(x.bias)
+          add(box,'summary',r.symbol+' · '+time(r.at)+' · '+label(r.kind)+' · '+outcome)
+          add(box,'p','Retrospective · Reviewed '+time(r.completed)+' · '+r.model)
+          if (desk) {
+            add(box,'p','Analyst '+(x.rank?'#'+x.rank:'abstained')+' · '+label(x.factor))
+            add(box,'p','Skeptic '+(x.veto?'vetoed #'+x.veto:'no veto')+' · '+label(x.concern))
+          } else add(box,'p','Support · '+label(x.support)+' · Counterweight · '+label(x.challenge))
+          continue
+        }
         const decision=r.kind==='regime'?label(r.regime):r.pick?'Preferred #'+r.pick:'Abstained'
         add(box,'summary',r.symbol+' · '+time(r.at)+' · '+label(r.kind)+' · '+decision)
         add(box,'p','Reviewed '+time(r.completed)+' · '+r.model+' · Focus '+label(r.focus))

@@ -109,3 +109,70 @@ def test_damaged_archive_does_not_block_later_reviews(tmp_path,monkeypatch):
     bf.index(tmp_path,now)
     assert bf.status(tmp_path)["skipped"]==2
     assert bf.next_job(tmp_path,now)[1]==f"review-{slot+1}"
+
+
+def missed(root):
+    import json
+    from app.services import decision_desk, strike_desk
+    from tests.test_decision_desk import AT as at, sample
+    from tests.test_strike_desk import sample as strike_sample
+    slot=int(at.timestamp())//300
+    with closing(decision_desk.ledger(root)) as desk,desk:
+        body=decision_desk.build(desk,root,sample(),slot,at+timedelta(seconds=65))
+        body["outcome"]="PRIVATE"
+        desk.execute("INSERT INTO studies VALUES(?,?,?,NULL,?)",(slot,body["day"],json.dumps(body),98765))
+        desk.execute("INSERT INTO studies VALUES(?,?,?,?,?)",(slot-1,body["day"],"{}","{}",98765))
+        desk.execute("INSERT INTO studies VALUES(?,?,?,NULL,NULL)",(slot-2,body["day"],"{"))
+    with closing(sqlite3.connect(root/"samples.sqlite")) as source,source:
+        source.execute("CREATE TABLE samples(slot INTEGER PRIMARY KEY,payload BLOB)")
+        source.execute("INSERT INTO samples VALUES(?,?)",(slot,encode(strike_sample())))
+    with closing(strike_desk.ledger(root)) as strikes,strikes:
+        assert strike_desk.capture(strikes,root,at+timedelta(seconds=60))
+        strikes.execute("INSERT INTO closes VALUES(?,?,?)",(body["day"],98765,at.timestamp()+25000))
+        strikes.execute("INSERT INTO predictions VALUES(?,?,?,?,?,?)",(slot-1,body["day"],1,"{}","{}",2))
+    return slot
+
+
+def test_recover_timed_reviews_once(tmp_path,monkeypatch):
+    from app.services import decision_desk,strike_desk
+    slot=missed(tmp_path)
+    monkeypatch.setattr(bf,"owner",lambda:None)
+    monkeypatch.setattr(bf,"index_qqq",lambda *_:None)
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST","192.0.2.1")
+    monkeypatch.setattr(ai,"RESERVE",0)
+    (tmp_path/"enabled").touch()
+    now=(slot+2)*300
+    bf.index(tmp_path,now-1)
+    assert bf.status(tmp_path)["pending"]==0
+    bf.index(tmp_path,now)
+    bf.index(tmp_path,now)
+    summary=bf.status(tmp_path)
+    assert summary["pending"]==2 and summary["skipped"]==1
+    assert all(v["pending"]==1 for v in summary["recovery"].values())
+    fake=AsyncMock(side_effect=[TimeoutError(),'{"rank":0,"factor":"uncertain"}',
+        '{"veto":1,"concern":"tail"}','{"bias":"mixed","support":"regime","challenge":"uncertain"}'])
+    monkeypatch.setattr(ai.live_analysis,"_completion",fake)
+    job=bf.next_job(tmp_path,now)[2]
+    assert job["kind"]=="closing_forecast" and "memory" not in job
+    with pytest.raises(TimeoutError):
+        asyncio.run(ai.Research(tmp_path).catch_up(now))
+    assert bf.status(tmp_path)["retrying"]==1
+    worker=ai.Research(tmp_path)
+    asyncio.run(worker.catch_up(now))
+    assert bf.status(tmp_path)["completed"]==1
+    with closing(bf.connect(tmp_path)) as db,db:
+        db.execute("UPDATE jobs SET due=0")
+    asyncio.run(worker.catch_up(now))
+    bf.index(tmp_path,now+1200)
+    report=bf.status(tmp_path)
+    assert report["completed"]==2 and not report["pending"]
+    results={x["kind"]:x["replay"] for x in report["recent"]}
+    assert results["closing_forecast"]["bias"]=="mixed"
+    assert results["decision_desk"]["comparison"]==0
+    for call in fake.await_args_list:
+        assert "98765" not in str(call) and "PRIVATE" not in str(call)
+        assert "Retrospective replay" in str(call) and "backfill" in str(call)
+    with closing(decision_desk.ledger(tmp_path)) as db:
+        assert db.execute("SELECT review FROM studies WHERE slot=?",(slot,)).fetchone()==(None,)
+    with closing(strike_desk.ledger(tmp_path)) as db:
+        assert db.execute("SELECT comment,reviewed FROM predictions WHERE slot=?",(slot,)).fetchone()==(None,None)

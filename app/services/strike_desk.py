@@ -145,7 +145,7 @@ def capture(db, root, now):
             return slot,body
 
 
-async def comment(f):
+def comment_inputs(f):
     choices = ["uncertain","volatility","regime"]
     for key in ("pressure","vwap","gamma","peers","momentum"):
         if f.get(key) is not None:
@@ -156,7 +156,17 @@ async def comment(f):
     if inputs["headlines"]:
         choices.append("news")
     inputs["nearest"] = sorted(f["grid"],key=lambda r:abs(f["spot"]-r["strike"]))[:5]
-    return await ai.ask("strike_review",
+    return dict(inputs=inputs,choices=choices)
+
+
+async def comment(f):
+    return await review_inputs(comment_inputs(f))
+
+
+async def review_inputs(evidence, *, retrospective=False):
+    inputs,choices = evidence["inputs"],evidence["choices"]
+    prefix = "Retrospective replay. Use only archived inputs before the close. " if retrospective else ""
+    return await ai.ask("backfill" if retrospective else "strike_review",prefix+
         "Review QQQ through this regular close. Choose directional context, supporting evidence "
         "and a counterweight. Pressure is displayed size, gamma unsigned peak strike, peers mean "
         "log return. Treat disagreement as uncertainty. No trade advice.",
