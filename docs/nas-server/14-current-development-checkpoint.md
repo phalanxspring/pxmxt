@@ -294,3 +294,9 @@ The worker checks up to 40 records per source per indexing pass. It leaves one a
 In paper mode, open Holdings → View closed fills or History → Fills → Closed fills only. Expand a spread to inspect both contracts and UTC recording times. The summary counts reported maximum wins and losses on the displayed page and sums their gross P/L before fees. Actual fees remain unknown. Active paper entries have no reported closure and may still require reconciliation.
 
 Manual outcomes are separate immutable paper_outcome snapshots keyed by authenticated owner and original paper_order series. The newest applicable report is joined before pagination. Closed copies cannot be marked again. No migration, account lookup, broker write, automated settlement or model score change. The independent Schwab positions feed can continue to display a matching position.
+
+### Paired QQQ bear call reviews
+
+Expand a reviewed receipt in Fills for its local Qwen retrospective. A reviewed version of a manual outcome supersedes the original for display while preserving its gross P/L, reported time and prior evidence. No settlement verification is implied. The paired Discovery stream checks for approved maximum win and loss reports in the latest 100 owner outcome versions once per stream. Only the fixed check identifier activates the advisory prompt. Historical prose, identifiers and trade details stay outside future comparisons.
+
+Fresh QQQ bear calls include strike minus spot and the observed QQQ change between successive snapshots within the same stream, with elapsed seconds. The initial observation and gaps outside 1–60 seconds have no change value. A successful contextual comparison shows these inputs in Qwen's explanation. No changes to quantitative ranking, scores, order policy or model weights.

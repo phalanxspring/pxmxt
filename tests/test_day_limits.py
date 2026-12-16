@@ -178,3 +178,17 @@ def test_reported_manual_history(dashboard, db_session):
     assert c.get(url+"active_only=true&reported_only=true").status_code == 422
     assert c.post(URL, json=dict(action="mark", id=key)).status_code == 409
     provider.get_option_chain.assert_not_called()
+
+
+def test_reported_check_requires_paired_evidence(db_session, monkeypatch):
+    from app.services import spread_review
+    monkeypatch.setattr(connection, "SessionLocal", lambda: nullcontext(db_session))
+    owner = "b"*64
+    report = dict(source="user_reported", review=dict(check="qqq_bear_call_cushion_v1"))
+    for who, key, result in [(owner,"one","max_profit"), ("a"*64,"two","max_loss")]:
+        record(db_session, who, "paper_outcome", key, AT, dict(report,result=result))
+    assert not spread_review.enabled(owner)
+    record(db_session, owner, "paper_outcome", "two", AT, dict(report,result="max_loss"))
+    assert spread_review.enabled(owner)
+    record(db_session, owner, "paper_outcome", "two", AT+timedelta(seconds=1), {})
+    assert not spread_review.enabled(owner)

@@ -74,6 +74,12 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and "cushions" in context:
+        extra += ("Two reported QQQ bear call cases contrasted a sustained cushion with a rally "
+                  "through both strikes. For listed bear calls only, cushions=[rank, short strike "
+                  "minus spot in dollars, spot change in dollars, elapsed seconds]. Consider proximity "
+                  "and upward erosion as advisory risk alongside current evidence. Null change is unknown. "
+                  "Do not extrapolate a tick, infer odds from two cases or change modeled metrics. ")
     if context and "stability" in context:
         extra += ("Stability by rank is smoothed net POP, consistency /100, drawdown fraction, "
                   "pp/min, pp/min squared, fraction of samples above or at .80, calibrated bucket rate, "
@@ -133,6 +139,8 @@ async def analyze(rows, previous, *, stale=False, context=None):
         choice = await _choose(rows, {_match(x): x for x in previous}, host, stale, context)
         result = summary(rows, previous, choice)
         if context:
+            if context.get("cushions"):
+                result["cushions"] = context["cushions"]
             if len(choice.notes)==len(rows) and all(n in NOTES for n in choice.notes):
                 result["notes"] = choice.notes
             index = {"volume":2, "open_interest":3, "pressure":4, "depth":5, "flow":6}

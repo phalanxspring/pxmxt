@@ -1248,6 +1248,12 @@
       const source=r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):
         (r.research_only?'Research simulation':'Simulation')+' · '+(r.order_type==='market'?'Market':'Limit '+premium(r.limit_credit??r.quote.net_credit))
       add(group,'p',source+' · Recorded '+stamp(r.processed_at))
+      if (r.outcome?.review) {
+        const review=r.outcome.review
+        add(group,'strong','Qwen 14B · Retrospective')
+        add(group,'p',review.summary+' · '+review.samples+' samples · Last sample is before close')
+        add(group,'p','Future check · Compare the short strike cushion with recent upside movement. Two reported cases, no probability adjustment.')
+      }
       if (r.outcome) add(group,'p','Reported closed '+stamp(r.outcome.reported_at)+' · Gross P/L before fees · Broker settlement unverified')
     }
   }
@@ -1603,6 +1609,13 @@
           add(assessment,'p','Relative strength · '+factors[code[0]])
           add(assessment,'p','Concern · '+factors[code[1]])
         }
+      }
+      const check=review.cushions?.find(row=>row[0]===index+1)
+      if (review.source==='qwen' && check) {
+        const [,gap,move,seconds]=check
+        add(box,'p','Qwen context · Short strike minus QQQ '+money(gap)+
+          (move==null?' · Waiting for another quote':' · QQQ change '+money(move)+' over '+seconds+'s')+
+          ' · Two reported cases, advisory only')
       }
       renderContext(detail,current.details?.[index],review)
     }

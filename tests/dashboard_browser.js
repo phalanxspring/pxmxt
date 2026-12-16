@@ -178,7 +178,7 @@
       ticket:{symbol:'SPY',quantity:1,long_contract:'P90',short_contract:'P95'},quote:{net_credit:'1.90'}},
       {state:'manual_fill',fill_credit:'0.30',gross_credit:30,processed_at:'2026-12-15T15:00:00Z',
        ticket:{symbol:'SPY',strategy:'bear_call',quantity:1,expiration:'2026-12-15',long_contract:'C105',short_contract:'C100'},
-       outcome:url.includes('active_only=true')?null:{result:'max_profit',gross_pnl:30,reported_at:'2026-12-15T21:00:00Z'},quote:{max_loss:470,net_credit:'0.30'}}])
+       outcome:url.includes('active_only=true')?null:{result:'max_profit',review:{summary:'Below both strikes',samples:20},gross_pnl:30,reported_at:'2026-12-15T21:00:00Z'},quote:{max_loss:470,net_credit:'0.30'}}])
     if (url.includes('strategies=bull_put')) return Response.json({symbol:'SPY',profile:'balanced',
       applied_policy:{research_mode:false},opportunities:[{opportunity:{strategy:'bull_put',
         expiration:'2026-12-18',analysis:{quantity:1,multiplier:100,net_credit:1.9},commission_cost:1.30,
@@ -347,6 +347,7 @@
     await tick()
     check(last.includes('fills_only=true'),'fills filter')
     check(get('results').textContent.includes('Win · Max profit') && get('results').textContent.includes('Gross P/L $30.00'),'reported fill summary')
+    check(get('results').textContent.includes('Below both strikes'),'saved Qwen review')
     layout('Fills')
     nav('Discoveries')
     check(get('results').textContent.includes('P90 / P95'),'recent scans')

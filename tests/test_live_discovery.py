@@ -263,3 +263,27 @@ def test_full_qwen_review(monkeypatch):
         model.return_value = json.dumps(dict(focus="net_pop",preferred_rank=a,compare_rank=b))
         with pytest.raises(ValueError):
             asyncio.run(analysis.analyze(rows, ()))
+
+
+def test_cushion_prompt(monkeypatch):
+    from types import SimpleNamespace
+    from datetime import timedelta
+    from app.services import spread_review, live_analysis
+    from app.services.assessments import Evidence
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    model = AsyncMock(return_value='{"focus":"maximum_loss","preferred_rank":1,"compare_rank":1,"notes":["PL"],"emphasis":"none"}')
+    monkeypatch.setattr(live_analysis, "_completion", model)
+    row = Evidence(rank=1, strategy="bear_call", contracts=("PRIVATE1","PRIVATE2"),
+                   net_pop=.8, expected_net_pnl=5., maximum_loss=100.)
+    details = [dict(legs=[dict(side=1,strike=102),dict(side=-1,strike=101)])]
+    args = details, [row], (AT,101.25)
+    assert spread_review.cushions(*args, None) == [[1,-.25,None,None]]
+    assert spread_review.cushions(*args,(AT-timedelta(seconds=70),99)) == [[1,-.25,None,None]]
+    checks = spread_review.cushions(*args,(AT-timedelta(seconds=8),100))
+    assert checks == [[1,-.25,1.25,8]]
+    assert not spread_review.cushions(details,[SimpleNamespace(strategy="bull_put")],(AT,101),None)
+    context = dict(cushions=checks,legs=[[0,1,-2]],headlines=[])
+    review = asyncio.run(live_analysis.analyze([row], (), context=context))
+    assert review["cushions"] == checks
+    prompt = str(model.call_args.args[1]["messages"])
+    assert "upward erosion" in prompt and "PRIVATE" not in prompt

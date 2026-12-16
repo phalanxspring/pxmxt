@@ -527,3 +527,7 @@ Recover missed Decision Desk and Closing Forecast model passes from frozen evide
 ### 2026-12-16 · Paper ledger reconciliation
 
 Implemented expandable spread summaries, closed-fill filtering, owner-scoped reported outcomes and active paper position separation. Keep manual observations out of model calibration.
+
+### Paired retrospective context
+
+Added human-reviewed Qwen summaries in Fills and advisory strike cushion checks in live QQQ bear call comparisons. Evaluate usefulness prospectively before any change to quantitative probabilities.

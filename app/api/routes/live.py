@@ -56,6 +56,7 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
     depth = option_depth.Depth()
     try:
         previous = ()
+        prior_spot = approved = None
         was_preview = False
         delay = INTERVAL
         for index in range(BATCH):
@@ -152,6 +153,20 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                             except (OSError,ValueError,KeyError,TypeError,AttributeError):
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
+                        if preview is None and symbol == "QQQ" and ticket_owner and context:
+                            try:
+                                from app.services import spread_review
+                                current = (result.quality.underlying_observation.observed_at,
+                                           result.underlying_price)
+                                if approved is None:
+                                    approved = await run_in_threadpool(spread_review.enabled, ticket_owner)
+                                if approved:
+                                    checks = spread_review.cushions(details, candidates, current, prior_spot)
+                                    if checks:
+                                        context["cushions"] = checks
+                                prior_spot = current
+                            except Exception:
+                                frame["review_unavailable"] = True
                         if any(d.get("stability") for d in details):
                             context["stability"] = [pop_history.brief(d.get("stability")) for d in details]
                         if any(d.get("management") for d in details):

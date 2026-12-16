@@ -447,3 +447,7 @@ From 5eac160. Full isolated regression 19,012 passed, 25 subtests passed and two
 ### 2026-12-16 · Fills and Holdings readability and reconciliation
 
 Base 4a6c013. Isolated test first exposed an invalid SQLAlchemy select call on the closed mark path. Corrected and reran all 12 day-limit tests successfully, including owner isolation, pre-pagination filtering and refusal before pricing. Full isolated regression 19,013 passed, 25 subtests passed, two warnings in 134.88 seconds. Both JS syntax checks and Firefox smoke at 320, 768 and 1280 passed. Compared source and tests against both isolated trees. Authorized owner-scoped reconciliation preserved original receipts and read-only route checks verified closed/active separation. Terminal evidence in ~/Downloads/fills-holdings.txt. No broker validation or live execution.
+
+### Qwen retrospective checks · 2026-12-16
+
+Base 403e800. Isolated 40 focused tests passed. Full regression passed 19,015 tests and 25 subtests with two warnings. Both JS syntax checks and Firefox 320/768/1280 smoke passed. Source and tests compared against both test trees. Older archive records lacked spot_time, so sample ordering used the archive slot and available observation or capture timestamp. Rejected an inaccurate first completion that confused a pre-close sample with settlement and credit with loss. Reviewed corrected summaries against samples and verified owner-scoped readback. Local Qwen3-14B responded to a synthetic contextual comparison. No live session validation. Local evidence in ~/Downloads/qwen-reviews.txt.

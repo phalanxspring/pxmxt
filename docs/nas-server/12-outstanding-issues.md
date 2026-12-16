@@ -189,3 +189,7 @@ A replay cannot recreate an unrecorded scan or recover a missing source forecast
 ### Manual outcomes · 2026-12-16
 
 Only explicitly reported maximum outcomes are covered. Partial exits, actual fees, assignments and broker-confirmed realized P/L remain unresolved. There is no self-service settlement action. Fills totals are page-specific and exclude the separate account expiry history.
+
+### Retrospective limitations
+
+Two reported outcomes cannot calibrate probabilities. Pre-close samples miss intervening prices, execution timing and closing prints. Review publication requires human validation. No automatic ingestion of additional case prose or inference of causal market events. Confirm the paired live contextual display in a future regular session.
