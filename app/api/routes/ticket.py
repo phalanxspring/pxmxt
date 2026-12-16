@@ -3,7 +3,8 @@ import os
 from threading import BoundedSemaphore
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from app.api.routes.research import Database, Owner
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
@@ -154,6 +155,37 @@ async def model_lab(rank: int = 1, target: int = 50, stop: int = 50,
         raise HTTPException(503,"Research unavailable") from None
     finally:
         _lab_slot.release()
+
+
+_decision_slot = BoundedSemaphore(1)
+
+
+@router.get("/decision-desk")
+def decision_dashboard(owner: Owner, session: Database,
+                       budget: int = Query(500,ge=1,le=1000000), rank: int = Query(0,ge=0,le=25)):
+    import time
+    from app.services import decision_desk, desk_evidence
+    from app.services.qqq_research import collector
+    from app.services.position_watch import monitor
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    if not _decision_slot.acquire(False):
+        raise HTTPException(429)
+    try:
+        now = time.time()
+        revision = monitor.revision
+        data = decision_desk.report(collector.root,now,monitor.status(owner,True),budget,rank)
+        if data.get("study"):
+            data["paper"] = desk_evidence.paper(session,owner,now)
+        if revision!=monitor.revision or not broker.authorized(owner):
+            raise HTTPException(409)
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503,"Decision research unavailable") from None
+    finally:
+        _decision_slot.release()
 
 
 @router.get("/strike-forecast")

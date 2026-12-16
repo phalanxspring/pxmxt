@@ -2,7 +2,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
-from math import isfinite
+from math import isfinite, tanh
 
 from app.analytics.economics import validate_opportunity_economics
 from app.analytics.scanner import SpreadOpportunity
@@ -138,11 +138,9 @@ def _normalize_return(value: float) -> float:
     return _clamp(50.0 + value * 100.0)
 
 
-def _normalize_expected_value(value: float, risk: float) -> float:
-    if risk <= 0:
-        return 0.0
-
-    return _clamp(50.0 + (value / risk) * 100.0)
+def dollar_score(value: float) -> float:
+    """Dollar EV has a fixed $100 scale independent of the trade's maximum loss."""
+    return 50.0 + 50.0*tanh(value/100.0)
 
 
 def _rejection_reason(opportunity, config):
@@ -285,10 +283,7 @@ def rank_opportunities(
             opportunity.net_probability_of_profit * 100
         )
 
-        expected_value_score = _normalize_expected_value(
-            opportunity.expected_net_pnl,
-            opportunity.economics.net_max_loss,
-        )
+        expected_value_score = dollar_score(opportunity.expected_net_pnl)
 
         return_on_risk_score = _normalize_return(
             opportunity.expected_return_on_risk

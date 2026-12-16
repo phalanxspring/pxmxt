@@ -102,6 +102,14 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/decision-desk')) {
+      const row={rank:1,score:52.5,expiry:'2026-12-15',strategy:'bear_call',legs:[{symbol:'TEST',strike:500}],
+        failures:['missing liquidity'],ev:10,half:4,size:2,relative:-3,raw:.72,gap:.1,pop:.72,es:90,
+        scenarios:{Heston:{pop:.7,ev:12,var:80,es:90}},greeks:{charm:2},flow:[null]}
+      return Response.json({state:'historical',decision:'No qualifying trade',study:{
+        at:new Date().toISOString(),spot:500,rows:[row],context:{phase:'mid'},terms:[],execution:{},skipped:0},
+        outcomes:[],review:{rank:0,veto:1,concern:'tail',factor:'uncertain',comparison:0}})
+    }
     if (url.startsWith('/dashboard/strike-forecast')) {
       const at=Date.now()/1000
       return Response.json({current:true,latest:{at,end:at+1200,until:at+240,day:'2026-12-14',
@@ -764,6 +772,12 @@
     await tick()
     check(desk.textContent.includes('C500') && desk.textContent.includes('No verified settlement'),'reported expiry')
     layout('Trade outcomes')
+    nav('Decision Desk')
+    await tick()
+    check(desk.textContent.includes('No qualifying trade') && desk.textContent.includes('missing liquidity') &&
+      desk.textContent.includes('Heston') && desk.textContent.includes('charm'),'decision desk')
+    desk.querySelector('details').open=true
+    layout('Decision Desk')
     nav('Closing Forecast')
     await tick()
     check(desk.textContent.includes('40.00%') && desk.textContent.includes('pressure') &&

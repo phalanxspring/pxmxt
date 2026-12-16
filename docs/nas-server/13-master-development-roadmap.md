@@ -494,3 +494,16 @@ Before any proposal to promote, require a locked prospective holdout of at least
 - L.92–94 use regularized linear regression with a zero-centered Gaussian prior and a capped log-return adjustment after 20 scored sessions. Blend implied and historical variances equally until 20 paired sessions, then use inverse Brier losses with smoothing. The structured Qwen3-14B review is separate from numerical forecasts.
 - L.95–97 report prospective calibration, forecast history and ranges in Research → Closing Forecast. Show closing probabilities beside QQQ selections, separately from expiration metrics.
 - L.98 covers synthetic walk-forward and browser validation and shadow deployment. Prospective evaluation continues. Never promote based on in-sample fit or an individual trade.
+
+### L.99–L.138 · QQQ Decision Desk development
+
+The first implementation separates an economic scoring fix from a prospective shadow comparison. The latter processes the scheduled research shortlist only. No trade permission, routing or account changes.
+
+| Scope | Implemented | Further validation or integration |
+| --- | --- | --- |
+| L.99–100 | Separate dollar EV from EV/risk for vertical profiles. One cross-strategy shadow score on the scheduled shortlist. | Preserve the original mixed scanner as the control. No unbounded exposure bypass. |
+| L.101–106 | Optional local rate curve, escrowed discrete-dividend lattice, dividend watch, 64/128 step checks, SVI residuals and skew, six higher derivatives. | Automatic rate and dividend feeds pending. SVI used in research only. |
+| L.107–114 | Seeded constant-IV, Heston, Merton and Bates terminal stresses, phase seasonality, Gaussian HMM filter, prior-only 0DTE probability adjustment, disagreement checks. | Fixed scenario parameters and model weights. Existing strike worker independently updates variance weights. No new fit claimed. |
+| L.115–122 | Liquidity costs, two-sided size, local signed counts, synchronized peer breadth and optional index inputs. Separate paper and imported execution cohorts at 30, 60 and 300 seconds. | No new broker history calls. Real fill and cost accuracy requires comparable resolved observations. |
+| L.123–130 | Conditional price and volatility stress, covariance-based peer stock shocks, 99% VaR and ES, marginal ES, integer quantity tests, exit target comparisons, possible later-expiry vertical rolls, existing position alerts. | Supported positions only. No automatic roll, margin calculation or position sizing advice. |
+| L.131–138 | Independent Qwen3-14B comparisons, matched historical cohorts, hypothetical outcome attribution, deterministic abstention and owner-only UI with prospective reference-close scoring. | Realized trade attribution and independent unseen-session validation remain outstanding. No automatic promotion. |

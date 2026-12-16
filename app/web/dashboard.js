@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Trade outcomes','Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast']
+    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -38,6 +38,7 @@
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
     Operations:'M4 19V5h16v14zM6 14l4-5 4 5 4-6',
+    'Decision Desk':'M3 21h18M5 17v-6m7 6V3m7 14V7',
     'Closing Forecast':'M3 3v18h18M6 16l5-6 4 3 6-8',
     'AI Research':'M4 18V7h16v11H4zM8 11h8m-8 3h5M12 4v3',
     'Model Lab':'M3 20h18M5 17V9m5 8V4m5 13V7m5 10v-5',
@@ -2582,6 +2583,7 @@
     add(guide,'summary','Probability guide')
     add(guide,'p','Worthless % = all legs expire with zero intrinsic value. This is max profit for credit spreads and max loss for debit spreads or long options. Max profit % uses the short strike for spreads. Estimates use strike IV.')
     if (data.symbol==='QQQ') {
+      button(intro,'Decision Desk',()=>show('Decision Desk'))
       const box=add(results,'details',null,'aiReport shadowStudy')
       add(box,'summary','QQQ shadow comparison · Separate research scan')
       const target=add(box,'div')
@@ -3134,6 +3136,101 @@
     paintStrikes()
     refreshStrikes()
   },5000)
+  function decisionResults(data) {
+    const b=data.study
+    add(results,'h2','QQQ · Decision desk')
+    if (!b) return note('Waiting for the next qualified regular-session QQQ scan. Execution disabled.')
+    const status=add(results,'p',null,'amber')
+    const p=data.portfolio
+    const impact=add(results,'section')
+    function expire() {
+      if (!status.isConnected) return
+      const now=Date.now()/1000
+      const current=data.state==='shadow' && now<b.until
+      const valid=current && p && now<p.until
+      status.textContent=(valid?data.decision:'No qualifying trade')+' · '+(current?'Shadow':'Historical')+
+        ' · '+stamp(b.at)+' · Live execution disabled'
+      if (!valid) impact.textContent='Portfolio comparison unavailable or expired. Refresh with complete, current QQQ holdings.'
+      if (current) setTimeout(expire,1000)
+    }
+    if (p) {
+      add(impact,'h3','Portfolio stress · Original rank #'+p.rank+' · '+p.hours.toFixed(2)+' h')
+      add(impact,'p','99% expected shortfall before '+money(p.before.es)+' · After '+money(p.after.es)+
+        ' · Change '+money(p.increment)+' · Hypothetical quantities inside ES budget '+(p.within_budget.join(', ')||'none'))
+      add(impact,'p','QQQ price and volatility shocks plus '+p.peers+' correlated peer holdings. Greeks cover QQQ. Excludes closing costs, buying power and assignment. Quantities are scenarios only.')
+      if (p.alerts.length) add(impact,'p','Existing holding alerts · '+p.alerts.map(label).join(', '),'amber')
+      if (p.rolls?.length) {
+        add(impact,'h3','Possible vertical · Later expiration comparisons')
+        add(impact,'p','Modeled close and reopen cash before closing fees. Leg grouping and fills are unverified.')
+        table(['Rank','Expiry','Net cash','New risk','New ES','Checks'],p.rolls.map(r=>
+          [r.rank,r.expiry,money(r.net),money(r.risk),money(r.tail),r.blocked?'Blocked':'Review only']),impact)
+      }
+      const position=b.rows.find(r=>r.rank===p.rank)
+      if (position) table(['Sensitivity','Book','Book + one'],Object.entries(p.greeks).map(([k,v])=>
+        [label(k),v.toFixed(3),(v+position.greeks[k]).toFixed(3)]),impact)
+    }
+    expire()
+    const ctx=b.context
+    stats({'QQQ':money(b.spot),'Compared':b.rows.length,'Excluded':b.skipped,
+      'Session':ctx.phase,'Typical 5 min |return|':percent(ctx.seasonal),'Carry inputs':ctx.curve?stamp(ctx.curve):'Policy defaults'})
+    if (ctx.hmm) note('Regime probabilities · '+Object.entries(ctx.hmm).map(([k,v])=>label(k)+' '+percent(v)).join(' · '))
+    if (ctx.breadth) note('Peer breadth · '+ctx.breadth.up+' of '+ctx.breadth.count+' rising · Mean move '+percent(ctx.breadth.move))
+    if (ctx.expanded) {
+      note('Constituents · '+ctx.expanded.up+' of '+ctx.expanded.count+' rising · Mean move '+percent(ctx.expanded.move))
+      table(['Volatility index','Value','5 min change'],Object.entries(ctx.expanded.indices).map(([n,x])=>[n,x[0],percent(x[1])]))
+    }
+    const ai=data.review
+    add(results,'h2','Qwen3-14B · Independent reviews')
+    note(ai?'Analyst '+(ai.rank?'#'+ai.rank:'abstained')+' · Focus '+label(ai.factor)+' · Challenge '+label(ai.concern)+
+      ' · Veto '+(ai.veto?'#'+ai.veto:'none')+' · Comparison '+(ai.comparison?'#'+ai.comparison:'withheld'):
+      'No verified review for this observation.')
+    add(results,'h2','Research ranking · One strategy unit')
+    note('Separate from Discovery. Scores measure modeled trade-offs, not win rates. Missing execution estimates leave modeled EV in the score and block qualification. ES is the worst modeled 99% expected shortfall.')
+    for (const r of b.rows) {
+      const card=add(results,'details',null,'aiReport')
+      add(card,'summary',r.score.toFixed(1)+' / 100 · #'+r.rank+' '+label(r.strategy)+' · '+
+        r.legs.map(l=>l.strike).join(' / ')+' · '+r.expiry+' · POP '+percent(r.pop)+' · ES '+money(r.es))
+      add(card,'p',r.failures.length?'Blocked · '+r.failures.join(' · '):'Requires current portfolio and independent review.','amber')
+      add(card,'p','Model EV '+money(r.ev)+' · Fill-adjusted scenario '+(r.adjusted==null?'unavailable':money(r.adjusted))+
+        ' · Half spread '+money(r.half)+' · Size '+r.size+' · Tree value less entry cost '+money(r.relative))
+      add(card,'p','Raw POP '+percent(r.raw)+' · Disagreement '+percent(r.gap)+' · Prior scored sessions '+(r.prior?.days||0))
+      if (r.matched) add(card,'p','Similar historical five-minute marks · '+r.matched.days+' days · Coverage '+
+        percent(r.matched.coverage)+' · Positive '+percent(r.matched.probability))
+      table(['Scenario','POP','EV','99% VaR','99% ES'],Object.entries(r.scenarios).map(([k,v])=>
+        [k,percent(v.pop),money(v.ev),money(v.var),money(v.es)]),card)
+      table(['Leg','IV','IV − SVI','Volume','OI','Buy / sell','Tree gap'],r.legs.map((l,i)=>
+        [l.symbol,percent(l.iv),percent(l.residual),l.volume,l.oi,r.flow[i]?.join(' / '),money(l.gap)]),card)
+      add(card,'p','Greeks per strategy unit. Time derivatives use years. Volatility derivatives use decimal volatility.')
+      table(['Greek','Exposure'],Object.entries(r.greeks).map(([k,v])=>[label(k),v.toFixed(4)]),card)
+      button(card,'Compare portfolio stress',()=>{
+        filters.elements.rank.value=String(r.rank)
+        filters.requestSubmit()
+      })
+    }
+    if (b.exits) {
+      add(results,'h2','Top shadow case · Exit scenarios')
+      note('50% profit target where bounded and 50% maximum loss stop. Simulated quotes do not guarantee fills.')
+      table(['Model','Hold EV','Managed EV','Target','Stop'],Object.entries(b.exits.scenarios).map(([k,x])=>
+        [k,money(x.expiry),money(x.managed),percent(x.target),percent(x.stop)]))
+      table(['Target','Stop','Mean managed EV','Worst model 5th percentile'],b.exits.alternatives.map(x=>
+        [b.exits.target==null?'Unavailable':x.target+'%',x.stop+'%',money(x.mean),money(x.worst)]))
+    }
+    add(results,'h2','Volatility surface')
+    table(['Expiry','Strikes','IV fit RMSE','High − low strike IV'],b.terms.map(x=>[x.expiry,x.count,percent(x.rmse),percent(x.skew)]))
+    add(results,'h2','Full fills by time · Separate cohorts')
+    note('At least 100 resolved observations per interval. Paper timing starts at preview. Early cancellations are censored. Paper data never estimate broker execution.')
+    for (const [title,batch] of [['Local import',b.execution],['Paper',data.paper||{}]]) {
+      add(results,'h3',title)
+      table(['Strategy','Count','30 s','60 s','5 min'],Object.entries(batch).map(([k,x])=>
+        [label(k),x.count,...[30,60,300].map(t=>percent(x.rates[t]?.rate))]))
+    }
+    add(results,'h2','Prospective 0DTE results')
+    const v=data.validation
+    if (v) stats({'Sessions':v.sessions,'Cases':v.cases,'Mean expiry P/L':money(v.pnl),
+      'Scanner baseline':money(v.base),'Brier':v.brier.toFixed(4),'Raw Brier':v.raw.toFixed(4),'Mean P/L − EV':money(v.error)})
+    note('Hypothetical payoff at the Schwab daily close. Cases include blocked candidates. Overlapping observations are averaged within sessions.')
+    table(['Observation','Strategy','Modeled EV','Expiry P/L'],data.outcomes.map(r=>[stamp(r[0]),label(r[1]),money(r[2]),money(r[3])]))
+  }
   function drawClosing(data) {
     const f=data.latest
     const page=controller
@@ -3525,6 +3622,7 @@
       'Compare Qwen picks with their alternatives by strategy and day. Stale previews remain unscored.')
   }
   function runResearch(args) {
+    if (active==='Decision Desk') return load('/dashboard/decision-desk?'+args,decisionResults)
     if (active==='Operations') return load('/dashboard/operations?cost='+Number(filters.elements.cost.value),drawOps)
     if (active==='AI Research') return load('/dashboard/ai-research',drawAI)
     if (active==='Model Lab') {
@@ -3782,6 +3880,15 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
+    if (view==='Decision Desk') {
+      field('99% ES budget ($)','budget',500)
+      Object.assign(filters.elements.budget,{type:'number',min:1,max:1000000,step:1})
+      field('Original rank (0 = leader)','rank',0)
+      Object.assign(filters.elements.rank,{type:'number',min:0,max:25,step:1})
+      add(filters,'button','Refresh research desk','primary')
+      restoreTab(tabState.get(view))
+      return filters.requestSubmit()
+    }
     if (view==='Closing Forecast') {
       button(filters,'Refresh forecast',()=>show(view))
       return load('/dashboard/strike-forecast?full=true',drawClosing)
