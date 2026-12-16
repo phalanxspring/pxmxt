@@ -154,3 +154,27 @@ def test_positive_preview_cannot_silently_turn_research(dashboard):
     assert c.post(URL,json=dict(action="confirm_paper_research",id=key)).status_code==409
     assert c.post(URL,json=dict(CONFIRM,id=key)).status_code==409
     assert not c.get(BASE+"/orders").json()
+
+
+def test_reported_manual_history(dashboard, db_session):
+    from uuid import uuid4
+
+    c, provider = dashboard
+    owner = owner_key(app.dependency_overrides[get_current_user]())
+    url = BASE + "/orders?"
+    entry = {"state": "manual_fill"}
+    outcome = {"result": "max_profit", "gross_pnl": 30}
+    record(db_session, owner, "paper_order", "open", AT, entry)
+    record(db_session, "a"*64, "paper_outcome", "open", AT, outcome)
+    for _ in range(20):
+        key = str(uuid4())
+        record(db_session, owner, "paper_order", key, AT, dict(entry, id=key))
+        record(db_session, owner, "paper_outcome", key, AT, outcome)
+    db_session.commit()
+    assert c.get(url+"active_only=true").json() == [entry]
+    reports = c.get(url+"reported_only=true").json()
+    assert len(reports) == 20 and all(r["outcome"] == outcome for r in reports)
+    assert c.get(url+"fills_only=true&offset=20").json() == [entry]
+    assert c.get(url+"active_only=true&reported_only=true").status_code == 422
+    assert c.post(URL, json=dict(action="mark", id=key)).status_code == 409
+    provider.get_option_chain.assert_not_called()

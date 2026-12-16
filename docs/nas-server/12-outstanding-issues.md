@@ -185,3 +185,7 @@ The old generic preview message did not retain a cause per attempt. Do not infer
 ### Historical review limits
 
 A replay cannot recreate an unrecorded scan or recover a missing source forecast. It produces a new interpretation using the configured research model. Lost network responses can cause a second inference request, but only one completion is retained per source slot. Long outages may take time to drain. The original live review fields remain blank when live inference was unavailable.
+
+### Manual outcomes · 2026-12-16
+
+Only explicitly reported maximum outcomes are covered. Partial exits, actual fees, assignments and broker-confirmed realized P/L remain unresolved. There is no self-service settlement action. Fills totals are page-specific and exclude the separate account expiry history.

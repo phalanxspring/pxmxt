@@ -261,21 +261,43 @@ def working_orders(owner: Owner, session: Database, offset: int = Query(0, ge=0,
     return [working_view(row.payload, now) for row in rows]
 
 
+def outcome_id(owner, series, now):
+    report = aliased(ResearchSnapshot)
+    return select(report.id).where(
+        report.owner == owner, report.kind == "paper_outcome",
+        report.series == series, report.observed_at <= now,
+    ).order_by(report.observed_at.desc()).limit(1).correlate(ResearchSnapshot)
+
+
 @router.get("/orders")
 def orders(owner: Owner, session: Database, fills_only: bool = False,
-           offset: int = Query(0, ge=0, le=1_000_000)):
+           offset: int = Query(0, ge=0, le=1_000_000), active_only: bool = False,
+           reported_only: bool = False):
+    if active_only and reported_only:
+        raise HTTPException(422)
+    fills_only = fills_only or active_only or reported_only
     kinds = ResearchSnapshot.kind == "paper_order"
     if not fills_only:
         pending = outstanding(owner).with_only_columns(ResearchSnapshot.id).correlate(None)
         kinds = kinds | ResearchSnapshot.id.in_(pending)
-    query = select(ResearchSnapshot).where(ResearchSnapshot.owner == owner, kinds)
+    outcome = aliased(ResearchSnapshot)
+    now = clock()
+    linked = outcome_id(owner, ResearchSnapshot.series, now).scalar_subquery()
+    query = select(ResearchSnapshot, outcome.payload).outerjoin(
+        outcome, (ResearchSnapshot.kind == "paper_order") &
+        (ResearchSnapshot.payload["state"].as_string() == "manual_fill") &
+        (outcome.id == linked)
+    ).where(ResearchSnapshot.owner == owner, kinds)
+    if active_only:
+        query = query.where(outcome.id.is_(None))
+    if reported_only:
+        query = query.where(outcome.id.is_not(None))
     if fills_only:
         query = query.where(ResearchSnapshot.payload["state"].as_string().in_(("simulated_fill", "manual_fill")))
-    rows = session.scalars(query.order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
-    now = clock()
-    return [working_view(row.payload, now) if row.kind == "paper_working" else row.payload
-            for row in rows]
-
+    rows = session.execute(query.order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
+    return [working_view(row.payload, now) if row.kind == "paper_working" else
+            dict(row.payload, outcome=result) if result else row.payload
+            for row, result in rows]
 
 
 def match_scanned_chain(owner, chain):

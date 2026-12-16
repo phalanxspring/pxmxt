@@ -445,8 +445,9 @@
         group.dataset.reader=group.dataset.group
         group.open=opened.has(group.dataset.group)
         const total=pair.every(x=>Number.isFinite(x.pnl))?low.pnl+high.pnl:null
-        add(group,'summary',(pair.every(x=>x.reported_expiry)?'Awaiting Schwab removal · ':'')+r.root+' · Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread · '+
-          low.strike+' / '+high.strike+' · '+r.expiry+' · '+money(total))
+        tradeSummary(group,[
+          [pair.every(x=>x.reported_expiry)?'Awaiting Schwab removal':'Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread',r.root+' × '+Math.abs(low.quantity)],
+          ['Strikes',low.strike+' / '+high.strike],['Expiry',r.expiry],['Open P/L',money(total)]])
         add(group,'p','Inferred from offsetting quantities · Combined open P/L '+money(total)+' · Select a leg for its chart and review.')
         pair.forEach(x=>legButton(group,x))
       } else legButton(list,r)
@@ -932,24 +933,25 @@
     if (paperBox.hidden) return
     watchBox.after(paperBox)
     add(paperBox,'h2','Paper holdings')
+    button(paperBox,'View closed fills',()=>show('Fills',true))
     button(paperBox,'Refresh paper positions',()=>paperHoldings())
     workingLimits(add(paperBox,'div'),version)
     try {
-      const response=await fetch(paperPath+'/orders?fills_only=true&offset='+20*page,{
+      const response=await fetch(paperPath+'/orders?fills_only=true&active_only=true&offset='+20*page,{
         headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)})
       if (version!==paperGeneration) return
       if (response.status===401) return disconnect()
       if (!response.ok) throw Error()
       const rows=await response.json()
       if (version!==paperGeneration) return
-      if (!rows.length) add(paperBox,'p',page?'End of fills.':'No paper positions yet.')
+      add(paperBox,'h3','Open paper positions')
+      if (!rows.length) add(paperBox,'p',page?'End of positions.':'No open paper positions.')
+      const list=add(paperBox,'div',null,'receiptList')
       for (const r of rows) {
         const t=r.ticket,q=r.final_quote||r.quote
-        const group=add(paperBox,'details')
-        add(group,'summary',t.symbol+' · '+label(t.strategy)+' × '+t.quantity+' · '+t.expiration+' · '+premium(r.fill_credit))
+        const group=receiptRow(list,r)
         if (r.state==='manual_fill') {
           add(group,'p','Manual paper copy · User-reported fill · Recorded '+stamp(r.processed_at))
-          add(group,'p','Short '+t.short_contract+' · Long '+t.long_contract)
           add(group,'p','Gross credit '+money(r.gross_credit)+' · Max loss before fees '+money(q.max_loss)+' · Actual fees unknown')
         } else {
         if (r.research_only) add(group,'strong','Research simulation · Nonpositive expected P/L at preview','loss')
@@ -1209,16 +1211,59 @@
     for (const row of run.picks?.values()||[]) row.current=false
     drawPicks(run)
   }
-  function orders(page=0) {
-    load(paperPath+'/orders?offset='+page*20+(active==='Fills'?'&fills_only=true':''),rows=>{
+  function tradeSummary(group,fields) {
+    const summary=add(group,'summary',null,'tradeSummary')
+    for (const [name,value] of fields) {
+      const cell=add(summary,'span')
+      add(cell,'small',name)
+      add(cell,'strong',value)
+    }
+  }
+  function receiptRow(list,r) {
+    const t=r.ticket,q=r.final_quote||r.quote,o=r.outcome
+    const group=add(list,'details')
+    const status=o?(o.result==='max_profit'?'Win · Max profit':'Loss · Max loss'):
+      r.state==='manual_fill'?'Manual':'Simulation'
+    tradeSummary(group,[
+      [label(t.strategy||'Spread'),t.symbol+' × '+t.quantity],
+      ['Short / Long',(q.short_strike??t.short_contract)+' / '+(q.long_strike??t.long_contract)],
+      ['Expiry',t.expiration||'—'],['Entry',premium(r.fill_credit)],
+      [status,o?money(o.gross_pnl):'Open']])
+    add(group,'p','Short '+t.short_contract+' · Long '+t.long_contract)
+    return group
+  }
+  function fillHistory(rows,closed) {
+    button(results,closed?'All fills':'Closed fills only',()=>orders(0,!closed))
+    const reports=rows.filter(r=>r.outcome)
+    const wins=reports.filter(r=>r.outcome.result==='max_profit').length
+    const gross=reports.reduce((sum,r)=>sum+r.outcome.gross_pnl,0)
+    if (reports.length) {
+      add(results,'h2','This page · '+wins+' won / '+(reports.length-wins)+' lost · Gross P/L '+money(gross))
+      note('User-reported outcomes before fees · Fees unknown · Excluded from model scores')
+    }
+    if (!rows.length) note('No fills on this page.')
+    const list=add(results,'div',null,'receiptList')
+    for (const r of rows) {
+      const group=receiptRow(list,r)
+      const source=r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):
+        (r.research_only?'Research simulation':'Simulation')+' · '+(r.order_type==='market'?'Market':'Limit '+premium(r.limit_credit??r.quote.net_credit))
+      add(group,'p',source+' · Recorded '+stamp(r.processed_at))
+      if (r.outcome) add(group,'p','Reported closed '+stamp(r.outcome.reported_at)+' · Gross P/L before fees · Broker settlement unverified')
+    }
+  }
+  function orders(page=0,closed=false) {
+    const fills=active==='Fills'
+    load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
+      if (fills) fillHistory(rows,closed)
+      else
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
           r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
           r.state==='manual_fill'?'—':r.order_type==='market'?'Market':premium(r.limit_credit??r.quote.net_credit),premium(r.fill_credit),
           r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):(r.research_only?'Research · ':'')+label(r.state)]))
-      if (page) button(results,'Previous',()=>orders(page-1))
-      if (rows.length===20) button(results,'Next',()=>orders(page+1))
+      if (page) button(results,'Previous',()=>orders(page-1,closed))
+      if (rows.length===20) button(results,'Next',()=>orders(page+1,closed))
     })
   }
   let feed, debounce, resumeVisible = false, useQwen = true
@@ -4133,7 +4178,7 @@
     updateClock()
     current.timer = setTimeout(checkSchedule,delay)
   }
-  function show(view) {
+  function show(view,closed=false) {
     rememberTab()
     detachDiscovery()
     stopSchedule()
@@ -4177,6 +4222,7 @@
     if (view==='Trade outcomes') {
       button(filters,'Refresh',()=>show('Trade outcomes'))
       return load('/dashboard/holdings?history=true',data=>{
+        if (!liveView) button(results,'View closed fills',()=>show('Fills',true))
         add(results,'h2','Reported trade outcomes')
         note('Selected account · Owner reports only. No verified settlement, realized P/L or model score is inferred.')
         table(['Reported','Symbol','Strategy','Expiry','Short call','Long call','Quantity','Outcome','Source'],
@@ -4252,7 +4298,7 @@
       add(tools,'button','Scan once').value = 'once'
       checkSchedule()
     }
-    if (view==='Paper orders' || view==='Fills') orders()
+    if (view==='Paper orders' || view==='Fills') orders(0,closed===true)
     if (view==='Notifications') alerts()
     if (view==='System health') health()
   }

@@ -288,3 +288,9 @@ A nonpositive expected net P/L at preview requires a visible research warning an
 AI Research → Qwen backfill shows missed analyst/skeptic reviews and closing forecast commentary. Each source has independent pending and completed counts. The latest 20 completions across all backfill types include original observation time and later inference time. A missing Decision Desk review needs at least one archived candidate. Closing commentary needs a saved forecast. Existing completed entries and abstentions are left intact.
 
 The worker checks up to 40 records per source per indexing pass. It leaves one additional five-minute interval after each source slot for original reviews to finish. Distinct source and slot keys in backfill.sqlite make queued work durable. The existing worker retries unavailable inference after a 60-second delay and gives live work priority. Only the original model inputs are used, with no new market data, news or outcome lookup. Use the existing enabled and pause-ai controls. No order or broker interface is involved.
+
+## 2026-12-16 · Fills and Holdings
+
+In paper mode, open Holdings → View closed fills or History → Fills → Closed fills only. Expand a spread to inspect both contracts and UTC recording times. The summary counts reported maximum wins and losses on the displayed page and sums their gross P/L before fees. Actual fees remain unknown. Active paper entries have no reported closure and may still require reconciliation.
+
+Manual outcomes are separate immutable paper_outcome snapshots keyed by authenticated owner and original paper_order series. The newest applicable report is joined before pagination. Closed copies cannot be marked again. No migration, account lookup, broker write, automated settlement or model score change. The independent Schwab positions feed can continue to display a matching position.

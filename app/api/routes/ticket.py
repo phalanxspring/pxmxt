@@ -343,6 +343,8 @@ def paper_action(request: Request, body: PaperPreview | PaperMarket | PaperActio
     if not row or row.payload["state"] not in ("simulated_fill","manual_fill"):
         raise HTTPException(404)
     receipt = row.payload
+    if receipt["state"] == "manual_fill" and session.scalar(paper.outcome_id(owner, row.series, paper.clock())):
+        raise HTTPException(409, "Reported closed")
     ticket = paper.Ticket.model_validate(receipt["ticket"])
     session.rollback()
     quote = paper.price(ticket,factory,research=True)

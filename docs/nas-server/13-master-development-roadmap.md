@@ -523,3 +523,7 @@ Add a paired paper Market simulation alongside Day limit, exact contract selecti
 ### Qwen recovery extension
 
 Recover missed Decision Desk and Closing Forecast model passes from frozen evidence. Keep retrospective outputs in AI Research separate from contemporaneous commentary, candidate eligibility, notifications, scoring and execution. No trading permission changes.
+
+### 2026-12-16 · Paper ledger reconciliation
+
+Implemented expandable spread summaries, closed-fill filtering, owner-scoped reported outcomes and active paper position separation. Keep manual observations out of model calibration.

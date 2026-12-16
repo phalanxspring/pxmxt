@@ -634,3 +634,20 @@ body[data-density=Compact]{--pad:6px}
 .entryWindow summary, .probabilityView summary { color:var(--ink); cursor:pointer }
 .paperAction select {display:block;width:100%;min-width:0;margin:5px 0 12px}
 .paperAction strong {display:block;margin-top:8px}
+
+.receiptList,.holdingList{container-type:inline-size}
+.receiptList{max-height:60dvh;overflow:auto;min-width:0;margin-top:12px}
+.receiptList details{border-bottom:1px solid var(--edge);background:#0b090a}
+.receiptList p{padding:0 12px;overflow-wrap:anywhere}
+summary.tradeSummary{display:grid;grid-template-columns:1em 1.3fr repeat(4,1fr);align-items:center;gap:10px;padding:12px;cursor:pointer;background:#100d0e}
+summary.tradeSummary::before{content:'▸';color:#ff7373}
+details[open]>summary.tradeSummary::before{content:'▾'}
+summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317}
+.tradeSummary span{min-width:0;overflow-wrap:anywhere}
+.tradeSummary small,.tradeSummary strong{display:block;white-space:normal}
+.tradeSummary small{font:500 13px/1.4 system-ui;color:#ff9696}
+.tradeSummary strong{font:600 15px/1.6 var(--mono);color:#fff1f1}
+@container(max-width:800px){
+  summary.tradeSummary{grid-template-columns:1em repeat(2,minmax(0,1fr));gap:8px;padding:8px}
+  .tradeSummary::before{grid-row:1/4}
+}
