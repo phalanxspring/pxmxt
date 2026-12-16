@@ -13,6 +13,7 @@ from statistics import mean
 import numpy as np
 
 from app.analytics import management
+from app.services import pop_history
 from app.analytics import desk_models as models
 from app.analytics.exit_paths import simulate
 from app.analytics.research_models import surface
@@ -187,6 +188,10 @@ def build(db,root,sample,slot,now):
             rows.append(candidate)
         except (ValueError,KeyError,ArithmeticError):
             continue
+    try:
+        pop_history.scheduled(root,at,sample,rows)
+    except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,ArithmeticError) as exc:
+        LOG.warning("Probability history unavailable (%s)",type(exc).__name__)
     rows.sort(key=lambda r:(-r["score"],r["rank"]))
     exits = None
     if rows:
@@ -212,6 +217,8 @@ async def committee(body):
     inputs = [{key:r[key] for key in ("rank","strategy","pop","gap","ev","risk","es","size","failures")}
               for r in body["rows"]]
     for entry,r in zip(inputs,body["rows"]):
+        if r.get("stability"):
+            entry["stability"] = pop_history.brief(r["stability"])
         m = r.get("management")
         if m and m["selected"]:
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
@@ -220,7 +227,7 @@ async def committee(body):
     evidence_only = dict(rows=inputs,regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
     analyst = await ai.ask("desk_analyst",
-        "Compare only zero-failure shadow cases. Prefer low maintenance. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
+        "Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
     skeptic = await ai.ask("desk_skeptic",
         "Blindly check timing (difficulty, simulated capture, timed EV) and expiration risks. Identify the strongest reason to reject a comparison and veto one rank, or zero.",
@@ -234,6 +241,10 @@ def tick(root,now):
         return
     with closing(ledger(root)) as db:
         sync(db,root,now.timestamp())
+        try:
+            pop_history.settle(root,db,str(exchange_date(now)))
+        except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,ArithmeticError) as exc:
+            LOG.warning("Probability settlement unavailable (%s)",type(exc).__name__)
         slot = int(now.timestamp())//PERIOD
         if now.timestamp()%PERIOD<65 or db.execute("SELECT 1 FROM studies WHERE slot=?",(slot,)).fetchone():
             return
@@ -316,6 +327,11 @@ def exposure(root,slot,body,watch,now,budget,chosen):
 def report(root,now,watch,budget,rank):
     from app.services.execution_watch import report as watch_report
     result = dict(state="waiting",execution_allowed=False,decision="No qualifying trade")
+    try:
+        result["pop_validation"] = pop_history.validation(root)
+        result["coverage"] = pop_history.coverage(root,now)
+    except (OSError,sqlite3.Error,ValueError):
+        result.setdefault("pop_validation",None)
     try:
         result["sampling"] = watch_report(root,now)
     except (ValueError,sqlite3.Error,KeyError):

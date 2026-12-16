@@ -12,7 +12,9 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
-from app.analytics import management
+from app.analytics import management,entry_window
+from app.services import pop_history
+import sqlite3
 from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
 from app.api.auth import get_current_user
@@ -47,7 +49,7 @@ def _lifetime(result):
     return max(0, min(remaining))
 
 
-async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False, journal=None, ticket_owner=None):
+async def _events(connection, expires, scan, symbol, params, factory, with_analysis=False, allow_preview=False, include_context=False, journal=None, ticket_owner=None, history_owner=None):
     if not _slots.acquire(blocking=False):
         yield _event({"status": 429})
         return
@@ -122,12 +124,23 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     style = getattr(connection,"headers",{}).get("x-management-style","Low maintenance")
                     if style not in management.STYLES:
                         style = "Low maintenance"
+                    if preview is None and deadline>time.time():
+                        try:
+                            await run_in_threadpool(entry_window.attach,details,result,params,
+                                getattr(connection,"headers",{}).get("x-entry-floor","20"))
+                        except (ArithmeticError,ValueError,KeyError,TypeError,AttributeError):
+                            frame["window_unavailable"] = True
                     if preview is None and symbol=="QQQ":
                         try:
                             await run_in_threadpool(management.attach,details,result,params,style)
                         except (ArithmeticError,ValueError,KeyError,TypeError,AttributeError):
                             for d in details:
                                 d.pop("management",None)
+                        if deadline>time.time() and history_owner:
+                            try:
+                                await run_in_threadpool(pop_history.live,details,result,params,history_owner)
+                            except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,AttributeError,ArithmeticError):
+                                frame["history_unavailable"] = True
                     if with_analysis:
                         candidates = live_analysis.evidence(result)
                         names = {name for row in candidates for name in row.contracts}
@@ -139,6 +152,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                             except (OSError,ValueError,KeyError,TypeError,AttributeError):
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
+                        if any(d.get("stability") for d in details):
+                            context["stability"] = [pop_history.brief(d.get("stability")) for d in details]
                         if any(d.get("management") for d in details):
                             context.update(management.briefing(details,style))
                     frame["details"] = details
@@ -209,10 +224,12 @@ def _stream(connection, user, scan, symbol, params, factory):
     expiry = user.get("exp")
     if type(expiry) not in (int, float) or not time.time() < expiry < float("inf"):
         raise HTTPException(401, "Sign in again")
+    history_owner = None
     ticket_owner = None
     if connection.headers.get("x-ticket-details") == "include":
         try:
             principal = owner_key(user)
+            history_owner = principal
             if ticket_broker.authorized(principal):
                 ticket_owner = principal
         except ValueError:
@@ -227,7 +244,7 @@ def _stream(connection, user, scan, symbol, params, factory):
         _events(connection, expiry, scan, symbol, params, factory,
                 connection.headers.get("x-discovery-analysis") == "qwen",
                 connection.headers.get("x-session-preview") == "include",
-                connection.headers.get("x-discovery-details") == "include", journal, ticket_owner),
+                connection.headers.get("x-discovery-details") == "include", journal, ticket_owner, history_owner),
         media_type="text/event-stream",
         headers={"Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no"},
     )

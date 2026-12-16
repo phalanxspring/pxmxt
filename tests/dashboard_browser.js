@@ -30,7 +30,10 @@
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
         {strategy:'long_call',contract_symbol:contract,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+    const stability=symbol==='QQQ' && contract==='C110' ? {live:pop,stable:pop-.01,score:80,
+      calibrated:null,days:0,windows:{30:pop},above:0,half:30,
+      points:[[Date.now()/1000-30,pop-.02],[Date.now()/1000,pop]]} : undefined
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{stability,entry_window:stability?{ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -236,6 +239,7 @@
     layout('settings')
     check(form.elements.strategies.value==='all_strategies' &&
       form.elements.strategies.querySelector('[value=short_call]').disabled,'default strategies')
+    check(form.elements.entry_floor.value==='20','entry threshold default')
     check(form.elements.management.value==='Low maintenance','management default')
     check(form.elements.max_dte.value==='0','today default')
     form.elements.max_dte.value='7'
@@ -489,6 +493,17 @@
     pushFrame(0,'QQQ',.52)
     await tick()
     get('results').querySelector('.rowToggle').click()
+    const activeInspector=()=>get('results').querySelector('.rankDetail:not([hidden])')
+    const selectedPanel=()=>get('pickBoard').querySelector('details[data-pick][open] .probabilityView')
+    activeInspector().querySelector('.entryWindow').open=true
+    activeInspector().querySelector('.probabilityView').open=true
+    activeInspector().querySelector('.explanation').open=true
+    activeInspector().querySelector('.plGraph').open=true
+    selectedPanel().open=true
+    await tick()
+    const dock=activeInspector().closest('.tradeInspector')
+    if (dock) dock.scrollTop=90
+    const dockTop=dock?.scrollTop
     press('Place order')
     const draft=document.querySelector('dialog')
     check(draft.open && draft.textContent.includes('45.00%') && draft.textContent.includes('Simulation only') && draft.querySelector('.paperAction button').disabled,'draft')
@@ -553,6 +568,11 @@
     check(get('results').querySelector('.rowToggle').getAttribute('aria-expanded')==='true' && get('results').textContent.includes('69.00%') &&
       !get('results').textContent.includes('52.00%') &&
       get('results').textContent.includes('POP +17 pp'),'open row updates')
+    check(selectedPanel()?.open && activeInspector().querySelector('.entryWindow[open]')?.textContent.includes('23.00%') && activeInspector().querySelector('.probabilityView[open] svg') &&
+      activeInspector().querySelector('.probabilityView').textContent.includes('68.00%') &&
+      activeInspector().querySelector('.explanation[open]') && activeInspector().querySelector('.plGraph[open]'),
+      'updated inspector and nested pick menus remain open')
+    if (dock) check(dockTop>0 && activeInspector().closest('.tradeInspector').scrollTop===dockTop,'inspector scroll')
     check(streams[0].qwen==='qwen','analysis enabled')
     function review(id,source) {
       const analysis = {source,count:1,ranks:[1],focus:'net_pop'}

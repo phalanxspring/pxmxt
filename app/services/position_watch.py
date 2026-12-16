@@ -9,6 +9,7 @@ import re
 from tempfile import NamedTemporaryFile
 import time
 
+from app.analytics import stability
 from app.data.option_identity import parse_option_symbol
 from app.data.providers.accounts import holding
 from app.data.providers.schwab import SchwabMarketDataProvider
@@ -206,7 +207,24 @@ def evaluate(snapshot, previous, now):
         reference = raw.get("reference") if isinstance(raw,dict) else None
         multiplier = (100 if option and isinstance(reference,dict) and reference.get("multiplier")==100
                       and reference.get("nonStandard") is False else None)
-        rows.append(dict(symbol=h.symbol, root=root, asset=h.asset, quantity=size, average=avg,
+        pop = None
+        if not reason and root=="QQQ" and dte==0 and multiplier==100:
+            seconds = (market.market_close-now).total_seconds()
+            try:
+                estimate = stability.holding(option,underlying["mark"],contract["mark"],avg,size,seconds/31536000)
+                prior_pop = old.get("leg_pop") if old.get("signal")!="unavailable" else None
+                history = prior_pop["points"] if prior_pop else []
+                stamp = max(contract["at"],underlying["at"])
+                if not history or stamp>history[-1][0]:
+                    pop = stability.summarize(history+[[stamp,estimate]],seconds,
+                        abs(strike/underlying["mark"]-1))
+                elif stamp==history[-1][0]:
+                    pop = prior_pop
+                if pop:
+                    metrics["pop_drop"] = pop["drop"]
+            except (ArithmeticError,ValueError,RuntimeError):
+                pass
+        rows.append(dict(leg_pop=pop,symbol=h.symbol, root=root, asset=h.asset, quantity=size, average=avg,
                          exit_window=window, multiplier=multiplier,
                          value=float(h.market_value) if h.market_value is not None else None, pnl=pnl, strike=strike,
                          expiry=option.expiration.isoformat() if option else None,
@@ -331,7 +349,7 @@ class Monitor:
             if row["signal"] == "unavailable" or row["until"] <= now:
                 continue
             m = row["metrics"]
-            for kind in ("profit_window", "declining", "narrowing"):
+            for kind in ("profit_window", "declining", "narrowing", "pop_drop"):
                 if not m.get(kind):
                     continue
                 identity = (row["symbol"], row["quantity"], row["average"], kind)
@@ -340,6 +358,7 @@ class Monitor:
                     continue
                 side = "bid" if row["quantity"] > 0 else "ask"
                 self.events.insert(0, dict(kind=kind, symbol=row["symbol"], at=report["at"],
+                    leg_pop=row.get("leg_pop",{}).get("live") if kind=="pop_drop" else None,
                     pnl=row["pnl"], previous=row["profits"][-2][1] if len(row["profits"])>1 else None,
                     side=side, price=row["contract"][side], related=m["related"],
                     signal=row["signal"], ai=row["ai"], why=row["why"],
@@ -357,7 +376,7 @@ class Monitor:
         result["events"] = self.events if full else []
         result["count"] = sum(int(r["metrics"].get(kind,False)) for r in self.data.get("rows", [])
                               if r["signal"] != "unavailable" and r["until"] > time.time()
-                              for kind in ("profit_window","declining","narrowing"))
+                              for kind in ("profit_window","declining","narrowing","pop_drop"))
         if full and self.data:
             result.update(self.data)
             result["server_time"] = time.time()

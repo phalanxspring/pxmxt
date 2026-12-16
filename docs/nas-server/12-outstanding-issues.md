@@ -173,3 +173,7 @@ Score comparisons by session with repeated snapshots clustered. Evaluate a froze
 ### L.160 · Pending forward validation
 
 Before deployment, 143 retained QQQ frames lacked spot_time. Never manufacture this timestamp or count replay as prospective observation. Verify fresh captures, daily-bar settlement, committee review and delayed target coverage after regular sessions. Quotes do not identify queue position or actual fills. Sub-15-second effects are simulations. Fixed volatility, constant widths, capped windows and immediate entry limit interpretation. Missing or gapped replay remains unscored. No automatic promotion. Optional external carry, expanded breadth and broker fill inputs remain unconfigured.
+
+### L.176 · Evidence boundaries
+
+At 09:50 Eastern on Dec 16, five QQQ scans covered 125 observations and 69 distinct strategy/contract sets. Only 73 of the first 100 due had a subsequent five-minute midpoint. 27 were absent from the next filtered chain. Preserve missing marks as unknown. The archive cannot support verified fills, a complete path per candidate, or full virtual trading for every symbol. Current scoring covers eligible same-day Decision Desk rows, including unselected candidates. Entry windows assume unchanged market inputs and do not project a future probability threshold. Realized profits, assignment, exercise and queue priority are outside these approximations. Validate close availability and later coverage before relying on calibration. No automatic promotion or model retraining.

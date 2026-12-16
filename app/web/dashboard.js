@@ -404,10 +404,11 @@
       const card=add(list,'article',null,'panel')
       card.dataset.reader=JSON.stringify([e.symbol,e.at,e.kind])
       const gain=e.kind==='profit_window'
-      add(card,'strong',e.kind==='narrowing'?'Exit window narrowing · Review whole position':gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
+      add(card,'strong',e.kind==='pop_drop'?'Leg POP fell · '+percent(e.leg_pop):e.kind==='narrowing'?'Exit window narrowing · Review whole position':gain?'Profit window · Review exit':'P/L declining · Review loss risk',gain?'gain':'loss')
       add(card,'p',e.symbol+' · '+watchTime(e.at)+' · '+(current?'Still detected':'Historical'))
       add(card,'p','Open P/L '+(e.previous==null?'':money(e.previous)+' → ')+money(e.pnl)+' · '+e.side+' '+money(e.price))
-      if (e.kind==='narrowing') add(card,'p','Quoted leg gain fell by at least 25% or the profitable exit lost price or size support. Before fees.')
+      if (e.kind==='pop_drop') add(card,'p','Estimated leg expiry POP fell at least 5 pp in one update or 8 pp from the recent peak. Review all legs.')
+      else if (e.kind==='narrowing') add(card,'p','Quoted leg gain fell by at least 25% or the profitable exit lost price or size support. Before fees.')
       else if (!gain) add(card,'p',e.why || 'P/L fell twice in succession or crossed from profit to zero or loss.')
       if (e.giveback!=null) add(card,'p',e.giveback+'% of recent open profit lost at observation (capped at 100%)')
       if (e.ai && e.ai_reason) add(card,'p','Qwen focus at observation · '+label(e.ai_reason))
@@ -480,6 +481,8 @@
     const advice=add(detail,'div',null,'watchAdvice')
     add(advice,'strong','Python · '+watchLabels[row.signal])
     add(advice,'p',row.why)
+    if (row.signal!=='unavailable' && row.leg_pop) add(advice,'p','Leg expiry POP '+percent(row.leg_pop.live)+
+      ' · Stable '+percent(row.leg_pop.stable)+' · Midpoint IV, zero carry, before fees. Individual leg only.')
     if (row.signal!=='unavailable' && row.exit_window) add(advice,'p',
       (m.narrowing?'Narrowing · ':'')+(row.exit_window.open?'Profitable exit observed over '+row.exit_window.seconds+' s':'No supported profitable exit')+
       ' · Sampled leg quotes before fees. Check all legs together.')
@@ -1039,6 +1042,38 @@
     if (!retrieved.has(data)) retrieved.set(data,new Date().toISOString())
     return retrieved.get(data)
   }
+  // Keep presentation state only. Never carry old prices or controls into a fresh frame.
+  function rememberMenus(node,state={}) {
+    for (const d of node.querySelectorAll('details')) {
+      const id=d.className || d.querySelector('summary')?.textContent
+      state[id]={open:d.open,focus:d.firstElementChild===document.activeElement,
+        offsets:[d,...d.querySelectorAll('.panel,.plots')].map(scrollPosition)}
+    }
+    return state
+  }
+  function restoreMenus(node,state) {
+    if (!state) return
+    for (const d of node.querySelectorAll('details')) {
+      const saved=state[d.className || d.querySelector('summary')?.textContent]
+      if (!saved) continue
+      d.open=saved.open
+      if (saved.open) [d,...d.querySelectorAll('.panel,.plots')].forEach((el,i)=>{
+        if (saved.offsets[i]) el.scrollTo(...saved.offsets[i])
+      })
+      if (saved.focus) d.firstElementChild?.focus({preventScroll:true})
+    }
+  }
+  function rememberInspector(run) {
+    if (!run || run.intelligence) return
+    const saved=run.inspection??=new Map()
+    for (const row of results.querySelectorAll('.rankDetail:not([hidden])')) {
+      const key=row.dataset.key
+      const menus=rememberMenus(row,saved.get(key)?.menus)
+      saved.delete(key)
+      saved.set(key,{menus,scroll:scrollPosition(row.closest('.tradeInspector')),open:true})
+      if (saved.size>50) saved.delete(saved.keys().next().value)
+    }
+  }
   function scrollPosition(el) {
     return [el?.scrollLeft||0,el?.scrollTop||0]
   }
@@ -1070,14 +1105,18 @@
     }
     const leg=r=>r.item.opportunity||r.item
     const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
-      ease(b.info?.management,run.style)-ease(a.info?.management,run.style)||
+      fit(b.info,run.style)-fit(a.info,run.style)||
       leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
       (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
     run.rankedPicks=ordered
     if (run===background) return backgroundIndicator()
     const scroll=scrollPosition(picks)
     const focused=document.activeElement
-    const focusedKey=focused.closest('#pickBoard details')?.dataset.pick
+    for (const d of picks.querySelectorAll('details[data-pick]')) {
+      const r=pool.get(d.dataset.pick)
+      if (r) r.menus=rememberMenus(d,r.menus)
+    }
+    const focusedKey=focused.closest('#pickBoard [data-pick]')?.dataset.pick
     const expanded=new Set([...picks.querySelectorAll('details[open]')].map(d=>d.dataset.pick))
     if (chosen?.pin) expanded.add(run.pin)
     picks.replaceChildren()
@@ -1099,7 +1138,12 @@
       add(d,'p','Worthless '+percent(l.worthless_probability)+' · Max profit probability '+percent(l.max_profit_probability))
       add(d,'p','Qwen picks '+r.count+' · Expected P/L '+money(l.expected_net_pnl)+' · Max loss '+money(l.economics?.net_max_loss??l.maximum_loss)+' · '+stamp(r.data.chain_as_of))
       for (const q of quotes) add(d,'p',q.name+' · Bid '+money(q.bid)+' / Ask '+money(q.ask))
-      if (r.current) timingView(d,r.info?.management)
+      if (r.current) {
+        timingView(d,r.info?.management)
+        entryView(d,r.info?.entry_window)
+        probabilityView(d,r.info?.stability)
+        restoreMenus(d,r.menus)
+      }
       button(d,'Open ticket',()=>{
         run.pin=r.key
         openTicket(r.data,r.item,r.info,r.preview)
@@ -1110,7 +1154,7 @@
         if (selected) run.pin=null
         drawPicks(run)
       })
-      if (focusedKey===r.key) {
+      if (focusedKey===r.key && !d.contains(document.activeElement)) {
         const target=[...d.querySelectorAll('summary,button')].find(el=>el.tagName===focused.tagName &&
           (el.tagName==='SUMMARY'||el.textContent===focused.textContent))
         target?.focus({preventScroll:true})
@@ -1258,7 +1302,8 @@
     const width = Math.max(215,container.clientWidth || 540), height = 202
     svg.setAttribute('viewBox','0 0 '+width+' '+height)
     svg.setAttribute('role','img')
-    svg.setAttribute('aria-label',spot?'Underlying midpoint in USD by time in UTC':'P/L in USD by time in UTC')
+    const probability=spot==='probability'
+    svg.setAttribute('aria-label',probability?'Net probability of profit in percent by UTC time':spot?'Underlying midpoint in USD by time in UTC':'P/L in USD by time in UTC')
     function draw(tag,attrs,caption) {
       const el = document.createElementNS(svg.namespaceURI,tag)
       for (const [key,v] of Object.entries(attrs)) el.setAttribute(key,String(v))
@@ -1275,7 +1320,7 @@
     for (const v of new Set(spot?[low,high]:[low,high,0])) {
       draw('line',{x1:80,x2:width-14,y1:y(v),y2:y(v),stroke:v===0?'#b77070':'#55262b'})
       if (v===0 || Math.abs(y(v)-y(0))>13)
-        draw('text',{x:74,y:y(v)+4,'text-anchor':'end'},'$'+number(v))
+        draw('text',{x:74,y:y(v)+4,'text-anchor':'end'},probability?number(v)+'%':'$'+number(v))
     }
     draw('line',{x1:80,x2:80,y1:16,y2:162,stroke:'#874347'})
     for (const s of series) {
@@ -1284,7 +1329,7 @@
       for (const [t,v] of s.points) {
         const dot=draw('circle',{cx:x(t),cy:y(v),r:s.points.length===1?4:2,fill:s.color})
         const title=document.createElementNS(svg.namespaceURI,'title')
-        title.textContent=s.name+' · '+stamp(t)+' · '+money(v)
+        title.textContent=s.name+' · '+stamp(t)+' · '+(probability?number(v)+'%':money(v))
         dot.append(title)
       }
     }
@@ -1315,7 +1360,7 @@
     const fmt = t=>stamp(t).slice(5,to-from<86400000?19:16)
     draw('text',{x:2,y:188},fmt(from))
     if (to!==from) draw('text',{x:width-2,y:188,'text-anchor':'end'},fmt(to))
-    for (const s of series) add(container,'div',s.name+' · '+money(s.points.at(-1)[1]),'legend '+s.style)
+    for (const s of series) add(container,'div',s.name+' · '+(probability?number(s.points.at(-1)[1])+'%':money(s.points.at(-1)[1])),'legend '+s.style)
   }
   function plotRow(detail,info,run,data,preview) {
     const graph=add(detail,'details',null,'plGraph')
@@ -1491,7 +1536,46 @@
     if (run.reviewScroll) panel.scrollTo(...run.reviewScroll)
 
   }
+  function trackWindows(run,frame) {
+    const prior=run.windows||new Map(), next=new Map()
+    const now=Date.parse(frame.snapshot.evaluated_at)
+    frame.snapshot.opportunities?.forEach((item,i)=>{
+      const w=frame.details?.[i]?.entry_window
+      if (!w || frame.session_preview) return
+      const key=opportunityKey(item), old=prior.get(key)
+      w.at=now
+      w.start=w.meets && old?.meets && old.floor===w.floor && now>=old.at &&
+        now-old.at<30000 ? old.start : now
+      w.deadline=run.deadline
+      next.set(key,w)
+    })
+    run.windows=next
+  }
+  function entryLabel(parent,w) {
+    const node=add(parent,'span',null,'entryClock')
+    node.dataset.entryClock=''
+    node.refresh=()=>{
+      const remaining=Math.ceil((w.at+w.seconds*1000-Date.now())/60000)
+      node.textContent=Date.now()>=w.deadline?'Expired':!w.meets?'Below floor':
+        w.seconds==null?'Meets floor':remaining<=0?'Recheck':w.capped?'To cutoff*':'~'+remaining+' min*'
+    }
+    node.refresh()
+    node.title='Net maximum profit / maximum loss '+percent(w.ratio)+' · Minimum '+percent(w.floor)+
+      ' · *Fixed price and IV scenario. See inspector.'
+    return node
+  }
+  function entryView(parent,w) {
+    if (!w) return
+    const box=add(parent,'details',null,'entryWindow')
+    const title=add(box,'summary','Entry window · '+percent(w.ratio)+' reward / risk · ')
+    entryLabel(title,w)
+    add(box,'p','Minimum '+percent(w.floor)+' · Nearest strike '+money(w.distance)+' from spot'+
+      (w.meets?' · Observed above or at floor for '+Math.floor((w.at-w.start)/1000)+' s this scan.':' · Payout below your minimum.'))
+    add(box,'p','Maximum profit divided by maximum loss at scan prices. This is neither expected return nor win probability. Check live POP and loss before comparing closer strikes.')
+    add(box,'small','*One-minute model steps with unchanged spot, volatility and spreads, through session close or expiry. Ends at the first payout or pricing failure. Future liquidity, POP and fills are unknown. Ticket edits are excluded.')
+  }
   function updateAges() {
+    for (const node of document.querySelectorAll('[data-entry-clock]')) node.refresh?.()
     for (const el of document.querySelectorAll('[data-quoted]')) {
       const age = Math.max(0,Math.floor((Date.now()-Number(el.dataset.quoted))/1000))
       const clock = [Math.floor(age/3600),Math.floor(age/60)%60,age%60]
@@ -1570,7 +1654,7 @@
     if (run.intelligence) return refreshIntelligence(run,update)
     const x=window.scrollX, y=window.scrollY
     const boardTop=picks.hidden?null:picks.getBoundingClientRect().top
-    const pick=readingAnchor(picks,'details[open]','pick')
+    const pick=readingAnchor(picks,'details[data-pick][open]','pick')
     const rank=readingAnchor(results.querySelector('.rankRegion'),'.rankDetail:not([hidden])','key')
     const dialog=ticket?.dialog
     const ticketScroll=scrollPosition(dialog)
@@ -1587,6 +1671,7 @@
     }
   }
   function clearExpiredResults() {
+    rememberInspector(feed)
     // Drop expired prices and controls immediately, keeping space until replacement.
     if (results.querySelector('.rankRegion') || feed?.intelligence && results.childElementCount)
       results.style.minHeight=results.getBoundingClientRect().height+'px'
@@ -1600,6 +1685,7 @@
     const remaining=Math.min(1000*frame.valid_for-age,received+1000*frame.valid_for-Date.now())
     run.retrying=false
     run.deadline=Date.now()+remaining
+    trackWindows(run,frame)
     run.lastReview=null
     run.review=null
     if (!(remaining>0)) run.latest=null
@@ -1618,6 +1704,7 @@
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
     results.style.minHeight=''
+    rememberInspector(run)
     const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
     const opened = new Set(Array.from(previous.values()).filter(row=>!row.hidden).map(row=>row.dataset.key))
     const focused = document.activeElement
@@ -1671,21 +1758,23 @@
             i===1 ? cell.querySelector('button').textContent!==old.line.cells[i].querySelector('button').textContent :
             cell.textContent!==old.line.cells[i].textContent)) row.line.classList.add('updated')
       } else if (previous.size) add(row.line.cells[1],'span','New','movement')
-      for (const sub of ['.plGraph','.explanation','.executionTiming']) {
-        if (old?.querySelector(sub)?.open && row.querySelector(sub)) row.querySelector(sub).open=true
-      }
+      const saved=run.inspection?.get(row.dataset.key)
+      restoreMenus(row,saved?.menus)
       // Paint the open graphs before restoring the inspector scroll offset.
-      if (opened.has(row.dataset.key)) row.expand(true)
+      if (opened.has(row.dataset.key) || saved?.open) row.expand(true)
       if (key === row.dataset.key) {
         const target=focused.closest('.placeOrder') ? row.querySelector('.placeOrder') :
           focused.closest('.plGraph') ? row.querySelector('.plGraph summary') :
           focused.closest('.explanation') ? row.querySelector('.explanation summary') : row.line.querySelector('button')
         target?.focus({preventScroll:true})
       }
+      if (!row.hidden) restoreMenus(row,saved?.menus)
     }
     const region = results.querySelector('.rankRegion')
     region?.scrollTo(...scroll)
-    results.querySelector('.tradeInspector')?.scrollTo(...inspectorScroll)
+    const dock=results.querySelector('.tradeInspector')
+    const selected=dock?.querySelector('.rankDetail')?.dataset.key
+    dock?.scrollTo(...(run.inspection?.get(selected)?.scroll || inspectorScroll))
     const quotePanel=results.querySelector('.sessionQuotes .panel')
     quotePanel?.scrollTo(...quotesScroll)
     if (focused?.dataset.column) region?.querySelector('[data-column="'+focused.dataset.column+'"]')?.focus({preventScroll:true})
@@ -1755,7 +1844,7 @@
     arm()
     try {
       const response = await fetch(run.url,{headers:{Authorization:'Bearer '+token,Accept:'text/event-stream','X-Session-Preview':'include','X-Discovery-Details':'include',
-        ...(!run.intelligence ? {'X-Ticket-Details':'include','X-Management-Style':run.style||managementStyles[0]} : {}),
+        ...(!run.intelligence ? {'X-Ticket-Details':'include','X-Entry-Floor':run.floor||'20','X-Management-Style':run.style||managementStyles[0]} : {}),
         ...(run.qwen && !run.intelligence ? {'X-Research-Samples':'include'} : {}),
         ...(run.qwen ? {'X-Discovery-Analysis':'qwen'} : {})},
         signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'})
@@ -2157,10 +2246,12 @@
     if (!item || data.symbol!==t.symbol || opportunityKey(item)!==t.key)
       return ticketUnavailable('Selected contracts left the rankings')
     const leg=item.opportunity || item
-    const openTiming=t.timingPanel.querySelector('details')?.open
+    t.menus=rememberMenus(t.timingPanel,t.menus)
     t.timingPanel.replaceChildren()
     timingView(t.timingPanel,info?.management)
-    if (openTiming && t.timingPanel.firstChild) t.timingPanel.firstChild.open=true
+    entryView(t.timingPanel,info?.entry_window)
+    probabilityView(t.timingPanel,info?.stability)
+    restoreMenus(t.timingPanel,t.menus)
     const quotes=ticketQuotes(item,info)
     const complete=quotes.every(q=>Number.isFinite(q.bid)&&Number.isFinite(q.ask))
     const net=(side)=>quotes.reduce((sum,q)=>sum+(q.buy?1:-1)*
@@ -2178,6 +2269,7 @@
     ticketMetric(t.market,'Natural',money(t.naturalPrice))
     ticketMetric(t.market,'Midpoint',money(t.midPrice))
     ticketMetric(t.market,'Scan net POP',percent(leg.net_probability_of_profit))
+    if (info?.stability) ticketMetric(t.market,'Stable POP · scan terms',percent(info.stability.stable))
 
     if (preview) {
       const times=[data.chain_as_of,data.quality?.underlying_observation?.observed_at,...quoteTimes(item)]
@@ -2443,6 +2535,12 @@
     for (const item of results.querySelectorAll('.rankDetail:not([hidden])')) item.expand(true)
   })
   const managementStyles=['Low maintenance','Expiration income','Balanced','Active management','Momentum','Scalping']
+  function fit(info,style) {
+    const base=ease(info?.management,style)
+    const s=info?.stability
+    if (!s || style!=='Low maintenance' || !Number.isFinite(base)) return base
+    return base-(s.drop?20:0)-(s.score==null?0:(100-s.score)*.1)
+  }
   function ease(m,style) {
     if (!m?.selected || m.difficulty==null) return -Infinity
     const r=m.selected
@@ -2451,6 +2549,24 @@
     const weight=({'Low maintenance':.7,'Expiration income':.6,Balanced:.45,
       'Active management':.3,Momentum:.2,Scalping:.15})[style]??.7
     return robustness*weight+value*(1-weight)
+  }
+  function probabilityView(parent,s) {
+    if (!s) return
+    const panel=add(parent,'details',null,'probabilityView')
+    add(panel,'summary','POP history · Stable '+percent(s.stable)+(s.drop?' · Rapid fall':''))
+    add(panel,'p','Live '+percent(s.live)+' · Consistency '+(s.score==null?'warming up':s.score+'/100')+
+      ' · Calibrated '+percent(s.calibrated)+' · '+s.days+' prior sessions')
+    if (s.drop) add(panel,'strong','Rapid deterioration · Review live risk now','loss')
+    add(panel,'p','Net expiry POP · '+s.points.length+' distinct observations · UTC · Scan terms only')
+    const points=s.points.map(([t,v])=>[t*1000,v*100])
+    chart(panel,[{points,name:'Net POP',color:'#ff6464',dash:'none',style:'base'}],
+      points[0][0],points.at(-1)[0],'probability')
+    add(panel,'p',[30,120,300,900].map(n=>(n<60?n+'s':n/60+'m')+' '+percent(s.windows[n])).join(' · '))
+    const fmt=x=>x==null?'—':x.toFixed(2)
+    add(panel,'p','Half-life '+s.half+' s · Change '+fmt(s.slope)+' pp/min · Acceleration '+fmt(s.acceleration)+
+      ' pp/min² · Samples at ≥80% '+percent(s.above))
+    if (s.gap!=null) add(panel,'p','Range across models '+(100*s.gap).toFixed(1)+' pp')
+    add(panel,'small','Consistency measures dispersion, not win rate. Calibration requires same-day QQQ outcomes and better forward Brier scores after at least 30 sessions. No actual fills assumed.')
   }
   function timingView(parent,m) {
     if (!m) return
@@ -2508,6 +2624,10 @@
     }
     const names=preview?[...columnNames,'Age']:[...columnNames]
     if (data.symbol==='QQQ') names.push('Close below · shadow')
+    const windows=context?.some(x=>x.entry_window)
+    if (windows) names.push('Entry window')
+    const tracked=context?.some(x=>x.stability)
+    if (tracked) names.push('Stable POP','Calibrated')
     if (timed) names.push('Difficulty')
     names.forEach((name,index)=>{
       const th=add(head,'th')
@@ -2538,12 +2658,18 @@
       const values=[rank,leg.strategy,leg.expiration,leg.net_probability_of_profit,
         leg.worthless_probability,leg.max_profit_probability,unbounded?Infinity:profit,loss,leg.expected_net_pnl,0]
       const m=context?.[index]?.management
-      const group={body,values,ease:ease(m,style)}
+      const group={body,values,ease:fit(context?.[index],style)}
       groups.push(group)
       const cell=(value,cls)=>add(tr,'td',value,cls)
       cell('#'+rank,'rankNumber')
       const strategy=cell(null,'strategy')
       const toggle=button(strategy,label(leg.strategy),()=>{
+        if (feed) {
+          rememberInspector(feed)
+          for (const [id,saved] of feed.inspection||[]) {
+            if (id===detail.dataset.key || wideDesk.matches) saved.open=false
+          }
+        }
         expand(detail.hidden)
         if (!detail.hidden) detail.pin?.()
         if (!detail.hidden && !wideDesk.matches) {
@@ -2575,6 +2701,23 @@
         values.push(-Number(age.querySelector('.quoteAge')?.dataset.quoted))
       }
       if (data.symbol==='QQQ') strikeLabel(cell('—'),leg.short_quote?.contract.strike ?? leg.strike,true)
+      if (windows) {
+        const w=context?.[index]?.entry_window
+        values[names.indexOf('Entry window')]=w?.ratio
+        const entry=cell(w?null:'—')
+        if (w) {
+          entryLabel(entry,w)
+          add(entry,'small',' · '+percent(w.ratio))
+        }
+      }
+      if (tracked) {
+        const stats=context?.[index]?.stability
+        values[names.indexOf('Stable POP')]=stats?.stable
+        values[names.indexOf('Calibrated')]=stats?.calibrated
+        cell(percent(stats?.stable),stats?.drop?'loss':'').title='Adaptive average of recent net expiry probabilities'
+        cell(percent(stats?.calibrated)).title='Prior same-day strategy and POP bucket, subject to forward validation'
+        if (stats?.drop) add(strategy,'span','Rapid POP fall','loss')
+      }
       if (timed) {
         values[names.length-1]=m?.difficulty
         cell(m?.difficulty==null?'—':m.difficulty+'/100')
@@ -2683,6 +2826,8 @@
         add(box,'summary','Qwen explanation')
         add(box,'p','Waiting for this snapshot’s review…','pending')
       }
+      entryView(details,context?.[index]?.entry_window)
+      probabilityView(details,context?.[index]?.stability)
       timingView(details,context?.[index]?.management)
       if (feed) plotRow(details,context?.[index],feed,data,preview)
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
@@ -3196,6 +3341,16 @@
   function decisionResults(data) {
     const b=data.study
     add(results,'h2','QQQ · Decision desk')
+    const coverage=data.coverage
+    if (coverage) note(coverage.day+' · Five-minute midpoint coverage · '+coverage.matched+' of '+coverage.due+
+      ' observations due · '+(coverage.due-coverage.matched)+' unknown · Repeated scans included. No fills assumed.')
+    const popStats=data.pop_validation
+    if (popStats) {
+      add(results,'h3','QQQ · Same-day expiry validation')
+      note(popStats.n+' settled observations across '+popStats.days+' sessions · '+popStats.matched+' matched contract sets (first paired forecast per session)')
+      note('Day-weighted Brier score · Lower is better · Live '+(popStats.live?.toFixed(4)??'pending')+
+        ' · Stable '+(popStats.stable?.toFixed(4)??'pending')+' · Modeled expiry P/L, not broker returns.')
+    }
     const sampling=data.sampling
     if (sampling) {
       add(results,'h3','QQQ · Forward quote replay')
@@ -3261,6 +3416,7 @@
       add(card,'p','Raw POP '+percent(r.raw)+' · Disagreement '+percent(r.gap)+' · Prior scored sessions '+(r.prior?.days||0))
       if (r.matched) add(card,'p','Similar historical five-minute marks · '+r.matched.days+' days · Coverage '+
         percent(r.matched.coverage)+' · Positive '+percent(r.matched.probability))
+      probabilityView(card,r.stability)
       timingView(card,r.management)
       table(['Scenario','POP','EV','99% VaR','99% ES'],Object.entries(r.scenarios).map(([k,v])=>
         [k,percent(v.pop),money(v.ev),money(v.var),money(v.es)]),card)
@@ -3767,6 +3923,7 @@
     add(panel,'p','Filters stay selected when you switch tabs. Market presets refresh at open and close. Signing out clears your selections.')
     const grid = add(panel,'div',null,'settings')
     for (const [title,name,value,min,max,step] of [
+      ['Entry window · minimum profit / risk (%)','entry_floor',20,1,1000,0.1],
       ['Quantity','quantity',1,1,100,1],
       ['Minimum net POP (%)','minimum_probability_of_profit',60,0,100,0.01],
       ['Maximum loss ($)','maximum_loss',500,0.01,100000,0.01],
@@ -3845,7 +4002,7 @@
       url.searchParams.set(name,name==='minimum_probability_of_profit'?(value/100).toFixed(4):String(value))
     }
     saved.session=state
-    background={symbol:prior.symbol,style:prior.style,url:url.pathname+url.search,qwen:prior.qwen,
+    background={symbol:prior.symbol,style:prior.style,floor:prior.floor,url:url.pathname+url.search,qwen:prior.qwen,
       picks:prior.picks,pin:prior.pin,sort:prior.sort,expiration:prior.expiration}
     stalePicks(background)
     readFeed(background)
@@ -4060,7 +4217,7 @@
   function startDiscovery(symbol,suffix) {
     $('stopLive').disabled = false
     message('Connecting to live discovery for '+symbol+'…')
-    feed = {symbol,style:filters.elements.management.value,qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
+    feed = {symbol,floor:filters.elements.entry_floor?.value||'20',style:filters.elements.management?.value||managementStyles[0],qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
     readFeed(feed)
   }
   filters.onsubmit = event => {
@@ -4074,6 +4231,7 @@
       const symbol = args.get('symbol').trim().toUpperCase()
       args.delete('symbol')
       args.delete('management')
+      args.delete('entry_floor')
       const pop = 'minimum_probability_of_profit'
       args.set(pop,(Number(args.get(pop))/100).toFixed(4))
       args.set('min_dte','0')

@@ -74,6 +74,11 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and "stability" in context:
+        extra += ("Stability by rank is smoothed net POP, consistency /100, drawdown fraction, "
+                  "pp/min, pp/min squared, fraction of samples above or at .80, calibrated bucket rate, "
+                  "rapid fall flag. Null is unknown. Prefer stable under low maintenance. "
+                  "Never dismiss a live fall because of smoothing. ")
     if context and "timing" in context:
         extra += ("Use management style and reaction delay in seconds when comparing 0DTE trades. "
                   "Timing by original rank=[difficulty 0-100 lower easier, limit entry retention, "

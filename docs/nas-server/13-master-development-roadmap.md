@@ -511,3 +511,7 @@ The first implementation separates an economic scoring fix from a prospective sh
 ### L.139–160 · QQQ same-day management research
 
 L.139–147 compare entry price retention and timed exits, window duration, delay, capture and giveback. L.148–156 expose expiration and assignment cautions, cost sensitivity, difficulty, six management presets and Qwen context across strategies, Discovery and ticket. L.157–158 track sampled leg windows and narrowing alerts. L.159–160 freeze prospective estimates and compare delayed target capture to later quotes with equal session weighting and Brier score. Future review should compare unseen sessions against a fixed baseline with coverage and costs. Neither deployment nor a sample threshold authorizes orders.
+
+### L.161–176 · QQQ probability stability
+
+L.161–168 store distinct observed prices and probabilities by opportunity and principal, calculate 30/120/300/900-second means, adaptive exponentially weighted estimates, dispersion, recent change, acceleration and drop flags. L.169–172 evaluate previous expiry outcomes and scenario dispersion, provide bounded facts to Qwen3-14B and penalize instability in low-maintenance management sorting. L.173–176 add timestamped Discovery plots, leg-level Holdings alerts, scan-term ticket metrics and prospective QQQ research. Original ranks and execution gates remain independent. Also preserve nested inspector menus and introduce an adjustable live entry-window metric across symbols.
