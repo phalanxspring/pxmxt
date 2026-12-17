@@ -451,3 +451,7 @@ Base 4a6c013. Isolated test first exposed an invalid SQLAlchemy select call on t
 ### Qwen retrospective checks · 2026-12-16
 
 Base 403e800. Isolated 40 focused tests passed. Full regression passed 19,015 tests and 25 subtests with two warnings. Both JS syntax checks and Firefox 320/768/1280 smoke passed. Source and tests compared against both test trees. Older archive records lacked spot_time, so sample ordering used the archive slot and available observation or capture timestamp. Rejected an inaccurate first completion that confused a pre-close sample with settlement and credit with loss. Reviewed corrected summaries against samples and verified owner-scoped readback. Local Qwen3-14B responded to a synthetic contextual comparison. No live session validation. Local evidence in ~/Downloads/qwen-reviews.txt.
+
+### Seven QQQ advisory updates
+
+Base 371dac4. Initial targeted suite passed 75 tests. Final isolated regression passed 19,024 tests and 25 subtests with two dependency warnings in 130.65 seconds. Firefox smoke at 320/768/1280 and both syntax checks passed. Compared tested source and test trees. Local Qwen3-14B returned zero support on 25 synthetic negative-expectancy rows in 4.42 seconds. Three archived Decision Desk builds in temporary storage produced velocity inputs on all 75 rows. Synthetic tests cover both reversal directions, missing history, debit strike semantics, model support, prior-only matching and rate eligibility. No new broker requests or live-session verification. Evidence in ~/Downloads/qqq-seven.txt.

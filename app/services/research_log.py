@@ -23,7 +23,7 @@ def sample(session, owner, symbol, at, stale, evidence, details, review, quantit
                          entry=plot and plot["entry"], mark=plot and plot["mark"],
                          observed=plot and plot["observed"]))
     pick = None
-    if review and review["source"] == "qwen" and len(review["ranks"]) == 2:
+    if review and not review.get("withheld") and review["source"] == "qwen" and len(review["ranks"]) == 2:
         a, b = review["ranks"]
         focus = review["focus"]
         scale = 10000 if focus == "net_pop" else 100
@@ -32,6 +32,8 @@ def sample(session, owner, symbol, at, stale, evidence, details, review, quantit
             pick = dict(rank=a, other=b, focus=focus, emphasis=review.get("emphasis"))
     return record(session, owner, KIND, symbol, at, dict(
         stale=stale, rows=rows, pick=pick, quantity=quantity,
+        **({"support":review.get("support"),"withheld":review.get("withheld")}
+           if review and "withheld" in review else {}),
         review_source="qwen" if review and review.get("source")=="qwen" else "fallback"))
 
 

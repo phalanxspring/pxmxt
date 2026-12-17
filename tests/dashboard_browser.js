@@ -764,6 +764,11 @@
     check(desk.querySelector('.plGraph[open] svg')?.querySelectorAll('circle').length===2 &&
       desk.querySelector('.plGraph[open]').textContent.includes('$8.00') && desk.querySelector('.explanation[open]'),'observed marks')
     check(desk.textContent.includes('comparison only') && !desk.querySelector('.chosen'),'unsupported reason')
+    stale.snapshot_id='withheld'
+    send(stale)
+    send({status:200,snapshot_id:'withheld',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss',support:0,withheld:'Qwen abstained'}})
+    await tick()
+    check(desk.textContent.includes('No trade · Qwen abstained') && !desk.querySelector('.chosen'),'no trade')
     get('qwenLive').click()
     type('SPY')
     check(streams[0].signal.aborted && !get('results').textContent,'switch cancels')

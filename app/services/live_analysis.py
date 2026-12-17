@@ -29,6 +29,10 @@ class ContextComparison(Comparison):
     emphasis: Literal["volume", "open_interest", "pressure", "depth", "flow", "news", "none"]
 
 
+class RiskComparison(ContextComparison):
+    support: int = Field(ge=0, le=3)
+
+
 def evidence(result):
     return tuple(_evidence(i, item) for i, item in enumerate(result.opportunities[:MAX_REVIEW], 1))
 
@@ -50,6 +54,8 @@ async def _choose(rows, prior, host, stale, context):
                         round(row.expected_net_pnl, 2), round(row.maximum_loss, 2),
                         old.rank if old else None])
     response_type = ContextComparison if context else Comparison
+    if context and "checks" in context:
+        response_type = RiskComparison
     schema = response_type.model_json_schema()
     for key in ("preferred_rank", "compare_rank"):
         schema["properties"][key].update(maximum=len(rows))
@@ -92,6 +98,15 @@ async def _choose(rows, prior, host, stale, context):
                   "These are conditional scenarios, not observed fills. Null is unknown. Low maintenance favors "
                   "robust exits. Expiration income weighs credit retention but consider assignment, early "
                   "liquidation and loss size. Never claim guaranteed profit or alter numeric results. ")
+    if context and "checks" in context:
+        extra += ("Checks per rank=[short strike cushion $, adverse $/min, adverse reversal, "
+                  "rapid POP decline, historical profit retention, historical nonprofit rate]. "
+                  "Positive velocity erodes cushion. Null means unknown. Rates compare prior same-day "
+                  "expiry strategy and POP decile. Retention conditions on positive five-minute marks. "
+                  "Penalize falling POP, adverse reversals and prior failures. Return support for the "
+                  "preferred comparison: 0 abstain, 1 weak, 2 moderate, 3 strong. This is not win probability. "
+                  "Use 0 when no positive net expectancy or insufficient evidence. Even if abstaining, "
+                  "return comparison ranks for inspection. ")
     request = dict(
         model=MODEL, temperature=0, max_tokens=160 if context else 80,
         response_format={"type":"json_schema","json_schema":{
@@ -139,6 +154,10 @@ async def analyze(rows, previous, *, stale=False, context=None):
         choice = await _choose(rows, {_match(x): x for x in previous}, host, stale, context)
         result = summary(rows, previous, choice)
         if context:
+            if "checks" in context:
+                from app.services.qqq_guard import decision
+                result["support"] = choice.support
+                result["withheld"] = decision(rows,context["checks"],choice.preferred_rank,choice.support)
             if context.get("cushions"):
                 result["cushions"] = context["cushions"]
             if len(choice.notes)==len(rows) and all(n in NOTES for n in choice.notes):

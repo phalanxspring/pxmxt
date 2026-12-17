@@ -192,6 +192,16 @@ def build(db,root,sample,slot,now):
         pop_history.scheduled(root,at,sample,rows)
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,ArithmeticError) as exc:
         LOG.warning("Probability history unavailable (%s)",type(exc).__name__)
+    from app.services import qqq_guard
+    try:
+        pop = {r["rank"]:r["net_pop"] for r in sample["forecasts"]}
+        qqq_guard.attach(root,at,chain.underlying_price,
+            [(r,r["strategy"],pop[r["rank"]],r["legs"]) for r in rows])
+        for r in rows:
+            r["failures"].extend(r["guard"]["flags"])
+    except qqq_guard.ERRORS:
+        for r in rows:
+            r["failures"].append("risk checks unavailable")
     rows.sort(key=lambda r:(-r["score"],r["rank"]))
     exits = None
     if rows:
@@ -219,6 +229,9 @@ def committee_inputs(body):
     for entry,r in zip(inputs,body["rows"]):
         if r.get("stability"):
             entry["stability"] = pop_history.brief(r["stability"])
+        if r.get("guard"):
+            from app.services.qqq_guard import brief
+            entry["checks"] = brief(r["guard"])
         m = r.get("management")
         if m and m["selected"]:
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
@@ -236,7 +249,7 @@ async def review_inputs(evidence_only, *, retrospective=False):
     ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
     prefix = "Retrospective replay. Use only the supplied frozen evidence. " if retrospective else ""
     analyst = await ai.ask("backfill" if retrospective else "desk_analyst",prefix+
-        "Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
+        "Checks show strike cushion, adverse dollars/min, reversal, rapid POP drop, retention and failure rate. Null is unknown. Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
     skeptic = await ai.ask("backfill" if retrospective else "desk_skeptic",prefix+
         "Blindly check timing (difficulty, simulated capture, timed EV) and expiration risks. Identify the strongest reason to reject a comparison and veto one rank, or zero.",

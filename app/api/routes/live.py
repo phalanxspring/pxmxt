@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
 from app.analytics import management,entry_window
-from app.services import pop_history
+from app.services import pop_history, qqq_guard
 import sqlite3
 from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
@@ -142,6 +142,14 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 await run_in_threadpool(pop_history.live,details,result,params,history_owner)
                             except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,AttributeError,ArithmeticError):
                                 frame["history_unavailable"] = True
+                    if preview is None and symbol=="QQQ":
+                        try:
+                            entries = [(d,r.strategy,r.net_pop,d["legs"]) for d,r in
+                                       zip(details,live_analysis.evidence(result),strict=True)]
+                            await run_in_threadpool(qqq_guard.attach,pop_history.ROOT,
+                                result.quality.underlying_observation.observed_at,result.underlying_price,entries)
+                        except qqq_guard.ERRORS:
+                            frame["review_unavailable"] = True
                     if with_analysis:
                         candidates = live_analysis.evidence(result)
                         names = {name for row in candidates for name in row.contracts}
@@ -153,6 +161,10 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                             except (OSError,ValueError,KeyError,TypeError,AttributeError):
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
+                        if preview is None and symbol=="QQQ":
+                            context["checks"] = [qqq_guard.brief(d["guard"]) for d in details if "guard" in d]
+                            if len(context["checks"])!=len(candidates):
+                                context["checks"] = []
                         if preview is None and symbol == "QQQ" and ticket_owner and context:
                             try:
                                 from app.services import spread_review
@@ -203,6 +215,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 except Exception:
                     if rows:
                         review = live_analysis.summary(rows, previous, reason="unavailable")
+                if symbol=="QQQ" and not was_preview and review and "support" not in review:
+                    review["withheld"] = "Qwen risk review unavailable"
                 if context is not None and review:
                     review["news"] = news
                     review["context_used"] = review["source"]=="qwen"

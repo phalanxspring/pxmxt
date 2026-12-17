@@ -531,3 +531,7 @@ Implemented expandable spread summaries, closed-fill filtering, owner-scoped rep
 ### Paired retrospective context
 
 Added human-reviewed Qwen summaries in Fills and advisory strike cushion checks in live QQQ bear call comparisons. Evaluate usefulness prospectively before any change to quantitative probabilities.
+
+### QQQ advisory expansion
+
+Implemented adverse reversal detection, strike approach velocity, POP deterioration handling, historical failure comparison, profit retention evidence, Qwen comparison support and explicit no-trade decisions. Keep the live execution lock, quantitative probabilities and promotion requirements unchanged. Compare prospective evidence separately from archived replays.

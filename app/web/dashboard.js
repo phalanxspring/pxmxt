@@ -423,6 +423,28 @@
     add(watchBox,'h2','Monitoring alerts')
   }
   let holdingPanel='Overview', horizon=0
+  function holdingRetention(parent,legs) {
+    if (legs.some(r=>!r.until || r.until*1000<=Date.now() || r.root!=='QQQ' || r.signal==='unavailable' || !Number.isFinite(r.pnl)) ||
+        legs.reduce((n,r)=>n+r.pnl,0)<=0) return
+    const series=legs.map(r=>new Map(r.profits||[]))
+    const points=[]
+    for (const [t] of series[0]) {
+      const values=series.map(m=>m.get(t))
+      if (values.every(Number.isFinite)) points.push([t,values.reduce((a,b)=>a+b,0)])
+    }
+    let count=0, kept=0, end=0
+    for (let i=0;i<points.length;i++) {
+      const [t,p]=points[i]
+      if (p<=0 || t<end) continue
+      const next=points.slice(i+1).find(([at])=>at>=t+60)
+      if (!next || next[0]-t>90) continue
+      end=next[0]
+      count++
+      if (next[1]>0) kept++
+    }
+    add(parent,'p','Still profitable after 60–90s · '+(count>=10?percent(kept/count):'Gathering history')+
+      ' · '+kept+' of '+count+' observed intervals · Descriptive only')
+  }
   function drawPositions(data,opened) {
     if (!data.rows.length) return add(watchBox,'p',data.skipped?'No verified positions.':'Schwab returned no open positions. Drafts and unfilled orders are excluded.')
     const stage=add(watchBox,'div',null,'holdingStage')
@@ -448,6 +470,7 @@
         tradeSummary(group,[
           [pair.every(x=>x.reported_expiry)?'Awaiting Schwab removal':'Possible '+(low.quantity>0?'bull ':'bear ')+r.metrics.kind+' spread',r.root+' × '+Math.abs(low.quantity)],
           ['Strikes',low.strike+' / '+high.strike],['Expiry',r.expiry],['Open P/L',money(total)]])
+        if (!data.skipped) holdingRetention(group,pair)
         add(group,'p','Inferred from offsetting quantities · Combined open P/L '+money(total)+' · Select a leg for its chart and review.')
         pair.forEach(x=>legButton(group,x))
       } else legButton(list,r)
@@ -468,6 +491,7 @@
     add(caption,'h3',row.symbol+' · '+row.asset)
     add(caption,'strong',(row.quantity>0?'Long ':'Short ')+Math.abs(row.quantity)+' · Open P/L '+money(row.pnl),
       row.pnl>0?'gain':row.pnl<0?'loss':'')
+    if (!data.skipped && !row.metrics.related) holdingRetention(detail,[row])
     if (row.root==='QQQ' && row.strike) strikeLabel(add(detail,'p',null,'ticketHint'),row.strike)
     const tools=add(detail,'div',null,'sectionTabs')
     tools.setAttribute('role','group')
@@ -1187,6 +1211,7 @@
         timingView(d,r.info?.management)
         entryView(d,r.info?.entry_window)
         probabilityView(d,r.info?.stability)
+        guardView(d,r.info?.guard)
         restoreMenus(d,r.menus)
       }
       button(d,'Open ticket',()=>{
@@ -1561,7 +1586,7 @@
       return {rank,strategy:leg.strategy,net_pop:leg.net_probability_of_profit,expected_net_pnl:leg.expected_net_pnl,
         maximum_loss:leg.economics?.net_max_loss ?? leg.maximum_loss}
     })
-    if (review.source==='qwen') {
+    if (review.source==='qwen' && !review.withheld) {
       const index=review.ranks[0]-1
       drawPicks(run,null,{data,index,info:current.details?.[index],preview:current.preview})
     }
@@ -1577,7 +1602,9 @@
     add(heading,'span',current.preview?'Stale · View only':'Fresh at evaluation',current.preview?'amber':'gain')
     if (review.archive_unavailable) add(panel,'p','Research archive unavailable. This comparison was not saved.','amber')
     const keys = [review.focus,...Object.keys(metrics).filter(k=>k!==review.focus)]
-    if (review.source==='qwen') explainPreference(panel,all,rows,keys)
+    if (Number.isInteger(review.support)) add(heading,'span','Qwen support '+review.support+'/3 · Comparison only')
+    if (review.withheld) add(panel,'strong','No trade · '+review.withheld+' · Ranks shown for comparison only','loss')
+    else if (review.source==='qwen') explainPreference(panel,all,rows,keys)
     const comparison=add(panel,'div',null,'reviewNumbers')
     for (const key of keys) {
       const [title,format] = metrics[key]
@@ -1598,7 +1625,8 @@
       const box=detail.querySelector('.explanation')
       if (!box) continue
       box.querySelector('.pending')?.remove()
-      if (!box.querySelector('.comparison')) add(box,'p','No verified preference for this snapshot.')
+      if (review.withheld) add(box,'p','No trade · '+review.withheld,'comparison loss')
+      else if (!box.querySelector('.comparison')) add(box,'p','No verified preference for this snapshot.')
       if (review.source==='qwen' && review.notes?.length===review.count && all[index]) {
         const code=review.notes[index], row=all[index]
         const factors={P:'Net POP '+percent(row.net_pop),E:'Expected P/L '+money(row.expected_net_pnl),
@@ -2353,6 +2381,7 @@
     timingView(t.timingPanel,info?.management)
     entryView(t.timingPanel,info?.entry_window)
     probabilityView(t.timingPanel,info?.stability)
+    guardView(t.timingPanel,info?.guard)
     restoreMenus(t.timingPanel,t.menus)
     const quotes=ticketQuotes(item,info)
     const complete=quotes.every(q=>Number.isFinite(q.bid)&&Number.isFinite(q.ask))
@@ -2638,7 +2667,7 @@
   })
   const managementStyles=['Low maintenance','Expiration income','Balanced','Active management','Momentum','Scalping']
   function fit(info,style) {
-    const base=ease(info?.management,style)
+    const base=ease(info?.management,style)-(style==='Low maintenance' && info?.guard?.reversal?10:0)
     const s=info?.stability
     if (!s || style!=='Low maintenance' || !Number.isFinite(base)) return base
     return base-(s.drop?20:0)-(s.score==null?0:(100-s.score)*.1)
@@ -2651,6 +2680,21 @@
     const weight=({'Low maintenance':.7,'Expiration income':.6,Balanced:.45,
       'Active management':.3,Momentum:.2,Scalping:.15})[style]??.7
     return robustness*weight+value*(1-weight)
+  }
+  function guardView(parent,g) {
+    if (!g) return
+    const panel=add(parent,'details',null,'probabilityView')
+    add(panel,'summary','QQQ risk checks · '+(g.flags.join(' · ')||'Inspect evidence'))
+    const h=g.history
+    const state=x=>x==null?'Unavailable':x?'Detected':'Not detected'
+    add(panel,'p',(g.gap==null?'':'Short strike cushion '+money(g.gap)+' · ')+'Adverse speed '+
+      (g.speed==null?'Unavailable':money(g.speed)+'/min')+' · Positive speed works against this strategy')
+    add(panel,'p','Adverse reversal · '+state(g.reversal)+' · Rapid POP drop · '+state(g.drop)+
+      (g.slope==null?'':' · '+g.slope.toFixed(2)+' pp/min'))
+    if (!h) return add(panel,'p','No matching prior same-day expiry history.')
+    add(panel,'p','Same strategy and POP band · '+h.failed+' of '+h.n+' finished at or below break-even across '+h.days+' sessions')
+    add(panel,'p','Profit retention to expiry · '+(h.rate==null?'Insufficient history':percent(h.rate))+
+      ' · '+h.retained+' of '+h.profitable+' positive five-minute midpoint marks finished profitable. Requires 30 cases over 20 sessions. Simulated results.')
   }
   function probabilityView(parent,s) {
     if (!s) return
@@ -2930,6 +2974,7 @@
       }
       entryView(details,context?.[index]?.entry_window)
       probabilityView(details,context?.[index]?.stability)
+      guardView(details,context?.[index]?.guard)
       timingView(details,context?.[index]?.management)
       if (feed) plotRow(details,context?.[index],feed,data,preview)
       add(details,'p','Modeled maximum loss '+money(leg.economics?.net_max_loss ?? leg.maximum_loss)+
@@ -3503,6 +3548,7 @@
     }
     const ai=data.review
     add(results,'h2','Qwen3-14B · Independent reviews')
+    if (ai && !ai.comparison) add(results,'strong','No trade · Decision Desk withheld comparison for this snapshot','loss')
     note(ai?'Analyst '+(ai.rank?'#'+ai.rank:'abstained')+' · Focus '+label(ai.factor)+' · Challenge '+label(ai.concern)+
       ' · Veto '+(ai.veto?'#'+ai.veto:'none')+' · Comparison '+(ai.comparison?'#'+ai.comparison:'withheld'):
       'No verified review for this observation.')
@@ -3519,6 +3565,7 @@
       if (r.matched) add(card,'p','Similar historical five-minute marks · '+r.matched.days+' days · Coverage '+
         percent(r.matched.coverage)+' · Positive '+percent(r.matched.probability))
       probabilityView(card,r.stability)
+      guardView(card,r.guard)
       timingView(card,r.management)
       table(['Scenario','POP','EV','99% VaR','99% ES'],Object.entries(r.scenarios).map(([k,v])=>
         [k,percent(v.pop),money(v.ev),money(v.var),money(v.es)]),card)

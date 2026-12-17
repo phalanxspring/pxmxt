@@ -193,3 +193,7 @@ Only explicitly reported maximum outcomes are covered. Partial exits, actual fee
 ### Retrospective limitations
 
 Two reported outcomes cannot calibrate probabilities. Pre-close samples miss intervening prices, execution timing and closing prints. Review publication requires human validation. No automatic ingestion of additional case prose or inference of causal market events. Confirm the paired live contextual display in a future regular session.
+
+### QQQ risk checks
+
+Reversal thresholds and ordinal model support are advisory heuristics pending prospective validation. Historical groups use modeled settlement, not realized transactions. History is bounded to the latest 4,680 archived frames and 117,000 prior outcome rows. Early samples and missing quotes give incomplete coverage. Holdings intervals are correlated and reset with in-memory charts. No prospective accuracy gain is claimed. Validate latency and contextual response on a fresh regular-session scan.
