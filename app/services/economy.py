@@ -121,9 +121,11 @@ def ingest(db,name,end,t,fetch,price,macro):
     return error or ("complete" if n==len(wanted) else "partial"),n
 
 
-def sessions(db,base,end):
+def sessions(db,base,end,root):
+    from app.services import market_snapshots
     calendar = h.days(end)
     start = str(min(calendar))
+    snapshots = market_snapshots.signals(root,start,str(end))
     obs = defaultdict(dict)
     for s,d,v in db.execute("SELECT name,day,value FROM vintages WHERE day>=? ORDER BY received",(start,)):
         if s not in public.BLS:
@@ -143,7 +145,13 @@ def sessions(db,base,end):
                 series[name] = rows
         bars = [dict(timestamp=datetime.fromtimestamp(t,timezone.utc),open=o,high=hi,low=lo,close=c,volume=v)
                 for t,o,hi,lo,c,v in q]
-        yield day,bars,close,series,obs.get(prev.get(day),{})
+        features = dict(obs.get(prev.get(day),{}))
+        for label,source in (("Premarket breadth",(day,"09:25")),
+                             ("Opening breadth",(day,"09:55")),
+                             ("Prior extended breadth",(prev.get(day),"19:55"))):
+            if source in snapshots:
+                features[label] = snapshots[source]
+        yield day,bars,close,series,features
 
 
 def read_only(path):
@@ -172,7 +180,7 @@ def step(root,now,fetch=intraday_lookup,price=daily_lookup,macro=public.fetch):
         with read_only(root/h.FILE) as base:
             source = base.execute("SELECT max(received) FROM sessions WHERE symbol='QQQ'").fetchone()[0]
             if source and (not last or last[0]<max(newest,source)):
-                body = model.compare(sessions(db,base,end))
+                body = model.compare(sessions(db,base,end,root))
                 body["daily"] = model.daily_study(db.execute(
                     "SELECT symbol,day,price FROM daily WHERE day BETWEEN ? AND ? ORDER BY day",
                     (str(end-timedelta(days=1826)),str(end))))

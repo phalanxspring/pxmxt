@@ -62,6 +62,7 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      snapshots:{day:'2026-12-01',size:160,rows:[['Premarket',1,80,20,60,1800000000,0]]},
       economy:{day:'2026-12-01',mb:1,jobs:[],expected:2,coverage:[],macro:[],
         review:{study:'Breadth',caution:'touch risk'},results:{tests:[],daily:[],selected:0,safe:0,touched:0,
         latest:{values:{expected:101,matched:99},time:'15:00',day:'2026-12-01',signals:{},cases:[],picks:[]}}},
@@ -855,7 +856,7 @@
     check(get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
     const economic=get('results').querySelector('details')
     economic.open=true
-    check(economic.textContent.includes('Study Breadth') && locked(),'economic shadow')
+    check(get('results').textContent.includes('Premarket') && economic.textContent.includes('Study Breadth') && locked(),'economic shadow')
     layout('Historical Replay')
     nav('News Intelligence')
     await tick()

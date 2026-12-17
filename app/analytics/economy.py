@@ -83,6 +83,9 @@ def snapshot(day, series, i, public):
                         ("Semis vs QQQ","SOXX","QQQ"),("Dollar vs QQQ","UUP","QQQ")):
         if a in move and b in move:
             signals[label] = bucket(move[a]-move[b],.001)
+    for name in ("Premarket breadth","Opening breadth","Prior extended breadth"):
+        if name in public:
+            signals[name] = bucket(public[name]-.5,.1)
     for symbol in ("SKEW","VVIX"):
         if symbol in public:
             threshold = 140 if symbol=="SKEW" else 110
