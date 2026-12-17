@@ -429,12 +429,41 @@
       ' · '+(c.rising==null?'Volume unavailable':c.rising?'Volume accelerating':'Volume not accelerating'))
     if (active!=='News Intelligence') button(block,'Open news',()=>show('News Intelligence'))
   }
+  function economicPanel(e,score) {
+    const box=add(results,'details',null,'panel')
+    add(box,'summary','Cross-market research · '+e.day+' · '+e.jobs.length+' / '+e.expected+' jobs attempted')
+    const text=value=>add(box,'p',value)
+    const grid=(headers,rows)=>table(headers,rows,box)
+    const r=e.results
+    text('Shadow only · '+e.mb+' MiB · Low maintenance · No changes to ranking or execution.')
+    if (r) {
+      const a=r.latest
+      text('Replay through '+a.day+' · '+a.time+' ET · Reconstructed basket · '+a.values.matched+' / '+a.values.expected+' symbols. Dates outside roster coverage omit breadth.')
+      text(e.review?'Qwen3-14B · Study '+e.review.study+' · Caution · '+e.review.caution:'Awaiting Qwen evidence review.')
+      text('Lower Brier is better. Each row uses its own matched observations at 0.5% target distance. Prices only, no fill or profit estimate.')
+      grid(['Signal','Days','Samples','QQQ close','With signal','QQQ touch','With signal'],r.tests.map(x=>
+        [x.name,x.days,x.n,score(x.base),score(x.model),score(x.touch_base),score(x.touch_model)]))
+      grid(['Latest signal','State'],Object.entries(a.signals))
+      text('Prior-session window choices · '+(a.picks.map(p=>p.side+' '+p.time+' ET').join(' · ')||'Insufficient history'))
+      text(r.selected+' matched window trials · '+r.safe+' favorable closes · '+r.touched+' touches')
+      grid(['ET','Side','Strike','Regime','Prior matches','Favorable close estimate','Touch estimate','Recent analogs'],
+        a.cases.map(c=>[c.time,c.side,c.strike,c.regime,c.matches,percent(c.close),percent(c.touch),c.analogs.join(', ')]))
+      grid(['Daily returns','Pairs','Correlation','Last 20','Next QQQ session'],r.daily.map(x=>
+        [x.symbol,x.n,score(x.matched),score(x.last20),score(x.lead)]))
+    } else text('Replay pending. Existing QQQ research remains available below.')
+    text('Latest public observations · Treasury yields in percent · BLS reference months may be revised and are excluded from forecasts.')
+    grid(['Series','Reference date','Value'],e.macro)
+    grid(['Source','Status','Rows this attempt'],e.jobs.filter(x=>x[1]!=='complete'))
+    grid(['Symbol','Complete sessions','First','Last'],e.coverage)
+  }
+
   function historicalPage({report:d}) {
     add(results,'h2','QQQ · Historical replay')
     note('Offline research · Low maintenance · Live execution disabled · No forward-session credit')
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    if (d.economy) economicPanel(d.economy,score)
     table(['Ticker','Complete days','5m bars','First','Last'],d.coverage)
     if (d.gaps.length) {
       add(results,'h2','Excluded sessions')

@@ -814,7 +814,8 @@ class SchwabMarketDataProvider:
 
     def research_five_minutes(self, symbol: str, start_date: date, end_date: date) -> list[HistoricalPriceBar]:
         """Regular-session research bars. Caller enforces complete exchange sessions."""
-        if symbol not in ("QQQ","SPY","IWM","TLT","SMH"):
+        from app.analytics.economy import UNIVERSE
+        if symbol not in ("QQQ","SPY","IWM","TLT","SMH",*UNIVERSE):
             raise ValueError("Unsupported research symbol")
         return self._prices(symbol, start_date, end_date, intraday=True)
 

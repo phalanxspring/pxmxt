@@ -553,3 +553,16 @@ No broker permission expansion, paid data, automatic promotion or weight trainin
 - L.241–248. Expanding walk-forward tests, matched benchmark comparisons and authenticated Historical Replay dashboard. Manual research eligibility only.
 
 Do not substitute reconstructed market history for prospective shadow data. No paid data adapters, trade submission or automatic ranking changes.
+
+## L.249–320 — Cross-market shadow research
+
+- L.249–254. Separate local SQLite database, bounded jobs, calendar gate, retries and coverage display.
+- L.255–266. Reconstructed component sessions, advancing count and volume share, relative concentration and sector rotation.
+- L.267–284. Cboe daily series, Treasury curves, ETF baskets for credit, duration, currencies, commodities and international equities.
+- L.285–290. Five BLS monthly series with local revision tracking. Original historical release vintages and broader macro coverage remain open.
+- L.291–302. Daily peer correlations and one-day leads. Intraday regime cohorts and prior dates for comparable cases.
+- L.303–308. Hourly half-percent strike trials and pre-session window comparisons. No inference about spreads filling.
+- L.309–314. Low-priority local Qwen study and caution selection. No production ranking input.
+- L.315–320. Matched walk-forward comparisons and owner-only dashboard. No automatic promotion.
+
+This is a first implementation across these groups. Further evidence and missing inputs are tracked in 12.

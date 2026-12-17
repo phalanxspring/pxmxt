@@ -30,8 +30,8 @@ def encode(x):
     return json.dumps(x,allow_nan=False,separators=(",",":"))
 
 
-def ledger(root):
-    path = root/FILE
+def ledger(root, filename=FILE):
+    path = root/filename
     os.close(os.open(path,os.O_CREAT|os.O_WRONLY,0o600))
     db = sqlite3.connect(path,timeout=2)
     db.executescript("""
@@ -224,6 +224,11 @@ def average_options(db):
 
 
 def report(root=ROOT):
+    from app.services import economy
+    try:
+        context = economy.report(root)
+    except sqlite3.Error:
+        context = None
     path = root/FILE
     if not path.exists():
         return None
@@ -238,7 +243,7 @@ def report(root=ROOT):
         return dict(mb=round(path.stat().st_size/1048576,2),coverage=coverage,gaps=gaps,
             results=json.loads(row[1]) if row else None,created=row and row[0],
             review=json.loads(row[2]) if row and row[2] else None,reviewed=row and row[3],
-            options=average_options(db))
+            options=average_options(db),economy=context)
 
 
 async def review(root):
@@ -273,8 +278,8 @@ async def loop(root,operation):
         delay = 180
         try:
             if (root/"enabled").is_file() and shutil.disk_usage(root).free>RESERVE:
-                if operation is review:
-                    delay = await review(root)
+                if asyncio.iscoroutinefunction(operation):
+                    delay = await operation(root)
                 else:
                     delay = await asyncio.to_thread(operation,root,datetime.now(timezone.utc))
         except Exception as exc:
@@ -283,6 +288,7 @@ async def loop(root,operation):
 
 
 async def run(root=ROOT):
+    from app.services import economy
     async with asyncio.TaskGroup() as group:
-        for work in (step,options_step,review):
+        for work in (step,options_step,review,economy.step,economy.review):
             group.create_task(loop(root,work))

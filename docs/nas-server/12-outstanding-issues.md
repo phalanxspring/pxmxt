@@ -205,3 +205,10 @@ GDELT timed out from NASDAQ during development. Its adapter retries independentl
 ### Historical research limitations
 
 Nine months is the request horizon, subject to Schwab coverage. No fabricated quotes, implied volatility histories, historical news vintages or paid subscriptions. Some dates can be missing across symbols and cross-market results must use matched coverage. Retrospective thresholds are not listed strikes. Close direction and touch rates are not realized profits. Timing experiments omit premiums and cannot establish an ideal entry by themselves. Review signal stability across independent periods, transaction costs, model selection and missingness before any prospective experiment. Coverage, real historical scores and archive size can be inspected in Research → Historical Replay.
+
+## Economic shadow limitations
+
+- Refresh the dated constituent roster before December 21, 2026. Newly added symbols require separate approval. Beyond the configured dates omit constituent signals. Confirm effective dates, corporate actions, historical index weights and delisted coverage independently.
+- BLS observations are reference months, not original release timestamps. Historical vintage data, GDP, PCE, scheduled release surprises and broader policy evidence remain future work. Treasury and volatility values are lagged historical reconstructions.
+- Verify daily date coverage and splits before relying on long-run correlations. Daily histories append from the last stored date. Older gaps require a separate repair. Quote availability, incomplete volume grids and listing dates constrain coverage. Sector baskets may be sparse.
+- Matched historical comparisons are exploratory. No causal interpretation, prospective qualification, options profit estimate, new execution path or automatic ranking promotion. Retain low maintenance as default.

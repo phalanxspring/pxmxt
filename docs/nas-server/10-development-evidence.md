@@ -463,3 +463,7 @@ Base 86c2eef. Initial browser test exposed research menu index coupling. Replace
 ### L.205–248 Historical Replay
 
 Base 4bdd321. Targeted provider, dashboard and historical tests passed, including chronological splits, no future outcome dependence in forecasts, early-close grids, benchmark alignment, recovery, JSONL import and owner access. Isolated regression passed 19,038 tests and 25 subtests in 128.75 seconds with two warnings. Firefox smoke passed at 320, 768 and 1280. Source compared to the tested tree. A full-size synthetic exercise covered 191 calendar sessions, five symbols and 74,310 bars using 7.58 MiB, with eight local Qwen classifications. Read-only archive check parsed 217 local snapshots across three days. One archived day yielded 2,342 matched option exit simulations out of 5,550 attempts. Historical imports remain distinct from forward evidence. Evidence at ~/Downloads/history-l248.txt.
+
+## L.249–320 development evidence
+
+Isolated copy, temporary HOME and memory SQLite. 19,047 tests passed including nine new tests, 25 subtests passed and two dependency warnings. 16 targeted passes. Firefox fixture checks passed at 320, 768 and 1280 px. One Alembic head bf913c2a8e71. pip check, compilation and JS syntax passed. Synthetic 191-session comparison ran in 4.4 seconds with 22 signals, excluding provider and database overhead. Treasury, BLS and Cboe parser probes succeeded. Review tests used mocked local inference. No live orders. Host log ~/Downloads/economy-l320.txt.
