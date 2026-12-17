@@ -18,6 +18,8 @@ async def hosted(scope, receive, send):
         from app.services.ai_research import research as ai_worker
         from app.services.operations import operations
         from app.services import strike_desk, decision_desk, execution_watch
+        from app.services import news_intel
+        headlines = asyncio.create_task(news_intel.run())
         sampling = asyncio.create_task(execution_watch.run())
         decisions = asyncio.create_task(decision_desk.run())
         strikes = asyncio.create_task(strike_desk.run())
@@ -28,6 +30,9 @@ async def hosted(scope, receive, send):
         try:
             return await app(scope, receive, send)
         finally:
+            headlines.cancel()
+            with suppress(asyncio.CancelledError):
+                await headlines
             sampling.cancel()
             with suppress(asyncio.CancelledError):
                 await sampling
@@ -74,7 +79,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/ai-research", "/dashboard/strike-forecast", "/dashboard/decision-desk", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/news-intelligence", "/dashboard/ai-research", "/dashboard/strike-forecast", "/dashboard/decision-desk", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

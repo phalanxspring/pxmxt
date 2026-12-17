@@ -107,6 +107,12 @@ async def _choose(rows, prior, host, stale, context):
                   "preferred comparison: 0 abstain, 1 weak, 2 moderate, 3 strong. This is not win probability. "
                   "Use 0 when no positive net expectancy or insufficient evidence. Even if abstaining, "
                   "return comparison ranks for inspection. ")
+    if context and "public_news" in context:
+        extra += ("QQQ public_news is advisory. Bias is a decaying relative headline score, positive "
+                  "bullish and negative bearish. Conflict means opposing reports. Window means a nearby "
+                  "scheduled release. Confirmation contains five-minute percent change, direction agreement "
+                  "and whether volume accelerated. Missing signals are unknown. Consider reversal risk "
+                  "for exposed strategies. Never infer causation or change quantitative probabilities. ")
     request = dict(
         model=MODEL, temperature=0, max_tokens=160 if context else 80,
         response_format={"type":"json_schema","json_schema":{
@@ -158,6 +164,10 @@ async def analyze(rows, previous, *, stale=False, context=None):
                 from app.services.qqq_guard import decision
                 result["support"] = choice.support
                 result["withheld"] = decision(rows,context["checks"],choice.preferred_rank,choice.support)
+                if context.get("public_news") and not result["withheld"]:
+                    from app.services.news_intel import advice
+                    index = choice.preferred_rank-1
+                    result["withheld"] = advice(context["public_news"],rows[index],context["checks"][index])
             if context.get("cushions"):
                 result["cushions"] = context["cushions"]
             if len(choice.notes)==len(rows) and all(n in NOTES for n in choice.notes):

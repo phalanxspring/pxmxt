@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Trade outcomes','Paper orders','Discoveries','Fills'],
-    Research:['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
+    Research:['News Intelligence','Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -35,6 +35,7 @@
     'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
     Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
+    'News Intelligence':'M3 4h15v16H3zM7 8h7M7 12h7M7 16h4M18 9h3v11h-3',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
     Operations:'M4 19V5h16v14zM6 14l4-5 4 5 4-6',
@@ -263,8 +264,12 @@
       }
       selection=data.selected || null
       ownerButton.textContent=selection?'•••• '+data.suffix:'Select account'
-      $('exitAlerts').hidden=!data.count
-      $('exitAlerts').textContent=data.count+' exit alert'+(data.count===1?'':'s')
+      const prompts=[]
+      if (data.count) prompts.push(data.count+' exit alert'+(data.count===1?'':'s'))
+      if (data.news?.breaking) prompts.push(data.news.breaking+' news')
+      if (data.news?.window) prompts.push('Release window')
+      $('exitAlerts').hidden=!prompts.length
+      $('exitAlerts').textContent=prompts.join(' · ')
       if (full) {
         data.received=Date.now()
         watchReport=data
@@ -367,6 +372,13 @@
       button(watchBox,'View reported expiry in history',()=>show('Trade outcomes'))
     if (data.skipped) add(watchBox,'p',data.skipped+' unverified positions. Coverage incomplete.','amber')
     if (data.running) add(watchBox,'small','Server active after sign-out · Execution disabled')
+    if (data.news && (data.news.breaking || data.news.window || data.news.conflict)) {
+      const exposed=data.rows?.filter(r=>r.root==='QQQ' && r.signal!=='unavailable')||[]
+      if (active==='Notifications'||exposed.length) {
+        newsBanner(watchBox,data.news)
+        if (exposed.length) add(watchBox,'p','Exit review · '+exposed.length+' QQQ legs exposed. Check combined P/L and liquidity before acting.','amber')
+      }
+    }
     if (active==='Notifications') drawNotices(data)
     else if (data.rows) drawPositions(data,opened)
     const list=watchBox.querySelector(listSelector)
@@ -395,6 +407,58 @@
         drawWatch()
       },Math.max(1,1000*(expiry-data.server_time)-(Date.now()-data.received)))
     }
+  }
+  function newsBanner(parent,s) {
+    if (!s) return
+    const block=add(parent,'section',null,'newsBar')
+    const action=s.window?'Release window':s.conflict?'Conflicting reports':s.breaking?'Breaking news':'News context'
+    add(block,'strong',action+' · QQQ · '+(s.bias==null?'No directional signal':s.bias>0?'Bullish tilt':s.bias<0?'Bearish tilt':'Balanced'))
+    if (s.event) {
+      const counter=add(block,'p')
+      const update=()=>{
+        const left=Math.ceil(s.event.at-Date.now()/1000)
+        counter.textContent=s.event.title+' · '+(left>0?'In '+Math.floor(left/60)+'m '+left%60+'s':'Scheduled time passed')+' · '+stamp(s.event.at*1000)
+      }
+      update()
+      if (active==='News Intelligence') ticker=setInterval(update,1000)
+    }
+    for (const title of s.alerts) add(block,'p',title)
+    const c=s.confirmation
+    if (c) add(block,'p','QQQ 5m '+c.change.toFixed(2)+'% · '+(c.agrees?'Direction agrees':'Direction unconfirmed')+
+      ' · '+(c.rising==null?'Volume unavailable':c.rising?'Volume accelerating':'Volume not accelerating'))
+    if (active!=='News Intelligence') button(block,'Open news',()=>show('News Intelligence'))
+  }
+  function newsPage({report:d}) {
+    if (!d) return note('Waiting for the first public feed cycle.')
+    add(results,'h2','QQQ · News Intelligence')
+    note('Snapshot '+stamp(d.summary.as_of*1000)+' · Refresh for current classifications and risk windows.')
+    newsBanner(results,d.summary)
+    note(d.total+' archived · '+d.pending+' pending · '+d.replay+' late reviews · Qwen3-14B')
+    const queue=add(results,'div',null,'receiptList')
+    if (!d.rows.length) add(queue,'p','No headlines received in the past 24 hours. Check source status below.')
+    for (const r of d.rows) {
+      const card=add(queue,'details',null,'aiReport')
+      const ai=r.review
+      add(card,'summary',(r.alert?'Breaking · ':'')+r.symbol+' · '+(ai?label(ai.direction)+' / '+ai.severity:'Pending')+' · '+r.title)
+      add(card,'p',r.source+(r.domain?' · '+r.domain:'')+' · '+(r.official?'Primary source':'Aggregator')+' · '+(r.novel?'New headline':'Similar coverage'))
+      add(card,'p',(r.source==='GDELT'?'Detected ':'Published ')+stamp(r.at*1000)+' · Received '+stamp(r.seen*1000))
+      if (ai) add(card,'p',label(ai.topic)+' · '+ai.relevance+' relevance · '+(ai.replay?'Retrospective':'Reviewed')+' '+stamp(r.reviewed*1000))
+      add(card,'p','Issuer exposure '+(r.weight==null?'unavailable':r.weight.toFixed(2)+'%')+' · Decayed signal '+(r.impact??'inactive'))
+      if (r.move) add(card,'p','15m QQQ '+r.move.change+'% · Volume '+(r.move.volume??'unavailable')+
+        ' · '+(r.move.hit==null?'No direction':r.move.hit?'Direction matched':'Direction missed'))
+    }
+    add(results,'h2','Shadow validation')
+    note(d.hits+' of '+d.n+' directional reviews matched the subsequent 15-minute QQQ move over '+d.days+' sessions. Late reviews excluded. Overlapping stories can share a move.')
+    note(d.eligible?'Sample threshold met for manual review only.':'Manual review requires 100 scored headlines across 20 sessions. No automatic promotion.')
+    add(results,'h2','Economic calendar · Next 24 hours')
+    table(['UTC','Source','Release'],d.events.map(e=>[stamp(e.at*1000),e.source,e.title]))
+    add(results,'h2','Tracked constituents')
+    if (d.weights) {
+      note('Invesco · '+d.weights.day+' · Selected issuers only')
+      table(['Issuer','QQQ weight'],Object.entries(d.weights.values).map(([s,w])=>[s,w.toFixed(2)+'%']))
+    } else note('Current weights unavailable.')
+    add(results,'h2','Public source status')
+    table(['Source','Latest result','Checked','Last data'],d.sources.map(s=>[s.name,s.state,stamp(s.checked*1000),s.last?stamp(s.last*1000):'—']))
   }
   function drawNotices(data) {
     const events=data.events || []
@@ -1392,6 +1456,10 @@
     const pair = xs=>xs ? xs.map(value).join(' / ') : 'unavailable'
     const emphasis = {volume:'contract volume',open_interest:'open interest',pressure:'displayed size imbalance',
       depth:'book depth',flow:'classified trades',news:'headline risk'}
+    if (info.news_risk) {
+      add(box,'p','QQQ news exposure · '+info.news_risk)
+      if (info.news_risk==='adverse' && info.guard?.reversal) add(box,'strong','Adverse headlines coincide with a price reversal. Review risk.','loss')
+    }
     if (review.context_used) {
       add(box,'p',emphasis[review.emphasis]?'Qwen highlighted '+emphasis[review.emphasis]+' for its overall comparison.':
         'Qwen reviewed the available market context. No secondary factor was highlighted.')
@@ -3057,7 +3125,7 @@
     update()
     ticker = setInterval(()=>keepReading(results,'.panel',update),1000)
   }
-  const [intel,decisions,backtests,performanceView] = groups.Research
+  const [intel,decisions,backtests,performanceView] = ['Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance']
   const strategies = ['all_strategies','bull_put','bear_call','bull_call','bear_put','long_call','long_put','short_put','short_call']
 
   function refreshIntelligence(run, update) {
@@ -3564,6 +3632,7 @@
       add(card,'p','Raw POP '+percent(r.raw)+' · Disagreement '+percent(r.gap)+' · Prior scored sessions '+(r.prior?.days||0))
       if (r.matched) add(card,'p','Similar historical five-minute marks · '+r.matched.days+' days · Coverage '+
         percent(r.matched.coverage)+' · Positive '+percent(r.matched.probability))
+      if (r.news_risk) add(card,'p','QQQ news exposure · '+r.news_risk)
       probabilityView(card,r.stability)
       guardView(card,r.guard)
       timingView(card,r.management)
@@ -4266,6 +4335,10 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
+    if (view==='News Intelligence') {
+      button(filters,'Refresh news',()=>show(view))
+      return load('/dashboard/news-intelligence',newsPage)
+    }
     if (view==='Decision Desk') {
       field('99% ES budget ($)','budget',500)
       Object.assign(filters.elements.budget,{type:'number',min:1,max:1000000,step:1})

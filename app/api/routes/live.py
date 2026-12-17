@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
 from app.analytics import management,entry_window
-from app.services import pop_history, qqq_guard
+from app.services import pop_history, qqq_guard, news_intel
 import sqlite3
 from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
@@ -144,6 +144,12 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 frame["history_unavailable"] = True
                     if preview is None and symbol=="QQQ":
                         try:
+                            public = await run_in_threadpool(news_intel.brief,pop_history.ROOT,
+                                                             result.evaluated_at.timestamp())
+                            if public:
+                                for d,r in zip(details,live_analysis.evidence(result)):
+                                    d["news_risk"] = news_intel.exposure(public,r.strategy)
+                                frame["news_summary"] = public
                             entries = [(d,r.strategy,r.net_pop,d["legs"]) for d,r in
                                        zip(details,live_analysis.evidence(result),strict=True)]
                             await run_in_threadpool(qqq_guard.attach,pop_history.ROOT,
@@ -162,6 +168,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
                         if preview is None and symbol=="QQQ":
+                            if frame.get("news_summary"):
+                                context["public_news"] = news_intel.prompt(frame["news_summary"])
                             context["checks"] = [qqq_guard.brief(d["guard"]) for d in details if "guard" in d]
                             if len(context["checks"])!=len(candidates):
                                 context["checks"] = []

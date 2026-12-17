@@ -82,7 +82,14 @@ async def holdings(full: bool = False, claims: dict = Depends(get_current_user),
             return JSONResponse(reported_history(monitor, owner), headers={"Cache-Control":"private, no-store"})
         except (OSError, ValueError, KeyError):
             raise HTTPException(503, "Reported history unavailable") from None
-    return JSONResponse(monitor.status(owner, full), headers={"Cache-Control": "private, no-store"})
+    data = monitor.status(owner, full)
+    from app.services import news_intel
+    from app.services.qqq_research import collector
+    import time
+    news = await run_in_threadpool(news_intel.brief,collector.root,time.time())
+    if news:
+        data = dict(data,news=news if full else {"breaking":news["breaking"],"window":news["window"]})
+    return JSONResponse(data, headers={"Cache-Control": "private, no-store"})
 
 
 @router.post("/holdings")
@@ -357,3 +364,17 @@ def paper_action(request: Request, body: PaperPreview | PaperMarket | PaperActio
                     pnl=round(change,2),before_fees=True)
     return dict(at=quote["oldest_observation"],close_credit=close_credit,
                 pnl=round(change-receipt["final_quote"]["opening_fees"]-quote["opening_fees"],2))
+
+
+@router.get("/news-intelligence")
+def public_news(owner: Owner):
+    from app.services import news_intel
+    from app.services.qqq_research import collector
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    try:
+        report = news_intel.report(collector.root)
+    except Exception:
+        raise HTTPException(503,"News unavailable") from None
+    return JSONResponse(dict(execution_allowed=False,report=report),
+                        headers={"Cache-Control":"private, no-store"})

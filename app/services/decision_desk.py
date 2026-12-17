@@ -192,7 +192,12 @@ def build(db,root,sample,slot,now):
         pop_history.scheduled(root,at,sample,rows)
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,ArithmeticError) as exc:
         LOG.warning("Probability history unavailable (%s)",type(exc).__name__)
-    from app.services import qqq_guard
+    from app.services import qqq_guard, news_intel
+    news = news_intel.brief(root,at.timestamp())
+    if news:
+        context["public_news"] = news_intel.prompt(news)
+        for candidate in rows:
+            candidate["news_risk"] = news_intel.exposure(news,candidate["strategy"])
     try:
         pop = {r["rank"]:r["net_pop"] for r in sample["forecasts"]}
         qqq_guard.attach(root,at,chain.underlying_price,
@@ -236,7 +241,8 @@ def committee_inputs(body):
         if m and m["selected"]:
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
         entry["failures"] = len(entry["failures"])
-    return dict(rows=inputs,regime=body["context"]["hmm"],
+    return dict(rows=inputs,**({"news":body["context"]["public_news"]} if "public_news" in body["context"] else {}),
+                regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
 
 
@@ -249,7 +255,7 @@ async def review_inputs(evidence_only, *, retrospective=False):
     ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
     prefix = "Retrospective replay. Use only the supplied frozen evidence. " if retrospective else ""
     analyst = await ai.ask("backfill" if retrospective else "desk_analyst",prefix+
-        "Checks show strike cushion, adverse dollars/min, reversal, rapid POP drop, retention and failure rate. Null is unknown. Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
+        "News bias is positive for bullish headlines, conflict or event window warrants caution. Checks show strike cushion, adverse dollars/min, reversal, rapid POP drop, retention and failure rate. Null is unknown. Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
     skeptic = await ai.ask("backfill" if retrospective else "desk_skeptic",prefix+
         "Blindly check timing (difficulty, simulated capture, timed EV) and expiration risks. Identify the strongest reason to reject a comparison and veto one rank, or zero.",

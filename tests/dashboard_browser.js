@@ -61,6 +61,11 @@
       } else check(body.day===true && body.limit_cents===190 && body.long_contract==='P90','limit')
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
+    if (url==='/dashboard/news-intelligence') return Response.json({execution_allowed:false,report:{
+      summary:{as_of:1800000000,bias:0.4,window:true,breaking:1,alerts:['<img> test news'],event:{at:1800000300,title:'GDP'}},
+      total:1,pending:0,replay:0,n:1,hits:1,days:1,events:[],sources:[],rows:[{symbol:'QQQ',title:'<img> test news',
+        source:'BEA',official:true,seen:1800000000,at:1800000000,novel:true,reviewed:1800000000,
+        review:{direction:'bullish',severity:'high',relevance:'high',topic:'policy'}}]}})
     if (url==='/dashboard/operations?usage=true') {
       check(options.headers.Authorization==='Bearer synthetic','meter auth')
       return Response.json({active:1,capacity:2,waiting:3})
@@ -836,6 +841,11 @@
     check(desk.textContent.includes('40.00%') && desk.textContent.includes('pressure') &&
       desk.querySelector('.plots svg') && desk.textContent.includes('No scored closes'),'strike forecast')
     layout('Closing Forecast')
+    nav('News Intelligence')
+    await tick()
+    check(get('results').textContent.includes('Release window') && get('results').textContent.includes('<img> test news') &&
+      !get('results').querySelector('img') && locked(),'safe news')
+    layout('News Intelligence')
     nav('AI Research')
     await tick()
     check(desk.textContent.includes('Risk veto') && desk.textContent.includes('<img> news') && !desk.querySelector('img'),'AI history')

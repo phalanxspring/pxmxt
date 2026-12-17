@@ -197,3 +197,7 @@ Two reported outcomes cannot calibrate probabilities. Pre-close samples miss int
 ### QQQ risk checks
 
 Reversal thresholds and ordinal model support are advisory heuristics pending prospective validation. Historical groups use modeled settlement, not realized transactions. History is bounded to the latest 4,680 archived frames and 117,000 prior outcome rows. Early samples and missing quotes give incomplete coverage. Holdings intervals are correlated and reset with in-memory charts. No prospective accuracy gain is claimed. Validate latency and contextual response on a fresh regular-session scan.
+
+### Public news limitations
+
+GDELT timed out from NASDAQ during development. Its adapter retries independently. News is sampled, not a low-latency wire. Source gaps, polling delays, the limited issuer set, delayed weights, title-only classifications and overlapping stories constrain interpretation. Calendar coverage is BEA/BLS only. No historical article reconstruction or broker requests are used. Overnight classifications with no matching regular-session observations are unscored. Monitor local archive growth and verify prospective matches and exposure warnings during a live session.

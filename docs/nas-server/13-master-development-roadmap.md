@@ -535,3 +535,11 @@ Added human-reviewed Qwen summaries in Fills and advisory strike cushion checks 
 ### QQQ advisory expansion
 
 Implemented adverse reversal detection, strike approach velocity, POP deterioration handling, historical failure comparison, profit retention evidence, Qwen comparison support and explicit no-trade decisions. Keep the live execution lock, quantitative probabilities and promotion requirements unchanged. Compare prospective evidence separately from archived replays.
+
+### L.177–L.204 · Public news and QQQ
+
+- L.177–184. Local source adapters, GDELT DOC, SEC submissions, additional Fed and BEA feeds, selected QQQ issuer rotation, dated weights, persistent deduplication, attribution and UTC time checks.
+- L.185–194. Constrained local classification, severity, issuer exposure, novelty, disagreement, decay, observed price and volume, adverse reversal context, release windows and strategy exposure.
+- L.195–204. News Intelligence view, Discovery explanations and comparison inputs, Holdings and Notifications warnings, advisory abstention, shadow reaction matching, accuracy counts, durable retries and manual review eligibility.
+
+No broker permission expansion, paid data, automatic promotion or weight training. Live execution remains disabled.
