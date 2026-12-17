@@ -819,7 +819,14 @@ class SchwabMarketDataProvider:
             raise ValueError("Unsupported research symbol")
         return self._prices(symbol, start_date, end_date, intraday=True)
 
-    def _prices(self, symbol, start_date, end_date, *, intraday):
+    def economic_history(self, symbol, start_date, end_date, *, intraday):
+        """Exclude an entire malformed date only in the economic shadow lane."""
+        from app.analytics.economy import UNIVERSE
+        if symbol not in (UNIVERSE if intraday else ("QQQ","IWM","SPY","TLT","SMH")):
+            raise ValueError("Unsupported economic history")
+        return self._prices(symbol,start_date,end_date,intraday=intraday,exclude_invalid_dates=True)
+
+    def _prices(self, symbol, start_date, end_date, *, intraday, exclude_invalid_dates=False):
         if start_date > end_date:
             raise ValueError("start_date cannot be after end_date.")
 
@@ -886,23 +893,32 @@ class SchwabMarketDataProvider:
             )
 
         bars = []
+        rejected = set()
 
         for candle in candles:
             if not isinstance(candle, dict):
                 raise SchwabDataError("Invalid historical candle.")
 
-            bars.append(
-                HistoricalPriceBar(
-                    timestamp=self._timestamp(candle.get("datetime")),
-                    open=self._required_number(candle, "open", minimum=0.0000001),
-                    high=self._required_number(candle, "high", minimum=0.0000001),
-                    low=self._required_number(candle, "low", minimum=0.0000001),
-                    close=self._required_number(candle, "close", minimum=0.0000001),
-                    volume=self._integer(
-                        candle, "volume", required=True
-                    ),
+            timestamp = self._timestamp(candle.get("datetime"))
+            try:
+                bars.append(
+                    HistoricalPriceBar(
+                        timestamp=timestamp,
+                        open=self._required_number(candle, "open", minimum=0.0000001),
+                        high=self._required_number(candle, "high", minimum=0.0000001),
+                        low=self._required_number(candle, "low", minimum=0.0000001),
+                        close=self._required_number(candle, "close", minimum=0.0000001),
+                        volume=self._integer(
+                            candle, "volume", required=True
+                        ),
+                    )
                 )
-            )
+            except (SchwabDataError, ValueError):
+                if not exclude_invalid_dates:
+                    raise
+                rejected.add(exchange_date(timestamp))
+        if rejected:
+            bars = [b for b in bars if exchange_date(b.timestamp) not in rejected]
 
         if intraday:
             timestamps = {b.timestamp for b in bars}

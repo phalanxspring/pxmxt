@@ -34,8 +34,15 @@ def daily_lookup(symbol,start,end):
     from app.data.providers.schwab_auth import get_schwab_client
     if symbol not in h.SYMBOLS:
         raise ValueError("Unsupported daily series")
-    return SchwabMarketDataProvider(get_schwab_client()).get_historical_prices(
-        symbol,start_date=start,end_date=end)
+    return SchwabMarketDataProvider(get_schwab_client()).economic_history(
+        symbol,start,end,intraday=False)
+
+
+def intraday_lookup(symbol,start,end):
+    from app.data.providers.schwab import SchwabMarketDataProvider
+    from app.data.providers.schwab_auth import get_schwab_client
+    return SchwabMarketDataProvider(get_schwab_client()).economic_history(
+        symbol,start,end,intraday=True), []
 
 
 def planned(end):
@@ -45,11 +52,17 @@ def planned(end):
 def next_job(db,end,now):
     jobs = {s:(at,state,n) for s,at,state,n in db.execute(
         "SELECT name,at,state,tries FROM jobs WHERE day=?",(str(end),))}
+    for name,(at,state,n) in jobs.items():
+        if n<2 and (state=="ValidationError" or (
+                state=="ValueError" and name.startswith("Treasury ") and
+                int(name.split()[1])<(min(h.days(end))-timedelta(days=31)).year)):
+            if name in planned(end):
+                return name
     for name in planned(end):
         if name not in jobs:
             return name
     for name,(at,state,n) in jobs.items():
-        if state not in ("complete","excluded gaps") and now-at>=3600 and n<2 and name in planned(end):
+        if state not in ("complete","excluded gaps","outside window") and now-at>=3600 and n<2 and name in planned(end):
             return name
     return None
 
@@ -59,7 +72,10 @@ def ingest(db,name,end,t,fetch,price,macro):
     start = min(sessions)
     state = "complete"
     if name in public.urls(end):
-        records = macro(name,start-timedelta(days=31),end)
+        begin = start-timedelta(days=31)
+        if name.startswith("Treasury ") and int(name.split()[1]) < begin.year:
+            return "outside window",0
+        records = macro(name,begin,end)
         with db:
             db.executemany("INSERT INTO vintages SELECT ?,?,?,? WHERE ? IS NOT "
                            "(SELECT value FROM vintages WHERE name=? AND day=? ORDER BY received DESC LIMIT 1)",
@@ -134,7 +150,7 @@ def read_only(path):
     return closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=2))
 
 
-def step(root,now,fetch=h.lookup,price=daily_lookup,macro=public.fetch):
+def step(root,now,fetch=intraday_lookup,price=daily_lookup,macro=public.fetch):
     end = h.target(now)
     if not end or not (root/h.FILE).exists():
         return 300
@@ -150,7 +166,7 @@ def step(root,now,fetch=h.lookup,price=daily_lookup,macro=public.fetch):
                 db.execute("""INSERT INTO jobs VALUES(?,?,?,?,?,1) ON CONFLICT(day,name)
                      DO UPDATE SET at=excluded.at,state=excluded.state,n=excluded.n,tries=tries+1""",
                      (str(end),name,t,state,n))
-            return 5 if state in ("complete","partial","excluded gaps","awaiting close") else 90
+            return 5 if state in ("complete","partial","excluded gaps","awaiting close","outside window") else 90
         last = db.execute("SELECT created FROM runs WHERE day=?",(str(end),)).fetchone()
         newest = db.execute("SELECT max(at) FROM jobs").fetchone()[0]
         with read_only(root/h.FILE) as base:

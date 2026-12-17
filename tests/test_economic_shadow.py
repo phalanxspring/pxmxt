@@ -150,3 +150,45 @@ def test_scope_and_data_size():
     result = m.compare((str(d),bars,close,inputs,public) for d in sorted(h.days(DAY))[-30:])
     assert len(h.encode(result))<14000
     assert result["latest"]["signals"]["Yield curve"]=="up"
+
+
+def test_treasury_year_window(tmp_path):
+    with closing(e.ledger(tmp_path)) as db:
+        def load(name,start,end):
+            assert start.year==2025
+            return {("2Y","2025-12-30"):3.5}
+        assert e.ingest(db,"Treasury 2025",DAY,1,None,None,load)==("outside window",0)
+        assert e.ingest(db,"Treasury 2025",DAY.replace(month=6),1,None,None,load)==("complete",1)
+
+
+def test_reject_whole_bad_dates_only_in_research():
+    from unittest.mock import Mock
+    from app.data.providers.schwab import SchwabMarketDataProvider
+    from tests.test_schwab_provider import FakeSchwabClient,FakeResponse
+    client=FakeSchwabClient()
+    provider=SchwabMarketDataProvider(client)
+    good=dict(datetime=int(SESSION.market_open.timestamp()*1000),
+              open=100,high=101,low=99,close=100,volume=10)
+    bad=dict(good,datetime=good["datetime"]-86400000,high=98)
+    valid=DAY-timedelta(days=1)
+    client.get_price_history_every_day=Mock(return_value=FakeResponse(
+        dict(symbol="IWM",empty=False,candles=[bad,good])))
+    with pytest.raises(ValueError):
+        provider.get_historical_prices("IWM",start_date=valid,end_date=DAY)
+    assert len(provider.economic_history("IWM",valid,DAY,intraday=False))==1
+    client.get_price_history_every_five_minutes=Mock(return_value=FakeResponse(
+        dict(symbol="XLK",empty=False,candles=[bad,dict(good,datetime=bad["datetime"]+300000),good])))
+    assert len(provider.economic_history("XLK",valid,DAY,intraday=True))==1
+    with pytest.raises(ValueError):
+        provider.economic_history("XLK",valid,DAY,intraday=False)
+
+
+def test_bounded_recovery(tmp_path):
+    with closing(e.ledger(tmp_path)) as db:
+        with db:
+            db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?)",
+                       (str(DAY),"Daily IWM",NOW.timestamp(),"ValidationError",0,1))
+        assert e.next_job(db,DAY,NOW.timestamp())=="Daily IWM"
+        with db:
+            db.execute("UPDATE jobs SET tries=2")
+        assert e.next_job(db,DAY,NOW.timestamp())!="Daily IWM"
