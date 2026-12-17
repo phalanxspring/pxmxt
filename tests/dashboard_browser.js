@@ -61,6 +61,12 @@
       } else check(body.day===true && body.limit_cents===190 && body.long_contract==='P90','limit')
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
+    if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      mb:2,coverage:[['QQQ',40,3120,'2026-10-01','2026-12-01']],gaps:[],created:1800000000,
+      results:{start:'2026-10-01',end:'2026-12-01',usable:40,expected:41,warmup:20,
+        evaluated:{n:500,days:20,brier:.18,baseline:.2},bands:[],calibration:[],windows:[],reversals:[],cases:[],
+        peers:[{name:'SPY',days:20,improved:8,alone:.18,augmented:.17}]},
+      options:{days:1,groups:[{strategy:'bear_call',minutes:5,n:8,tested:10,wins:3,average:-2}],skipped:{}}}})
     if (url==='/dashboard/news-intelligence') return Response.json({execution_allowed:false,report:{
       summary:{as_of:1800000000,bias:0.4,window:true,breaking:1,alerts:['<img> test news'],event:{at:1800000300,title:'GDP'}},
       total:1,pending:0,replay:0,n:1,hits:1,days:1,events:[],sources:[],rows:[{symbol:'QQQ',title:'<img> test news',
@@ -841,6 +847,10 @@
     check(desk.textContent.includes('40.00%') && desk.textContent.includes('pressure') &&
       desk.querySelector('.plots svg') && desk.textContent.includes('No scored closes'),'strike forecast')
     layout('Closing Forecast')
+    nav('Historical Replay')
+    await tick()
+    check(get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
+    layout('Historical Replay')
     nav('News Intelligence')
     await tick()
     check(get('results').textContent.includes('Release window') && get('results').textContent.includes('<img> test news') &&

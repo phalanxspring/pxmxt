@@ -201,3 +201,7 @@ Reversal thresholds and ordinal model support are advisory heuristics pending pr
 ### Public news limitations
 
 GDELT timed out from NASDAQ during development. Its adapter retries independently. News is sampled, not a low-latency wire. Source gaps, polling delays, the limited issuer set, delayed weights, title-only classifications and overlapping stories constrain interpretation. Calendar coverage is BEA/BLS only. No historical article reconstruction or broker requests are used. Overnight classifications with no matching regular-session observations are unscored. Monitor local archive growth and verify prospective matches and exposure warnings during a live session.
+
+### Historical research limitations
+
+Nine months is the request horizon, subject to Schwab coverage. No fabricated quotes, implied volatility histories, historical news vintages or paid subscriptions. Some dates can be missing across symbols and cross-market results must use matched coverage. Retrospective thresholds are not listed strikes. Close direction and touch rates are not realized profits. Timing experiments omit premiums and cannot establish an ideal entry by themselves. Review signal stability across independent periods, transaction costs, model selection and missingness before any prospective experiment. Coverage, real historical scores and archive size can be inspected in Research → Historical Replay.

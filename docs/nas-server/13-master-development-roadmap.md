@@ -543,3 +543,13 @@ Implemented adverse reversal detection, strike approach velocity, POP deteriorat
 - L.195–204. News Intelligence view, Discovery explanations and comparison inputs, Holdings and Notifications warnings, advisory abstention, shadow reaction matching, accuracy counts, durable retries and manual review eligibility.
 
 No broker permission expansion, paid data, automatic promotion or weight training. Live execution remains disabled.
+
+### L.205–248 · Historical Replay
+
+- L.205–212. Read-only Schwab QQQ, SPY, IWM, TLT and SMH intraday collection, QQQ daily closes, isolated local storage, range checks and full-session validation.
+- L.213–224. Chronological price replay, volatility, momentum reversals, barrier touch and favorable-close calibration.
+- L.225–232. Local archived-chain provider and offline JSONL adapter. Replay one-unit archived forecasts at three fixed exit times with explicit costs and exclusions.
+- L.233–240. Prior-session entry window comparison, failure similarity and local Qwen3-14B review.
+- L.241–248. Expanding walk-forward tests, matched benchmark comparisons and authenticated Historical Replay dashboard. Manual research eligibility only.
+
+Do not substitute reconstructed market history for prospective shadow data. No paid data adapters, trade submission or automatic ranking changes.

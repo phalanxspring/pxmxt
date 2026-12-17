@@ -810,6 +810,15 @@ class SchwabMarketDataProvider:
     ) -> list[HistoricalPriceBar]:
         symbol = self._validate_symbol(symbol)
 
+        return self._prices(symbol, start_date, end_date, intraday=False)
+
+    def research_five_minutes(self, symbol: str, start_date: date, end_date: date) -> list[HistoricalPriceBar]:
+        """Regular-session research bars. Caller enforces complete exchange sessions."""
+        if symbol not in ("QQQ","SPY","IWM","TLT","SMH"):
+            raise ValueError("Unsupported research symbol")
+        return self._prices(symbol, start_date, end_date, intraday=True)
+
+    def _prices(self, symbol, start_date, end_date, *, intraday):
         if start_date > end_date:
             raise ValueError("start_date cannot be after end_date.")
 
@@ -829,7 +838,9 @@ class SchwabMarketDataProvider:
 
         with schwab_request_lock():
             require_usable_client(self._client)
-            response = self._client.get_price_history_every_day(
+            method = (self._client.get_price_history_every_five_minutes if intraday
+                      else self._client.get_price_history_every_day)
+            response = method(
                 symbol,
                 start_datetime=start_datetime,
                 end_datetime=end_datetime,
@@ -891,6 +902,13 @@ class SchwabMarketDataProvider:
                     ),
                 )
             )
+
+        if intraday:
+            timestamps = {b.timestamp for b in bars}
+            if len(timestamps)!=len(bars) or any(not start_date<=exchange_date(t)<=end_date
+                                                 for t in timestamps):
+                raise SchwabDataError("Invalid five-minute history bounds or duplicates.")
+            return sorted(bars, key=lambda bar: bar.timestamp)
 
         seen_trading_dates: set[date] = set()
 

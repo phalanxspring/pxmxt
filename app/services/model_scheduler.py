@@ -8,7 +8,7 @@ import os
 from time import monotonic
 
 PRIORITY = {"position_review":0,"assistant":1,"stress":1,"comparison":2,"brief":3,
-            "analyst":4,"challenge":4,"arbitration":4,"committee":4,"hypothesis":5,"backfill":6,"news":3,"news_replay":6}
+            "analyst":4,"challenge":4,"arbitration":4,"committee":4,"hypothesis":5,"backfill":6,"news":3,"news_replay":6,"history_review":6}
 DEFAULT = "qwen/qwen3-14b"
 
 

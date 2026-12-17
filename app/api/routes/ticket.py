@@ -378,3 +378,17 @@ def public_news(owner: Owner):
         raise HTTPException(503,"News unavailable") from None
     return JSONResponse(dict(execution_allowed=False,report=report),
                         headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/qqq-history")
+def historical_qqq(owner: Owner):
+    from app.services import qqq_history
+    from app.services.qqq_research import collector
+    if not broker.authorized(owner):
+        raise HTTPException(403)
+    try:
+        report = qqq_history.report(collector.root)
+    except Exception:
+        raise HTTPException(503,"Historical research unavailable") from None
+    return JSONResponse(dict(execution_allowed=False,report=report),
+                        headers={"Cache-Control":"private, no-store"})

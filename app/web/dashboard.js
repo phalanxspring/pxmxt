@@ -24,7 +24,7 @@
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
     History:['Trade outcomes','Paper orders','Discoveries','Fills'],
-    Research:['News Intelligence','Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
+    Research:['Historical Replay','News Intelligence','Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
   }
   const paths = {
     Discovery:'M3 10V4h6m6 0h6v6M3 14v6h6m6 0h6v-6M8 12h8m-4-4v8',
@@ -35,6 +35,7 @@
     'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
     Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
     Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
+    'Historical Replay':'M3 11a9 9 0 1 1 3 8M3 5v6h6M12 7v6l4 2',
     'News Intelligence':'M3 4h15v16H3zM7 8h7M7 12h7M7 16h4M18 9h3v11h-3',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
     'Qwen Decision History':'M10 4q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M19 2v6m-3-3h6',
@@ -427,6 +428,55 @@
     if (c) add(block,'p','QQQ 5m '+c.change.toFixed(2)+'% · '+(c.agrees?'Direction agrees':'Direction unconfirmed')+
       ' · '+(c.rising==null?'Volume unavailable':c.rising?'Volume accelerating':'Volume not accelerating'))
     if (active!=='News Intelligence') button(block,'Open news',()=>show('News Intelligence'))
+  }
+  function historicalPage({report:d}) {
+    add(results,'h2','QQQ · Historical replay')
+    note('Offline research · Low maintenance · Live execution disabled · No forward-session credit')
+    if (!d) return note('Waiting for the after-hours worker.')
+    const r=d.results, score=x=>x==null?'—':x.toFixed(4)
+    note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    table(['Ticker','Complete days','5m bars','First','Last'],d.coverage)
+    if (d.gaps.length) {
+      add(results,'h2','Excluded sessions')
+      table(['Ticker','Reason','Days'],d.gaps)
+    }
+    if (!r) note('Import in progress. Validation follows the initial download.')
+    else {
+      add(results,'h2','Walk-forward validation')
+      note(r.start+' – '+r.end+' · '+r.usable+' of '+r.expected+' QQQ sessions complete · '+r.warmup+' warm-up days · '+stamp(d.created*1000))
+      note('Thresholds are rounded outward to whole dollars. A touch uses subsequent highs or lows. A favorable close means at or below a call threshold or at or above a put threshold. These are price outcomes only.')
+      if (r.evaluated) {
+        const m=r.evaluated
+        stats({'Test sessions':m.days,'Threshold observations':m.n,'Close Brier':score(m.brier),'Volatility baseline':score(m.baseline)})
+        note('Lower Brier is better. Observations overlap and are not independent trades. '+(r.historical_review?'Historical review threshold met.':'Historical review threshold pending.')+' No automatic promotion.')
+        add(results,'h2','Strike distance · Both sides')
+        table(['Side','Target distance','Samples','Touched','Touch Brier','Forecast favorable','Closed favorable'],r.bands.map(x=>
+          [x.side,percent(x.distance),x.n,percent(x.touched),score(x.breach_brier),percent(x.predicted),percent(x.safe)]))
+        add(results,'h2','Closing probability calibration')
+        table(['Forecast band','Samples','Predicted','Observed'],r.calibration.map(x=>
+          [x.lower+'–'+(x.lower+10)+'%',x.n,percent(x.predicted),percent(x.observed)]))
+        add(results,'h2','Benchmark comparison · 0.5% distance')
+        note('Same timestamps for both models. Positive improvement means lower error with the additional data. Combined uses SPY, IWM, SMH and inverse TLT returns.')
+        table(['Added input','Days','Improved days','QQQ alone','With input','Improvement'],r.peers.map(x=>
+          [x.name,x.days,x.improved,score(x.alone),score(x.augmented),score(x.alone-x.augmented)]))
+        add(results,'h2','Entry windows · Eastern time')
+        note('The prior-session selector rewards favorable closes and penalizes touches at 0.5% distance. It cannot estimate available premium.')
+        if (r.selected) note('Selected windows · '+r.selected.n+' cases · '+percent(r.selected.safe)+' closed favorable · '+percent(r.selected.touched)+' touched')
+        table(['ET','Side','Days','Touch rate','Closed favorable'],r.windows.map(x=>[x.window,x.side,x.days,percent(x.touched),percent(x.safe)]))
+        add(results,'h2','Reversal and failure review')
+        note('A reversal means the close moved against the preceding 15-minute trend. High volatility starts at 0.15% RMS per five-minute return.')
+        table(['Volatility','Samples','Reversal rate'],r.reversals.map(x=>[x.vol,x.n,percent(x.rate)]))
+        note(d.review?'Qwen3-14B · Retrospective · Suggested study · '+label(d.review.study)+' · '+stamp(d.reviewed*1000):
+          r.cases.length?'Qwen review pending.':'No qualifying cases.')
+        table(['Day','ET','Side','Strike','Prior similar failures','Close','Qwen label'],r.cases.map((x,i)=>
+          [x.day,x.window,x.side,money(x.strike),x.prior_failures+' / '+x.n,x.safe?'Favorable':'Beyond strike',d.review?label(d.review.labels[i]):'—']))
+      } else note('Waiting for sufficient complete sessions.')
+    }
+    add(results,'h2','Archived options · Simulated exits')
+    note(d.options.days+' local chain sessions · One strategy unit · Cross the spread plus $0.65 per contract and $0.01 per share slippage each side. Overlapping trials, no actual fills.')
+    table(['Strategy','Exit','Matched / tested','Profitable','Mean net P/L'],d.options.groups.map(g=>
+      [label(g.strategy),g.minutes+' min',g.n+' / '+g.tested,g.n?percent(g.wins/g.n):'—',money(g.average)]))
+    for (const [key,n] of Object.entries(d.options.skipped)) note(label(key)+' · '+n+' excluded')
   }
   function newsPage({report:d}) {
     if (!d) return note('Waiting for the first public feed cycle.')
@@ -4335,6 +4385,10 @@
       tab.setAttribute('aria-current',String(tab.textContent === view))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
+    if (view==='Historical Replay') {
+      button(filters,'Refresh history',()=>show(view))
+      return load('/dashboard/qqq-history',historicalPage)
+    }
     if (view==='News Intelligence') {
       button(filters,'Refresh news',()=>show(view))
       return load('/dashboard/news-intelligence',newsPage)
