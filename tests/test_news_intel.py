@@ -119,3 +119,57 @@ def test_news_permissions(public,monkeypatch,tmp_path):
     assert response.json()==dict(report=None,execution_allowed=False)
     assert "no-store" in response.headers["cache-control"]
     assert public.post(path,json={}).status_code==405
+
+
+def test_gkg_file():
+    import io
+    import zipfile
+    from app.services import gdelt_archive as g
+
+    def pack(name):
+        raw = io.BytesIO()
+        with zipfile.ZipFile(raw,"w") as archive:
+            rows = []
+            for title in ("Nasdaq &amp; markets","Nasdaq &amp; markets","Other","Semiconductors rise"):
+                fields = ["id","20261216150000","1","example.org"]+[""]*22
+                rows.append("\t".join(fields+["<PAGE_TITLE>"+title+"</PAGE_TITLE>"]))
+            archive.writestr(name,"\n".join(rows))
+        return raw.getvalue()
+
+    rows = g.titles(pack("20261216150000.gkg.csv"),AT)
+    assert [r["title"] for r in rows]==["Nasdaq & markets","Semiconductors rise"]
+    assert all(r["at"]==T for r in rows)
+    with pytest.raises(ValueError):
+        g.titles(pack("../20261216150000.gkg.csv"),AT)
+
+
+def test_gkg_bounded(monkeypatch):
+    import httpx
+    from app.services import gdelt_archive as g
+    urls = []
+    def missing(req):
+        urls.append(str(req.url))
+        return httpx.Response(404)
+    async def read():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(missing)) as client:
+            return await g.recent(client,AT)
+    assert asyncio.run(read())==("no recent archive",[])
+    assert urls==[g.BASE+"20261216"+t+"00.gkg.csv.zip" for t in ("1500","1445","1430")]
+
+
+def test_gkg_fallback_and_recovery(tmp_path,monkeypatch):
+    monkeypatch.setattr(n,"due",lambda *args:["GDELT"])
+    monkeypatch.setattr(n,"score",lambda *_:None)
+    primary = AsyncMock(side_effect=[("ConnectTimeout",[]),("no usable entries",[])])
+    monkeypatch.setattr(feeds,"fetch",primary)
+    backup = AsyncMock(return_value=("available",[dict(title="Nasdaq update",at=n.time.time()-10)]))
+    monkeypatch.setattr(n.gdelt_archive,"fetch",backup)
+    asyncio.run(n.collect(tmp_path))
+    with closing(n.ledger(tmp_path)) as db:
+        assert dict(db.execute("select name,state from sources"))=={
+            "GDELT":"ConnectTimeout","GDELT GKG":"available"}
+        assert db.execute("select source from stories").fetchone()==("GDELT GKG",)
+    asyncio.run(n.collect(tmp_path))
+    backup.assert_awaited_once()
+    with closing(n.ledger(tmp_path)) as db:
+        assert db.execute("select state from sources where name='GDELT GKG'").fetchone()==("standby",)

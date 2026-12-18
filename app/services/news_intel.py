@@ -1,6 +1,7 @@
 """QQQ public news. Durable collection, bounded local reviews and shadow scoring."""
 import asyncio
 from contextlib import closing
+from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import logging
@@ -11,6 +12,7 @@ import sqlite3
 import time
 
 from app.services import ai_research as ai, news_sources as feeds
+from app.services import gdelt_archive
 from app.services.qqq_research import ROOT, RESERVE
 
 FILE = "news-v1.sqlite"
@@ -312,6 +314,12 @@ async def collect(root):
     async def update(name):
         state,items = await feeds.fetch(name)
         await asyncio.to_thread(collect_one,root,name,state,items,time.time())
+        if name=="GDELT":
+            if state in ("available","no usable entries"):
+                backup,rows = "standby",[]
+            else:
+                backup,rows = await gdelt_archive.fetch(datetime.now(timezone.utc))
+            await asyncio.to_thread(collect_one,root,"GDELT GKG",backup,rows,time.time())
     for i in range(0,len(names),3):
         await asyncio.gather(*(update(k) for k in names[i:i+3]))
     await asyncio.to_thread(score,root,time.time())

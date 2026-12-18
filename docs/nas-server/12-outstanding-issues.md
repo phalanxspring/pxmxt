@@ -212,3 +212,7 @@ Nine months is the request horizon, subject to Schwab coverage. No fabricated qu
 - BLS observations are reference months, not original release timestamps. Historical vintage data, GDP, PCE, scheduled release surprises and broader policy evidence remain future work. Treasury and volatility values are lagged historical reconstructions.
 - Verify daily date coverage and splits before relying on long-run correlations. Daily histories append from the last stored date. Older gaps require a separate repair. Quote availability, incomplete volume grids and listing dates constrain coverage. Sector baskets may be sparse.
 - Matched historical comparisons are exploratory. No causal interpretation, prospective qualification, options profit estimate, new execution path or automatic ranking promotion. Retain low maintenance as default.
+
+## December 18 GDELT connectivity
+
+The primary timeout was previously recorded in 4bdd321. DNS matched the public resolver. HTTPS to the DOC service was unreliable before TLS while the GKG host responded. No OPNsense block was confirmed. Investigate gateway filter logs for traffic from NASDAQ to api.gdeltproject.org on TCP 443 if attribution is needed. The separate GKG fallback is a sampled source with occasional gaps and additional download volume.

@@ -527,7 +527,7 @@
       const ai=r.review
       add(card,'summary',(r.alert?'Breaking · ':'')+r.symbol+' · '+(ai?label(ai.direction)+' / '+ai.severity:'Pending')+' · '+r.title)
       add(card,'p',r.source+(r.domain?' · '+r.domain:'')+' · '+(r.official?'Primary source':'Aggregator')+' · '+(r.novel?'New headline':'Similar coverage'))
-      add(card,'p',(r.source==='GDELT'?'Detected ':'Published ')+stamp(r.at*1000)+' · Received '+stamp(r.seen*1000))
+      add(card,'p',(['GDELT','GDELT GKG'].includes(r.source)?'Detected ':'Published ')+stamp(r.at*1000)+' · Received '+stamp(r.seen*1000))
       if (ai) add(card,'p',label(ai.topic)+' · '+ai.relevance+' relevance · '+(ai.replay?'Retrospective':'Reviewed')+' '+stamp(r.reviewed*1000))
       add(card,'p','Issuer exposure '+(r.weight==null?'unavailable':r.weight.toFixed(2)+'%')+' · Decayed signal '+(r.impact??'inactive'))
       if (r.move) add(card,'p','15m QQQ '+r.move.change+'% · Volume '+(r.move.volume??'unavailable')+
