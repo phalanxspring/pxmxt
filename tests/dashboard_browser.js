@@ -48,6 +48,13 @@
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url==='/dashboard/schwab/manual/start') return Response.json({
+      url:'https://api.schwabapi.com/v1/oauth/authorize?redirect_uri=https%3A%2F%2F127.0.0.1%3A8182%2Fcallback'})
+    if (url==='/dashboard/schwab/manual/finish') {
+      check(options.method==='POST' && options.credentials==='same-origin' &&
+        options.headers.Authorization.startsWith('Bearer ') && JSON.parse(options.body)==='synthetic','manual return')
+      return Response.json({connected:true,execution_allowed:false})
+    }
     if (url==='/dashboard/schwab/start') {
       check(options.method==='POST' && options.credentials==='same-origin' &&
         options.headers['X-Dashboard']==='schwab-reconnect' && options.headers.Authorization.startsWith('Bearer '),'reconnect binding')
@@ -416,6 +423,16 @@
       await tick()
       check(get('results').textContent.includes(expected),view)
       if (view==='Health') {
+        press('Manual Schwab Reconnect')
+        await tick()
+        const manual=get('manualSchwab'), field=manual.querySelector('input')
+        check(field.type==='password' && manual.querySelector('a').target==='_blank','private manual input')
+        layout('manual reconnect')
+        field.value='synthetic'
+        field.dispatchEvent(new Event('input'))
+        press('Complete reconnect')
+        await tick()
+        check(!field.value && manual.textContent.includes('credentials saved') && locked(),'manual complete')
         press('Reconnect Schwab')
         await tick()
         check(get('status').textContent.includes('paired Authentik') && locked(),'reconnect refusal')

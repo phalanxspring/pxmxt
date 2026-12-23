@@ -108,3 +108,81 @@ def test_refusals(browser,monkeypatch,oauth_environment,case):
     response=browser.get(RETURN,params=args)
     assert response.headers["location"].endswith("-cancelled" if case=="denied" else "-failed")
     assert p.read_text()=="preserve"
+
+
+MANUAL = "/dashboard/schwab/manual/"
+LOCAL = "https://127.0.0.1:8182/callback"
+
+
+def manual(browser):
+    response = browser.post(MANUAL+"start",json={})
+    assert response.status_code==200
+    params=parse_qs(urlsplit(response.json()["url"]).query)
+    assert params["redirect_uri"]==[LOCAL]
+    return LOCAL+"?code=private%2Bcode%40&session=abc&state="+params["state"][0]
+
+
+def test_manual_exchange(browser,monkeypatch,oauth_environment,caplog):
+    login(monkeypatch)
+    address=manual(browser)
+    seen=[]
+    def grant(self,*args,**kwargs):
+        seen.append(kwargs["authorization_response"])
+        return make_schwab_credentials()["token"]
+    monkeypatch.setattr(auth.OAuth2Client,"fetch_token",grant)
+    response=browser.post(MANUAL+"finish",json=address)
+    assert response.json()=={"connected":True,"execution_allowed":False}
+    assert "no-store" in response.headers["cache-control"]
+    assert len(seen)==1 and seen[0].startswith(LOCAL+"?")
+    assert parse_qs(urlsplit(seen[0]).query)["code"]==["private+code@"]
+    assert "private%2B" not in caplog.text
+    assert oauth_environment.is_file()
+    assert browser.post(MANUAL+"finish",json=address).status_code==403
+    assert len(seen)==1
+
+
+@pytest.mark.parametrize("failure",["foreign","wrongport","duplicate","fragment","state","expired",
+                                    "missing","unpaired","origin","auto","denied","body"])
+def test_manual_rejects(browser,monkeypatch,oauth_environment,failure):
+    login(monkeypatch)
+    address=manual(browser)
+    headers={}
+    if failure=="foreign":
+        address=address.replace("127.0.0.1","other.example")
+    if failure=="wrongport":
+        address=address.replace("8182","8183")
+    if failure=="duplicate":
+        address+="&code=again"
+    if failure=="fragment":
+        address+="#extra"
+    if failure=="state":
+        address+="extra"
+    if failure=="expired":
+        monkeypatch.setattr(flow,"time",type("Clock",(),{"monotonic":lambda:float("inf")}))
+    if failure=="missing":
+        browser.cookies.clear()
+    if failure=="unpaired":
+        monkeypatch.setattr(flow.ticket_broker,"authorized",lambda _:False)
+    if failure=="origin":
+        headers["origin"]="https://other.example"
+    if failure=="auto":
+        begin(browser)
+    if failure=="denied":
+        address+="&error=denied"
+    if failure=="body":
+        address={"code":"private"}
+    r=browser.post(MANUAL+"finish",json=address,headers=headers)
+    assert r.status_code in (400,403,410)
+    assert "private" not in r.text
+    assert not oauth_environment.exists()
+
+
+def test_manual_unauthenticated(browser):
+    for path in ("start","finish"):
+        assert browser.post(MANUAL+path,json={}).status_code==401
+
+
+def test_manual_invalid_configuration(browser,monkeypatch):
+    login(monkeypatch)
+    monkeypatch.setenv("SCHWAB_CALLBACK_URL","https://other.example/return")
+    assert browser.post(MANUAL+"start",json={}).status_code==503

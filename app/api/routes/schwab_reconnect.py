@@ -6,7 +6,9 @@ import os
 import secrets
 from threading import Lock
 import time
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -32,20 +34,27 @@ class Flow:
     deadline: float
     expiry: float
     context: object
+    manual: bool
 
 
 _pending: Flow | None = None
 
 
-@router.post("/start")
-def start(request: Request, owner: Owner, claims: dict = Depends(get_current_user)):
-    global _pending
+def require_owner(request, owner):
     if (os.getenv("DASHBOARD_ORIGIN") != ORIGIN
             or request.headers.getlist("origin") != [ORIGIN]
             or request.headers.getlist("x-dashboard") != ["schwab-reconnect"]
             or request.headers.get("content-type") != "application/json"
             or not ticket_broker.authorized(owner)):
         raise HTTPException(403)
+
+
+@router.post("/manual/start")
+@router.post("/start")
+def start(request: Request, owner: Owner, claims: dict = Depends(get_current_user)):
+    global _pending
+    require_owner(request, owner)
+    manual = request.url.path.endswith("/manual/start")
     expiry = claims.get("exp")
     if type(expiry) not in (int,float) or not math.isfinite(expiry) or expiry <= time.time()+30:
         raise HTTPException(401)
@@ -54,9 +63,16 @@ def start(request: Request, owner: Owner, claims: dict = Depends(get_current_use
     try:
         from schwab import auth
         settings = schwab_auth.SchwabOAuthSettings.from_environment()
-        context = auth.get_auth_context(settings.api_key, CALLBACK, state=secrets.token_hex(32))
+        redirect = CALLBACK
+        if manual:
+            redirect = settings.callback_url
+            parsed = urlsplit(redirect)
+            if (parsed.scheme != "https" or parsed.hostname not in ("127.0.0.1","::1","localhost")
+                    or parsed.query or parsed.fragment or parsed.username or parsed.password):
+                raise ValueError("Loopback callback required")
+        context = auth.get_auth_context(settings.api_key, redirect, state=secrets.token_hex(32))
         binding = secrets.token_hex(32)
-        _pending = Flow(owner,binding,time.monotonic()+300,expiry,context)
+        _pending = Flow(owner,binding,time.monotonic()+300,expiry,context,manual)
         response = JSONResponse({"url":context.authorization_url},headers=HEADERS)
         response.set_cookie(COOKIE,binding,max_age=300,secure=True,httponly=True,
                             samesite="lax",path="/")
@@ -86,7 +102,7 @@ def callback(request: Request):
         binding = request.cookies.get(COOKIE,"")
         if flow and args:
             _log.warning("Schwab reconnect: callback received")
-        if (not flow or not binding.isascii()
+        if (not flow or flow.manual or not binding.isascii()
                 or not secrets.compare_digest(binding,flow.binding)
                 or args.getlist("state") != [flow.context.state]):
             if flow and args:
@@ -113,3 +129,57 @@ def callback(request: Request):
         return finish("failed")
     finally:
         _lock.release()
+
+
+def _redeem(owner, binding, address):
+    global _pending
+    if not _lock.acquire(blocking=False):
+        raise HTTPException(409)
+    try:
+        flow = _pending
+        if (not flow or not flow.manual or flow.owner != owner or not binding.isascii()
+                or not secrets.compare_digest(binding, flow.binding)
+                or not ticket_broker.authorized(owner)):
+            raise HTTPException(403)
+        if time.monotonic() >= flow.deadline or time.time() >= flow.expiry:
+            _pending = None
+            raise HTTPException(410)
+        base, sep, query = address.partition("?")
+        if (not sep or base != flow.context.callback_url or "#" in address
+                or not address.isascii() or not address.isprintable()):
+            raise HTTPException(400)
+        try:
+            args = parse_qs(query, keep_blank_values=True, max_num_fields=10, errors="strict")
+        except ValueError:
+            raise HTTPException(400) from None
+        codes = args.get("code", [])
+        if (args.get("state") != [flow.context.state] or "error" in args
+                or len(codes)!=1 or not 0<len(codes[0])<=4096 or not codes[0].isprintable()):
+            raise HTTPException(400)
+        _pending = None
+        # Never request the pasted address. Send only the grant to the SDK.
+        received = base + "?" + urlencode({"state":flow.context.state, "code":codes[0]})
+        try:
+            schwab_auth.complete_dashboard_login(flow.context,received)
+        except Exception:
+            _log.warning("Schwab manual reconnect: exchange or persistence failed")
+            raise HTTPException(502,"Schwab exchange failed") from None
+        _log.warning("Schwab manual reconnect: credential saved")
+        response = JSONResponse({"connected":True,"execution_allowed":False}, headers=HEADERS)
+        response.delete_cookie(COOKIE,path="/",secure=True,httponly=True,samesite="lax")
+        return response
+    finally:
+        _lock.release()
+
+
+@router.post("/manual/finish")
+async def manual_finish(request: Request, owner: Owner):
+    require_owner(request,owner)
+    # Avoid automatic request validation errors echoing sensitive input.
+    try:
+        address = await request.json()
+    except (ValueError, RecursionError):
+        raise HTTPException(400) from None
+    if not isinstance(address,str) or not 1<=len(address)<=8192:
+        raise HTTPException(400)
+    return await run_in_threadpool(_redeem,owner,request.cookies.get(COOKIE,""),address.strip())

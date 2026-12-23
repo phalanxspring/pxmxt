@@ -4559,10 +4559,81 @@
       if (token===session) message('Could not open Schwab. Retry from System Health.',true)
     } finally { control.disabled=false }
   }
+  async function manualSchwab(event) {
+    const control=event.currentTarget, session=token
+    const panel=$('manualSchwab')
+    const current=()=>token===session && panel.isConnected && active==='System health'
+    const request=(step,body)=>fetch('/dashboard/schwab/manual/'+step,{
+      method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+      headers:{Authorization:'Bearer '+session,'X-Dashboard':'schwab-reconnect','Content-Type':'application/json'},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(25000)
+    })
+    panel.hidden=false
+    panel.replaceChildren()
+    control.disabled=true
+    const notice=add(panel,'p','Preparing private Schwab sign-in…')
+    notice.setAttribute('role','status')
+    try {
+      const r=await request('start',{})
+      if (!current()) return
+      if (r.status===403) return notice.textContent='Use the paired Authentik login.'
+      if (r.status===401) return notice.textContent='Sign in again before reconnecting.'
+      if (!r.ok) throw Error()
+      const url=new URL((await r.json()).url)
+      const redirect=new URL(url.searchParams.get('redirect_uri'))
+      if (url.origin!=='https://api.schwabapi.com' || url.pathname!=='/v1/oauth/authorize' ||
+          url.username || url.password || redirect.protocol!=='https:' ||
+          !['127.0.0.1','localhost','[::1]'].includes(redirect.hostname)) throw Error()
+      notice.textContent='1. Keep this tab open. Approve Schwab in the new tab within five minutes.'
+      const link=add(panel,'a','Open Schwab sign-in ↗')
+      link.href=url.href
+      link.target='_blank'
+      link.rel='noopener noreferrer'
+      add(panel,'p','2. A connection error at '+redirect.hostname+' is expected. Copy the entire address from the address bar. Return here and paste it below. Never send it in chat.')
+      const label=add(panel,'label','3. Private redirect address')
+      const field=add(label,'input')
+      field.type='password'
+      field.autocomplete='off'
+      field.spellcheck=false
+      field.maxLength=8192
+      field.setAttribute('autocapitalize','none')
+      const submit=button(panel,'Complete reconnect',async()=>{
+        if (!current() || !field.value.trim()) return
+        const value=field.value.trim()
+        field.value=''
+        submit.disabled=true
+        control.disabled=true
+        notice.textContent='Verifying with Schwab…'
+        try {
+          const result=await request('finish',value)
+          if (!current()) return
+          if (result.status===400) {
+            notice.textContent='Check the full redirect address from this attempt and paste it again.'
+            return
+          }
+          if (!result.ok || !(await result.json()).connected) throw Error()
+          panel.replaceChildren()
+          add(panel,'p','Schwab credentials saved. Check Discovery for fresh quotes. Live orders remain disabled.')
+        } catch {
+          panel.replaceChildren()
+          add(panel,'p','Reconnect could not be confirmed. Check Discovery before starting another attempt.')
+        } finally { control.disabled=false }
+      })
+      submit.disabled=true
+      field.oninput=()=>{submit.disabled=!field.value.trim()}
+      button(panel,'Close',()=>{field.value='';panel.replaceChildren();panel.hidden=true})
+      panel.scrollIntoView({block:'nearest'})
+    } catch {
+      notice.textContent='Manual sign-in unavailable. Check the original callback configuration.'
+    } finally {control.disabled=false}
+  }
   function health() {
     load('/dashboard/health',data=>{
       note('Checked '+stamp(data.checked_at)+' · Results cached for up to 15 seconds.')
       const checks = add(results,'div',null,'connections')
+      const panel=add(results,'section',null,'panel')
+      panel.id='manualSchwab'
+      panel.hidden=true
       for (const [name,state,description] of [
         ['Schwab API',data.schwab,'Secure network connection only. Quote freshness and account permissions are checked separately.'],
         ['Qwen',data.qwen,'Qwen3 14B availability in the model list. No inference request is sent.'],
@@ -4574,6 +4645,7 @@
         add(card,'p',description)
         if (name==='Schwab API') {
           button(card,'Reconnect Schwab',reconnectSchwab)
+          button(card,'Manual Schwab Reconnect',manualSchwab)
           add(card,'p','Paired login only. Complete sign-in in this browser within five minutes. The dashboard will reload. Live orders stay disabled.')
         }
       }

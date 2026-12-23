@@ -656,3 +656,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .newsBar strong{color:#ff9999}
 .newsBar p{margin:6px 0}
 [data-view="News Intelligence"] .receiptList summary{padding:10px;line-height:1.55;cursor:pointer;overflow-wrap:anywhere}
+
+#manualSchwab a{display:inline-block;padding:12px 14px;border:1px solid var(--bright);color:var(--bright);font-weight:700}
+#manualSchwab input{font-size:16px;min-width:0}
+#manualSchwab button,.connections article button{margin:6px 6px 0 0;max-width:100%;white-space:normal}
