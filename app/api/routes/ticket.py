@@ -4,6 +4,7 @@ from threading import BoundedSemaphore
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Query
+from app.api.routes import schwab_reconnect
 from app.api.routes.research import Database, Owner
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -14,6 +15,7 @@ from app.database.repositories.research import owner_key
 from app.services import ticket_broker as broker
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
+router.include_router(schwab_reconnect.router)
 _slot = BoundedSemaphore(1)
 
 

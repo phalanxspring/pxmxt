@@ -216,3 +216,5 @@ Nine months is the request horizon, subject to Schwab coverage. No fabricated qu
 ## December 18 GDELT connectivity
 
 The primary timeout was previously recorded in 4bdd321. DNS matched the public resolver. HTTPS to the DOC service was unreliable before TLS while the GKG host responded. No OPNsense block was confirmed. Investigate gateway filter logs for traffic from NASDAQ to api.gdeltproject.org on TCP 443 if attribution is needed. The separate GKG fallback is a sampled source with occasional gaps and additional download volume.
+
+Mobile reconnect requires the exact production callback to be approved by Schwab and a real paired login to validate end-to-end. One in-memory authorization attempt is supported by the single-worker deployment. Restarts invalidate outstanding attempts. Browser success is not evidence of fresh quotes or account permissions. Check scheduled samples and historical gaps separately.

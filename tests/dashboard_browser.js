@@ -48,6 +48,11 @@
   let last, expired = false, failure
   const press = text => Array.from(document.querySelectorAll('button')).find(b=>b.textContent===text).click()
   window.fetch = async (url, options) => {
+    if (url==='/dashboard/schwab/start') {
+      check(options.method==='POST' && options.credentials==='same-origin' &&
+        options.headers['X-Dashboard']==='schwab-reconnect' && options.headers.Authorization.startsWith('Bearer '),'reconnect binding')
+      return Response.json({},{status:403})
+    }
     if (url==='/dashboard/paper') {
       check(options.headers['X-Dashboard']==='paper' && options.method==='POST','paper header')
       const body=JSON.parse(options.body)
@@ -410,6 +415,11 @@
       }
       await tick()
       check(get('results').textContent.includes(expected),view)
+      if (view==='Health') {
+        press('Reconnect Schwab')
+        await tick()
+        check(get('status').textContent.includes('paired Authentik') && locked(),'reconnect refusal')
+      }
       layout(view)
       for (const table of document.querySelectorAll('table')) {
         check(table.getAttribute('aria-label') && table.querySelector('th[scope=col]'),'table name')

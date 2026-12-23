@@ -598,3 +598,39 @@ def clear_schwab_client_cache() -> None:
     with _client_lock:
         with schwab_request_lock():
             _retire_cached_client()
+
+
+def complete_dashboard_login(context, received_url: str) -> None:
+    """Exchange a browser-bound grant. Never persist an unvalidated SDK response."""
+    from schwab import auth
+    from app.data.providers.schwab_credential_archive import archive_schwab_credentials
+
+    settings = SchwabOAuthSettings.from_environment()
+    staged = []
+    # The temporary SDK client never performs account or market requests. The
+    # normal client loader will own subsequent refreshes and their safety hooks.
+    client = auth.client_from_received_url(
+        settings.api_key, settings.app_secret, context, received_url,
+        token_write_func=staged.append, enforce_enums=False,
+    )
+    try:
+        token, = staged
+        validate_initial_credentials(token)
+    finally:
+        client.session.close()
+
+    with _client_lock, schwab_request_lock():
+        _prepare_token_storage(settings)
+        _retire_cached_client()
+        ownership = SchwabTokenOwnership(settings.token_path)
+        ownership.acquire()
+        try:
+            recovery = SchwabTokenRecovery(ownership)
+            state = SchwabAuthenticationState(ownership=ownership, recovery=recovery)
+            if not recovery.has_pending():
+                recovery.begin()
+            archive_schwab_credentials(settings.token_path, ownership=ownership, recovery=recovery)
+            _persist_authenticated_token(settings, state, recovery, token,
+                                         refresh_pending=False, recovery_pending=True)
+        finally:
+            ownership.release()

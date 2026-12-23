@@ -977,6 +977,17 @@
   }
   window.addEventListener('pageshow',event=>{ if (event.persisted) busy(false) })
   async function callback() {
+    if (location.hash.startsWith('#schwab-')) {
+      const status = location.hash
+      history.replaceState(null,'',location.pathname)
+      if (status==='#schwab-connected') {
+        message('Schwab authorization returned. Sign in again to check fresh quotes in Discovery.')
+      } else {
+        message(status==='#schwab-cancelled'?'Schwab sign-in cancelled.':
+          'Schwab reconnect failed or expired. Sign in and retry from System Health in the same browser.',true)
+      }
+      return
+    }
     const args = new URLSearchParams(location.search)
     if (!args.has('code') && !args.has('error') && !args.has('state')) return
     history.replaceState(null,'',location.pathname)
@@ -4525,6 +4536,29 @@
     if (view==='Notifications') alerts()
     if (view==='System health') health()
   }
+  async function reconnectSchwab(event) {
+    const control=event.currentTarget
+    control.disabled=true
+    const session=token
+    message('Opening Schwab…')
+    try {
+      const response=await fetch('/dashboard/schwab/start',{
+        method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+        headers:{Authorization:'Bearer '+session,'X-Dashboard':'schwab-reconnect','Content-Type':'application/json'},
+        body:'{}',signal:AbortSignal.timeout(12000)
+      })
+      if (token!==session || active!=='System health') return
+      if (response.status===403) return message('Use the paired Authentik login to reconnect Schwab.',true)
+      if (response.status===401) return message('Sign in again before reconnecting Schwab.',true)
+      if (!response.ok) throw Error()
+      const url=new URL((await response.json()).url)
+      if (url.origin!=='https://api.schwabapi.com' || url.pathname!=='/v1/oauth/authorize' ||
+          url.username || url.password || url.searchParams.get('redirect_uri')!==location.origin+'/dashboard/schwab/callback') throw Error()
+      if (token===session && active==='System health') location.assign(url.href)
+    } catch {
+      if (token===session) message('Could not open Schwab. Retry from System Health.',true)
+    } finally { control.disabled=false }
+  }
   function health() {
     load('/dashboard/health',data=>{
       note('Checked '+stamp(data.checked_at)+' · Results cached for up to 15 seconds.')
@@ -4538,6 +4572,10 @@
         add(card,'h2',name)
         add(card,'strong',label(state))
         add(card,'p',description)
+        if (name==='Schwab API') {
+          button(card,'Reconnect Schwab',reconnectSchwab)
+          add(card,'p','Paired login only. Complete sign-in in this browser within five minutes. The dashboard will reload. Live orders stay disabled.')
+        }
       }
     })
   }
