@@ -292,7 +292,8 @@ async def loop(root,operation):
 
 
 async def run(root=ROOT):
+    from app.services import outage_recovery
     from app.services import economy, market_snapshots
     async with asyncio.TaskGroup() as group:
-        for work in (step,options_step,review,economy.step,economy.review,market_snapshots.step):
+        for work in (step,options_step,review,economy.step,economy.review,market_snapshots.step,outage_recovery.step):
             group.create_task(loop(root,work))

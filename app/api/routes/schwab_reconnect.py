@@ -1,5 +1,6 @@
 """Single-worker, single-use Schwab reconnect for the paired dashboard owner."""
 from dataclasses import dataclass
+import logging
 import math
 import os
 import secrets
@@ -21,6 +22,7 @@ CALLBACK = ORIGIN + "/dashboard/schwab/callback"
 COOKIE = "__Host-pxmxt-schwab"
 HEADERS = {"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"}
 _lock = Lock()
+_log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, repr=False)
@@ -58,6 +60,7 @@ def start(request: Request, owner: Owner, claims: dict = Depends(get_current_use
         response = JSONResponse({"url":context.authorization_url},headers=HEADERS)
         response.set_cookie(COOKIE,binding,max_age=300,secure=True,httponly=True,
                             samesite="lax",path="/")
+        _log.warning("Schwab reconnect: started")
         return response
     except Exception:
         raise HTTPException(503,"Reconnect unavailable") from None
@@ -81,23 +84,31 @@ def callback(request: Request):
         flow = _pending
         args = request.query_params
         binding = request.cookies.get(COOKIE,"")
+        if flow and args:
+            _log.warning("Schwab reconnect: callback received")
         if (not flow or not binding.isascii()
                 or not secrets.compare_digest(binding,flow.binding)
                 or args.getlist("state") != [flow.context.state]):
+            if flow and args:
+                _log.warning("Schwab reconnect: browser or state mismatch")
             return failed
         _pending = None
         if (flow.deadline <= time.monotonic() or flow.expiry <= time.time()
                 or not ticket_broker.authorized(flow.owner)):
+            _log.warning("Schwab reconnect: expired or pairing changed")
             return finish("failed")
         if "error" in args:
+            _log.warning("Schwab reconnect: provider declined")
             return finish("cancelled")
         codes = args.getlist("code")
         if len(codes)!=1 or not 0<len(codes[0])<=4096 or not codes[0].isprintable():
             return finish("failed")
         received = CALLBACK+"?"+urlencode({"code":codes[0],"state":flow.context.state})
         schwab_auth.complete_dashboard_login(flow.context,received)
+        _log.warning("Schwab reconnect: credential saved")
         return finish("connected")
     except Exception:
+        _log.warning("Schwab reconnect: exchange or persistence failed")
         # No provider responses, callback URLs or authorization codes in logs.
         return finish("failed")
     finally:

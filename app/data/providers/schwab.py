@@ -826,7 +826,15 @@ class SchwabMarketDataProvider:
             raise ValueError("Unsupported economic history")
         return self._prices(symbol,start_date,end_date,intraday=intraday,exclude_invalid_dates=True)
 
-    def _prices(self, symbol, start_date, end_date, *, intraday, exclude_invalid_dates=False):
+    def outage_history(self, symbol):
+        """Read-only December 22–23 recovery for the approved snapshot basket."""
+        from app.services.market_snapshots import BASKET
+        if symbol not in BASKET:
+            raise ValueError("Unknown recovery symbol")
+        return self._prices(symbol,date(2026,12,22),date(2026,12,23),
+                            intraday=True,extended=True,exclude_invalid_dates=True)
+
+    def _prices(self, symbol, start_date, end_date, *, intraday, exclude_invalid_dates=False, extended=False):
         if start_date > end_date:
             raise ValueError("start_date cannot be after end_date.")
 
@@ -852,7 +860,7 @@ class SchwabMarketDataProvider:
                 symbol,
                 start_datetime=start_datetime,
                 end_datetime=end_datetime,
-                need_extended_hours_data=False,
+                need_extended_hours_data=extended,
             )
 
         payload = self._json_response(response)
