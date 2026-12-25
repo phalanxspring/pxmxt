@@ -16,6 +16,29 @@ from app.api.auth import _auth_settings, get_current_user
 
 router = APIRouter(prefix="/dashboard/auth", include_in_schema=False)
 _PENDING = {}
+# Single-process hosted boundary. JWT validation still runs on each private route.
+_ISSUED = {}
+
+
+def remember_exchange(token):
+    now = monotonic()
+    with _LOCK:
+        for key, expiry in list(_ISSUED.items()):
+            if expiry <= now:
+                del _ISSUED[key]
+        if len(_ISSUED) >= 1024:
+            raise HTTPException(503, "Dashboard session capacity reached")
+        _ISSUED[hashlib.sha256(token.encode()).digest()] = now + 12 * 3600
+
+
+def from_exchange(values):
+    if len(values) != 1 or not values[0].startswith("Bearer "):
+        return False
+    key = hashlib.sha256(values[0][7:].encode()).digest()
+    with _LOCK:
+        return _ISSUED.get(key, 0) > monotonic()
+
+
 _LOCK = Lock()
 TTL = 300
 HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
@@ -101,4 +124,6 @@ async def exchange(request: Request):
     from starlette.concurrency import run_in_threadpool
     await run_in_threadpool(get_current_user, HTTPAuthorizationCredentials(
         scheme="Bearer", credentials=token))
+    if request.scope.get("pxmxt.hosted"):
+        remember_exchange(token)
     return JSONResponse({"access_token": token}, headers=HEADERS)

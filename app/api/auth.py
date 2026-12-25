@@ -7,7 +7,7 @@ from urllib.error import URLError
 
 import jwt
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import (
     HTTPAuthorizationCredentials,
     HTTPBearer,
@@ -59,6 +59,7 @@ def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(
         bearer_scheme
     ),
+    request: Request = None,
 ) -> dict[str, Any]:
     """
     Validate an Authentik access token and return its verified claims.
@@ -71,6 +72,13 @@ def get_current_user(
             detail="Bearer authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # The code exchange validates the provider JWT directly before registering it.
+    if request is not None and request.scope.get("pxmxt.hosted"):
+        from app.api.routes.signin import from_exchange
+        if not from_exchange(request.headers.getlist("authorization")):
+            raise HTTPException(401, "Dashboard sign-in required",
+                                headers={"WWW-Authenticate": "Bearer"})
 
     try:
         issuer, audience, jwks_url = _auth_settings()

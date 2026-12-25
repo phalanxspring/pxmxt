@@ -44,3 +44,41 @@ def test_origin_checks(public, monkeypatch):
 def test_no_order_writes(public,path):
     for method in ("POST","PUT","PATCH","DELETE"):
         assert public.request(method,path,json={}).status_code==405
+
+
+def test_hosted_signin_only(public):
+    html = public.get("/dashboard").text
+    assert "PK LOGIN" in html
+    assert 'id="manual"' not in html and 'id="token"' not in html
+
+
+def test_hosted_exchange_only(public, monkeypatch):
+    from app.api import auth as auth_module
+    from types import SimpleNamespace
+    from app.api.routes import signin
+    import httpx
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setattr(signin, "_ISSUED", {})
+    monkeypatch.setattr(signin, "monotonic", lambda: 100)
+    auth = {"authorization": "Bearer synthetic"}
+    jwks = SimpleNamespace(get_signing_key_from_jwt=lambda token: SimpleNamespace(key="mock"))
+    monkeypatch.setattr(auth_module, "_get_jwks_client", lambda url: jwks)
+    monkeypatch.setattr(auth_module.jwt, "decode", lambda *a, **kw: {"sub":"test"})
+    assert public.get("/dashboard/session", headers=auth).status_code == 401
+    start = public.post("/dashboard/auth/start", json={}, headers={"x-dashboard":"signin"}).json()
+    state = parse_qs(urlsplit(start["url"]).query)["state"][0]
+
+    async def post(*args, **kwargs):
+        return httpx.Response(200, json={"access_token":"synthetic","token_type":"Bearer"},
+                              request=httpx.Request("POST","https://auth.invalid/token"))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(signin, "get_current_user", lambda creds: {})
+    assert public.post("/dashboard/auth/exchange",headers={"x-dashboard":"signin"},
+                       json={"state":state,"code":"example","binding":start["binding"]}).status_code == 200
+    assert public.get("/dashboard/session", headers=auth).status_code == 204
+    assert not signin.from_exchange(["Bearer synthetic"] * 2)
+    assert not signin.from_exchange(["Bearer unrelated"])
+    monkeypatch.setattr(signin, "monotonic", lambda: 43300)
+    assert public.get("/dashboard/session", headers=auth).status_code == 401

@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.auth import get_current_user
@@ -26,7 +26,14 @@ HEADERS = {
 
 
 @router.get("")
-def dashboard():
+def dashboard(request: Request):
+    if request.scope.get("pxmxt.hosted"):
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        start = page.index('<form id="login"')
+        end = page.index('</form>', start)
+        login = ('<form id="login" autocomplete="off">'
+                 '<button type="button" id="signin">PK LOGIN</button>')
+        return Response(page[:start] + login + page[end:], media_type="text/html", headers=HEADERS)
     return FileResponse(WEB / "index.html", headers=HEADERS)
 
 

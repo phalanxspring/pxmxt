@@ -99,4 +99,4 @@ async def hosted(scope, receive, send):
             out["X-Frame-Options"] = "DENY"
         await send(message)
 
-    await app({**scope, "scheme": "https"}, receive, private_send)
+    await app({**scope, "scheme": "https", "pxmxt.hosted": True}, receive, private_send)

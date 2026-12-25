@@ -848,11 +848,11 @@
     strikeCache=null
     strikeDeadline=0
     paperHoldings()
-    $('token').value = ''
+    if ($('token')) $('token').value = ''
     filters.replaceChildren()
     recent.length = 0
     workspace(false)
-    $('manual').open = false
+    if ($('manual')) $('manual').open = false
     $('signin').focus()
   }
   $('disconnect').onclick = disconnect
@@ -963,7 +963,7 @@
   $('signin').onclick = async () => {
     if (!window.isSecureContext) return message('Use HTTPS or localhost to connect.',true)
     busy(true)
-    $('token').value = ''
+    if ($('token')) $('token').value = ''
     message('Opening Authentik…')
     try {
       const {url,binding} = await authRequest('start',{})
@@ -1004,7 +1004,7 @@
       connected()
     } catch {
       disconnect()
-      message('Sign-in cancelled, expired or rejected. Try again or use an API token.',true)
+      message('Sign-in cancelled, expired or rejected. Try again.',true)
     } finally { busy(false) }
   }
   function connected() {
@@ -1015,8 +1015,9 @@
   $('login').onsubmit = event => {
     event.preventDefault()
     if (!window.isSecureContext) return message('Use HTTPS or localhost to connect.',true)
+    if (!$('token')) return $('signin').click()
     token = $('token').value.trim()
-    $('token').value = ''
+    if ($('token')) $('token').value = ''
     load('/dashboard/session', connected)
   }
 
