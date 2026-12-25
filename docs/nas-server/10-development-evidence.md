@@ -512,3 +512,6 @@ Live read-only probes reached both dates of a 191-session, 760-window schedule. 
 Base 348e481. Nine focused Python tests passed. Full regression passed 19,183 tests and 25 subtests with two warnings in 139.75 seconds. Initial browser checks exposed async mock timing and a selected mark lost when filters removed a candidate. Separated quote tracking from node eligibility and verified refreshed marks, stale absence, retained selection, interval, zoom, keyboard pan and collapse in Firefox at 320/768/1280. See ~/Downloads/discovery-chart/browser6.txt. No live Schwab price history request in testing.
 
 Hosted chart follow-up. Revision 9e4c2c3 initially returned HTTP 404 for discovery-bars before authentication. Added exact GET route to the hosted boundary. Nine hosted tests and full isolated suite passed with 19,184 tests, 25 subtests and two warnings in 135.36 seconds. Test covers anonymous 401, POST 405, synthetic paired GET and no-store.
+
+## Off-hours Discovery history
+Base 31820b2. Isolated suite 19,185 passed, 25 subtests passed, two warnings (136.19 s). Initial browser assertion ran after live recovery. Moved it to the expired interval and verified Firefox 320/768/1280 before first frame, on expiry and after recovery. Evidence in ~/Downloads/discovery-chart/closed{,2,-full}.txt. Synthetic bars only.

@@ -45,23 +45,29 @@ def recent(symbol):
     global _last
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,14}",symbol):
         return []
+    # Only retain verified same-symbol bars inside the original history horizon.
+    cached = _cache.get(symbol)
+    cutoff = int(time.time()*1000)-7*86400000
+    fallback = [row for row in cached[1] if row[0]>=cutoff] if cached else []
     if not _lock.acquire(blocking=False):
-        return []
+        return fallback
     try:
         stamp = time.monotonic()
         cached = _cache.get(symbol)
         if cached and stamp-cached[0]<60:
-            return cached[1]
+            return fallback
         if stamp-_last<2:
-            return []
+            return fallback
         _last = stamp
         now = datetime.now(timezone.utc)
         rows = normalize(fetch(symbol,now),symbol,int(now.timestamp()*1000))
-        if len(_cache)>=16:
+        if not rows and fallback:
+            return fallback
+        if len(_cache)>=16 and symbol not in _cache:
             _cache.pop(next(iter(_cache)))
         _cache[symbol] = (stamp,rows)
         return rows
     except Exception:
-        return []
+        return fallback
     finally:
         _lock.release()

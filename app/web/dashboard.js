@@ -1596,7 +1596,26 @@
   function paintMap(run) {
     if (!run || feed!==run || run.intelligence) return
     priceMap.hidden=false
-    const points=run.points||[], last=points.at(-1)
+    const state=run.chart??={minutes:1,count:80,line:false,anchor:null}
+    if (!state.loading) {
+      state.loading=true
+      privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)).then(d=>{
+        if (d.symbol!==run.symbol || !Array.isArray(d.bars)) return
+        state.history=d.bars
+        if (run===feed && run.chart===state && !priceMap.hidden) refreshView(run,()=>paintMap(run))
+      }).catch(()=>{}).finally(()=>{
+        if (run===feed && run.chart===state && !state.history?.length && !run.points?.length)
+          priceMap.textContent='No recent '+run.symbol+' price available. Waiting for live data…'
+      })
+    }
+    const historical=!(run.deadline>Date.now()) || run.retrying || !run.points?.length
+    const points=historical?[]:run.points
+    const bar=state.history?.at(-1)
+    const sample=run.points?.at(-1)
+    const useBar=bar && (!sample || sample.preview || bar[0]+60000>=sample.time)
+    const last=useBar && (historical || sample.preview)
+      ? {...sample,price:bar[4],preview:true,observed:new Date(bar[0]+60000).toISOString()}
+      : sample
     if (!last) {
       priceMap.textContent='Waiting for the first '+run.symbol+' price…'
       return
@@ -1613,17 +1632,9 @@
       box.replaceChildren()
       box.point=run.selectedPoint
       if (run.selectedPoint) mapHistory(run,box)
-      else mapDecision(run,last,box)
+      else if (historical) add(box,'p','Last recorded price · '+stamp(last.observed)+' · Waiting for live opportunities.')
+      else mapDecision(run,sample,box)
       box.scrollTop=y
-    }
-    const state=run.chart??={minutes:1,count:80,line:false,anchor:null}
-    if (!state.loading) {
-      state.loading=true
-      privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)).then(d=>{
-        if (d.symbol!==run.symbol || !Array.isArray(d.bars)) return
-        state.history=d.bars
-        if (run===feed && run.deadline>Date.now() && !priceMap.hidden) paintMap(run)
-      }).catch(()=>{})
     }
     if (!plot.chart) {
       const title=add(plot,'div',null,'mapHeader')
@@ -1676,7 +1687,7 @@
     }
     const {name,badge,intervals,style,reset,graph,readout,foot}=plot.chart
     name.textContent=run.symbol+'  '+money(last.price)
-    badge.textContent=last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
+    badge.textContent=historical?'HISTORY · VIEW ONLY':last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
     intervals.forEach((b,i)=>b.setAttribute('aria-pressed',String(state.minutes===[1,5,15,30][i])))
     style.textContent=state.line?'Candles':'Line'
     reset.setAttribute('aria-pressed',String(!state.anchor))
@@ -1696,7 +1707,7 @@
     for (const bar of state.history||[]) append(...bar,false)
     const timeOf=p=>p.preview?(Date.parse(p.observed)||p.time):p.time
     const historyEnd=state.history?.at(-1)?.[0]??0
-    for (const p of points) {
+    for (const p of run.points||[]) {
       if (timeOf(p)>=historyEnd+60000 && (!p.preview || !historyEnd))
         append(timeOf(p),p.price,p.price,p.price,p.price,null,true)
     }
@@ -1780,9 +1791,9 @@
     }
     state.cursor()
     for (const p of points) {
-      if (!p.rows.length || !(p.changed || p===last || p===run.selectedPoint)) continue
+      if (!p.rows.length || !(p.changed || p===sample || p===run.selectedPoint)) continue
       const i=indices.get(key(timeOf(p)))
-      if (i==null && !(p===last && p.preview && end===all.length)) continue
+      if (i==null && !(p===sample && p.preview && end===all.length)) continue
       const pos=i??visible.length-1
       const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;run.hideCurve=false;paintMap(run)})
       node.className='mapNode'
@@ -1794,7 +1805,7 @@
       node.setAttribute('aria-pressed',String(p===run.selectedPoint))
       if (node.dataset.sample===focus) node.focus({preventScroll:true})
     }
-    foot.textContent=(state.history?.length?'Schwab history · ':'Scan samples only · ')+last.rows.length+' matches · Quote '+stamp(last.observed)
+    foot.textContent=(state.history?.length?'Schwab history · ':'Scan samples only · ')+(historical?'Last recorded · ':last.rows.length+' matches · Quote ')+stamp(last.observed)
     overlayCurve(run,plot)
   }
   function overlayCurve(run,plot) {
@@ -2179,6 +2190,8 @@
     } else {
       results.replaceChildren()
       stalePicks(run)
+      run.selectedPoint=null
+      paintMap(run)
       message(run.retrying?'Scan interrupted. Retrying…':'Waiting for the next '+run.symbol+' snapshot…')
     }
   }
@@ -2660,7 +2673,12 @@
     }
   }
   function clearExpiredResults() {
-    if (!priceMap.hidden) priceMap.textContent='Wait · Price feed interrupted or expired'
+    if (feed && !feed.intelligence) {
+      feed.deadline=0
+      feed.selectedPoint=null
+      priceMap.replaceChildren()
+      paintMap(feed)
+    }
     rememberInspector(feed)
     // Drop expired prices and controls immediately, keeping space until replacement.
     if (results.querySelector('.rankRegion') || feed?.intelligence && results.childElementCount)

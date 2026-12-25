@@ -362,6 +362,8 @@
     press('Start live prices')
     await tick()
     check(streams.length===1 && last.includes('/live/SPY?') && last.includes('strategies=bull_put'),'snapshot stream')
+    check(document.querySelector('.priceMap .marketPrice')?.textContent==='100.00' &&
+      document.querySelector('.priceMap').textContent.includes('HISTORY · VIEW ONLY'),'history before first scan')
     press('Close')
     layout('live trading')
     press('Paper Trading')
@@ -755,6 +757,8 @@
     await tick()
     check(!get('results').querySelector('.rankRegion') && pinned().textContent.includes('Stale'),'expired results removed')
     check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved '+pickTop+' to '+pinned().getBoundingClientRect().top+' scroll '+window.scrollY+' from '+oldY)
+    check(map.querySelector('.marketPrice') && !map.querySelector('.mapNode') &&
+      map.textContent.includes('HISTORY · VIEW ONLY'),'expired chart retained without actions')
     pushFrame(0,'QQQ',.73,'C110')
     await tick()
     check(pinned().open && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2 &&

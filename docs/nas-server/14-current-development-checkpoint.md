@@ -406,3 +406,5 @@ Base 418d780. Five-minute overnight basket and CME calendar futures coverage add
 
 ## Discovery chart
 Paired read-only /dashboard/discovery-bars provides cached completed Schwab one-minute candles on scan start. Up to 1,500 bars within seven days. Scan-derived candles have no fabricated volume. The P/L inset reuses modeled scenarios, current midpoint and original selected entry. Missing contracts or previews are stale. No order or recommendation changes.
+
+Discovery requests paired read-only minute history independently of the options stream. Last recorded prices are view-only on expiry. Without a successful history request, same-symbol cached bars within seven days or prior scan samples are needed. Cache is process-local.

@@ -25,3 +25,17 @@ def test_cache_fallback(monkeypatch):
     for symbol in ("../","QQQ","QQQ","SPY"):
         assert chart.recent(symbol)==[]
     assert calls==["QQQ"]
+
+
+def test_offline_history_is_symbol_and_time_bounded(monkeypatch):
+    now = int(chart.time.time()*1000)
+    last = [now-600000,10,12,9,11,30]
+    old = [now-8*86400000,10,12,9,11,30]
+    monkeypatch.setattr(chart,"_cache",{"QQQ":(-100,[old,last])})
+    monkeypatch.setattr(chart,"_last",-100)
+    def offline(*args):
+        raise TimeoutError
+    monkeypatch.setattr(chart,"fetch",offline)
+    assert chart.recent("QQQ")==[last]
+    assert chart.recent("SPY")==[]
+    assert chart.recent("QQQ")==[last]
