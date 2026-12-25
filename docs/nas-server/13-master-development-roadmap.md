@@ -566,3 +566,7 @@ Do not substitute reconstructed market history for prospective shadow data. No p
 - L.315–320. Matched walk-forward comparisons and owner-only dashboard. No automatic promotion.
 
 This is a first implementation across these groups. Further evidence and missing inputs are tracked in 12.
+
+## L.321–360 · QQQ futures study
+
+See [historical futures replay](qqq-futures-history.md) for the bounded implementation and validation limits. Full nine-month intraday coverage, live model completion and evidence for promotion remain unverified.

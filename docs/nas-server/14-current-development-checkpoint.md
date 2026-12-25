@@ -376,3 +376,7 @@ price-recovery-dec22-23.sqlite records returned valid closed bars only in failed
 From System Health, select Manual Schwab Reconnect and use Open Schwab sign-in in a second tab. The SDK uses the original configured HTTPS loopback callback. Once authorized, a connection error on the phone is expected. Copy the complete loopback redirect from the browser address bar and paste only into the masked field on the original dashboard tab. Complete reconnect within five minutes. Avoid chat, screenshots, synced clipboards and saved passwords. Clear the clipboard afterward. Never enter a brokerage password in the dashboard.
 
 The paired bearer, original origin, browser cookie, single-use state, strict loopback address and time bounds are required. The server never visits the submitted URL. It exchanges a reconstructed code and state through the existing SDK and protected persistence path. Manual and automatic grants cannot be interchanged. Starting another flow replaces any prior one. Closing the panel clears the field. An unused grant expires server-side. OAuth codes and POST bodies must stay out of logs. A pending Schwab modification can still prevent login. Verify market-data collection separately from successful token persistence.
+
+## L.321–360 · QQQ futures study
+
+See [historical futures replay](qqq-futures-history.md) for the bounded implementation and validation limits. Full nine-month intraday coverage, live model completion and evidence for promotion remain unverified.

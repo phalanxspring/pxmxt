@@ -479,3 +479,7 @@ December 23 mobile Schwab reconnect. Isolated environment and synthetic grants, 
 December 23 recovery. 30 targeted tests passed. Full isolated suite 19,076 passed with 25 subtests and two warnings. Compilation and dependency checks passed. Synthetic dates verified bounded history requests, closed grids and preservation of failed live observations. Actual data recovery requires successful OAuth. Evidence in ~/Downloads/recovery-1223.txt.
 
 December 23 manual reconnect. Synthetic credentials only. 54 targeted tests and 19,091 full tests passed, 25 subtests and two warnings. Firefox smoke passed at 320, 768 and 1280 px, including private address clearing and retained execution lock. Compile, dependency and JavaScript syntax checks passed. Provider acceptance pending a real operator login. Host evidence in ~/Downloads/manual-login-1223.txt.
+
+## L.321–360 · Historical futures validation
+
+Baseline dad29f3. Isolated suite 19,127 passed, 25 subtests passed, two warnings. All eight focused tests passed. Firefox 320/768/1280 passed. Dependency check clean, Alembic head bf913c2a8e71 unchanged. The first local comparison duplicated ES due to an incorrect symbol slice. Corrected before deployment and covered with distinct price and roll tests. Local Qwen endpoint unavailable during validation. Free-sample study and independent cash flow check are diagnostic only. Evidence in ~/Downloads/L321-research on NASDAQ. No raw market or account records committed.

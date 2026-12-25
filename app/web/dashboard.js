@@ -489,6 +489,24 @@
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    if (d.futures) {
+      const f=d.futures
+      add(results,'h2','QQQ · Futures replay')
+      note('Historical only · '+f.dates.length+' options sessions · '+f.pending+' Qwen reviews pending · Low maintenance')
+      note('Dated contracts may be thin around rollover. FRD = FirstRate Data free sample. Gaps and unsigned volume cannot identify trade direction.')
+      table(['Source','Contract','Status','Requests / files','5m bars'],f.jobs)
+      table(['Source','Expiry code','First','Last','Days','Scans','Eligible rows'],f.coverage)
+      note(f.points+' paired windows · Correlation of futures movement with QQQ in adjacent five-minute bars. A high same-bar value alone does not predict the next bar.')
+      table(['Future','Prior QQQ','Same bar','Next QQQ'],f.lags.map((row,i)=>[i?'/ES':'/NQ',...row.map(score)]))
+      note('One spread or option per 15m trial · Crossing both quotes plus $0.65 per contract and $0.01/share slippage per side. Model may abstain. Compare Δ against the same baseline slots only.')
+      const dollars=x=>x==null?'—':money(x)
+      table(['Method','Matched','Missing','Trades','Changed','Net','Δ vs baseline','Drawdown','Wins','Avg loss','Profit factor','Losses avoided'],
+        Object.entries(f.arms).map(([name,a])=>[({baseline:'Archive',momentum:'Momentum',activity:'Volume confirmation',qwen:'Qwen 14B',combined:'Qwen + filters'})[name],
+          a.n,a.missing,a.trades,a.changed,dollars(a.net),dollars(a.delta),dollars(a.drawdown),a.win==null?'—':percent(a.win),dollars(a.loss),a.factor??'—',a.avoided]))
+      if (f.dates.length) note('Options replay dates · '+f.dates.join(', '))
+      if (Object.keys(f.reasons).length) note('Qwen rationale · '+Object.entries(f.reasons).map(([k,v])=>k+' '+v).join(' · '))
+      note('Exploratory simulations. Missing marks are excluded. No change to live ranks or probabilities.')
+    }
     add(results,'h2','Broad market snapshots')
     if (d.snapshots?.day) {
       const s=d.snapshots

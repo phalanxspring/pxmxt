@@ -224,7 +224,7 @@ def average_options(db):
 
 
 def report(root=ROOT):
-    from app.services import economy, market_snapshots
+    from app.services import economy, market_snapshots, futures_history
     try:
         snapshots = market_snapshots.report(root)
     except sqlite3.Error:
@@ -247,7 +247,8 @@ def report(root=ROOT):
         return dict(mb=round(path.stat().st_size/1048576,2),coverage=coverage,gaps=gaps,
             results=json.loads(row[1]) if row else None,created=row and row[0],
             review=json.loads(row[2]) if row and row[2] else None,reviewed=row and row[3],
-            options=average_options(db),economy=context,snapshots=snapshots)
+            options=average_options(db),economy=context,snapshots=snapshots,
+            futures=futures_history.report(root))
 
 
 async def review(root):
@@ -293,7 +294,8 @@ async def loop(root,operation):
 
 async def run(root=ROOT):
     from app.services import outage_recovery
-    from app.services import economy, market_snapshots
+    from app.services import economy, market_snapshots, futures_history
     async with asyncio.TaskGroup() as group:
-        for work in (step,options_step,review,economy.step,economy.review,market_snapshots.step,outage_recovery.step):
+        for work in (step,options_step,review,economy.step,economy.review,market_snapshots.step,outage_recovery.step,
+                     futures_history.step,futures_history.review):
             group.create_task(loop(root,work))
