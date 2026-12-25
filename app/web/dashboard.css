@@ -706,3 +706,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .periodReturns .panel{max-height:35svh;overflow:auto;overflow-anchor:none}
 .periodReturns .stats{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
 .periodReturns .stats span{font-size:13px}
+.exitPanel { border-block:1px solid #853239; padding:12px 0; margin:12px 0; min-width:0 }
+.exitPanel select { margin:4px 8px 4px 0; max-width:100% }
+.exitPanel .panel { max-height:22rem; overflow:auto; overscroll-behavior:contain }
+.exitPanel details { margin-top:12px }

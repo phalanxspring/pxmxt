@@ -483,3 +483,7 @@ December 23 manual reconnect. Synthetic credentials only. 54 targeted tests and 
 ## L.321–360 · Historical futures validation
 
 Baseline dad29f3. Isolated suite 19,127 passed, 25 subtests passed, two warnings. All eight focused tests passed. Firefox 320/768/1280 passed. Dependency check clean, Alembic head bf913c2a8e71 unchanged. The first local comparison duplicated ES due to an incorrect symbol slice. Corrected before deployment and covered with distinct price and roll tests. Local Qwen endpoint unavailable during validation. Free-sample study and independent cash flow check are diagnostic only. Evidence in ~/Downloads/L321-research on NASDAQ. No raw market or account records committed.
+
+## QQQ exit retention
+
+From 16d87b6, six focused tests passed after correcting a mock deliverable symbol. Firefox initially opened the wrong details element in the economic-panel check. Scoped that check and verified 320, 768 and 1280 px with the new comparison controls. Isolated full suite passed 19,133 tests and 25 subtests with two warnings. Dependency check clean and Alembic head bf913c2a8e71 unchanged. Independent terminal cash flows agreed for all settled research cases. No out-of-sample result yet. Evidence saved privately to ~/Downloads/QQQ-exit.

@@ -483,12 +483,50 @@
     grid(['Symbol','Complete sessions','First','Last'],e.coverage)
   }
 
+  function exitPanel(data) {
+    const area=add(results,'section',null,'exitPanel')
+    add(area,'h2','QQQ · Profit retention')
+    if (!data) return add(area,'p','Waiting for completed sessions and archived spreads.')
+    add(area,'p',data.start+' – '+data.end+' · '+data.attempts+' quarter-hour scans · '+data.invalid+' invalid sessions')
+    const group=add(area,'select')
+    group.setAttribute('aria-label','Exit study group')
+    for (const name of Object.keys(data.groups)) add(group,'option',name)
+    if (!group.options.length) return add(area,'p','No eligible vertical spreads.')
+    const mode=add(area,'select')
+    mode.setAttribute('aria-label','Exit comparison')
+    for (const label of ['Same entries for every rule','All available exits','Targets without gaps']) add(mode,'option',label)
+    const box=add(area,'div')
+    function draw() {
+      box.replaceChildren()
+      const g=data.groups[group.value], w=g.walk
+      add(box,'p',g.n+' entries · '+g.days+' sessions · '+g.common+' comparable across all rules · '+g.gaps+' with gaps')
+      add(box,'p',g.profitable_marks+' settled spreads had a positive exit quote after costs. '+g.lost+
+        ' lost that profit by expiration. Share of observed peak profits retained at expiry · '+percent(g.retained))
+      const rows=[g.matched,g.rules,g.strict][mode.selectedIndex]
+      table(['Exit','Scored','Missing','Avg net','Win rate','Worst','Paired vs hold','Avg Δ vs hold','Wins saved','Wins missed','Targets hit','Median hit'],
+        rows.map(r=>[r.rule==='hold'?'Expiration':r.rule,r.n,r.missing,money(r.mean),percent(r.win),money(r.worst),r.paired,money(r.delta),
+          r.saved,r.missed,r.hits,r.minutes==null?'—':r.minutes+' min']),box)
+      add(box,'p',w.tested?'0 DTE forward test · '+w.tested+' entries · '+money(w.delta)+' average change vs hold · '+
+        Object.entries(w.choices).map(([k,n])=>k+' on '+n+' days').join(' · '):
+        'No forward result yet. Training needs 20 comparable same-day entries over at least five prior sessions.')
+      add(box,'small','Research only · One spread per entry. Paired differences compare the same positions. Overlapping positions are not portfolio returns.')
+    }
+    group.onchange=mode.onchange=draw
+    draw()
+    const help=add(area,'details')
+    add(help,'summary','How exit rules and costs work')
+    add(help,'p','Targets are 25%, 50% or 75% of maximum net expiration profit. Check every five minutes on entry day. Use the first executable mark that reaches the target. Otherwise model holding to expiration. The no-gap view stops scoring at a missing mark before exit.')
+    add(help,'p','Cross bid/ask and deduct $0.65 per contract plus $0.01/share slippage on each traded side. Expiration uses intrinsic value at the stored QQQ close after opening costs. Assignment, broker liquidation and exercise charges are not modeled.')
+    add(help,'p','Wins saved or missed count sign changes against expiration. Retention caps each contribution at its best positive sampled mark. Forward testing selects the highest average daily improvement on prior complete 0 DTE comparisons, favoring hold in ties.')
+  }
+
   function historicalPage({report:d}) {
     add(results,'h2','QQQ · Historical replay')
     note('Offline research · Low maintenance · Live execution disabled · No forward-session credit')
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    exitPanel(d.retention)
     if (d.futures) {
       const f=d.futures
       add(results,'h2','QQQ · Futures replay')

@@ -81,6 +81,10 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      retention:{start:'2026-12-14',end:'2026-12-18',attempts:4,invalid:0,groups:{'All verticals':{
+        n:3,days:2,common:1,gaps:2,profitable_marks:1,lost:1,retained:0,walk:{tested:0},
+        matched:[{rule:'hold',n:1,missing:0,mean:8,win:1,worst:8,paired:1,delta:0,saved:0,missed:0}],
+        rules:[],strict:[{rule:'50%',n:1,missing:2,mean:12,win:1,worst:12,paired:1,delta:4,saved:1,missed:0,hits:1,minutes:25}]}}},
       futures:{dates:['2026-12-01'],pending:2,jobs:[],coverage:[],points:3,lags:[[null,.6,.2],[.1,.7,-.1]],
         arms:{baseline:{n:2,missing:1,trades:2,changed:0,net:10,delta:0,drawdown:2,win:.5,loss:-2,factor:6,avoided:0}},reasons:{}},
       snapshots:{day:'2026-12-01',size:160,rows:[['Premarket',1,80,20,60,1800000000,0]]},
@@ -923,9 +927,15 @@
     layout('Closing Forecast')
     nav('Historical Replay')
     await tick()
+    const exits=get('results').querySelector('.exitPanel')
+    check(exits.textContent.includes('$8.00'),'matched exits')
+    const compare=exits.querySelector('[aria-label="Exit comparison"]')
+    compare.selectedIndex=2
+    compare.onchange()
+    check(exits.textContent.includes('25 min') && !exits.textContent.includes('$8.00'),'strict target view')
     check(get('results').textContent.includes('2 Qwen reviews pending') && get('results').textContent.includes('Next QQQ'),'futures replay')
     check(get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
-    const economic=get('results').querySelector('details')
+    const economic=get('results').querySelector('details.panel')
     economic.open=true
     check(get('results').textContent.includes('Premarket') && economic.textContent.includes('Study Breadth') && locked(),'economic shadow')
     layout('Historical Replay')

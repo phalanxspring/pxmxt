@@ -570,3 +570,7 @@ This is a first implementation across these groups. Further evidence and missing
 ## L.321–360 · QQQ futures study
 
 See [historical futures replay](qqq-futures-history.md) for the bounded implementation and validation limits. Full nine-month intraday coverage, live model completion and evidence for promotion remain unverified.
+
+## After L.360
+
+[QQQ exit study](qqq-exit-retention.md) compares matched hold times, sampled profit targets and expiration. Collect additional dates for walk-forward validation before considering any change to recommendations.

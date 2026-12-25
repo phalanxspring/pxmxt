@@ -222,3 +222,7 @@ Mobile reconnect requires the exact production callback to be approved by Schwab
 ## L.321–360 · QQQ futures study
 
 See [historical futures replay](qqq-futures-history.md) for the bounded implementation and validation limits. Full nine-month intraday coverage, live model completion and evidence for promotion remain unverified.
+
+## Exit study coverage
+
+Entry-day gaps can hide target hits. Inspect the separate no-gap results, incomplete longer-dated settlements and short assignment exclusions before interpreting the averages. No order controls or recommendation defaults depend on these results.

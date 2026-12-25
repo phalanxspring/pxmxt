@@ -380,3 +380,7 @@ The paired bearer, original origin, browser cookie, single-use state, strict loo
 ## L.321–360 · QQQ futures study
 
 See [historical futures replay](qqq-futures-history.md) for the bounded implementation and validation limits. Full nine-month intraday coverage, live model completion and evidence for promotion remain unverified.
+
+## QQQ exit research
+
+[Profit retention](qqq-exit-retention.md) adds a local after-hours comparison to Historical Replay. The initial archive is too small for walk-forward selection. Execution remains disabled.
