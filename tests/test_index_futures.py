@@ -89,3 +89,23 @@ def test_forward_audit_preserves_missing_marks():
     assert [x["group"] for x in data]==["aligned","opposed"]
     assert data[0]["midpoint_pnl"] is None and data[1]["midpoint_pnl"]==-3
     assert all(x["nq_accelerating"] for x in data)
+
+
+def test_active_dated_keys_and_roll():
+    assert f.symbols(date(2026,12,25))==["/NQ","/ES","/NQZ26","/NQH27","/ESZ26","/ESH27"]
+    active = dict(quote(),symbol="/NQH27",reference={"futureIsActive":True})
+    old = dict(quote(),symbol="/NQZ26",reference={"futureIsActive":False})
+    raw = {"/NQZ26":old,"/NQH27":active}
+    assert f.parse(raw,"/NQ",1000)["contract"]=="/NQH27"
+    assert "mid" not in f.parse(raw,"/ES",1000)
+    old["reference"]["futureIsActive"]=True
+    assert f.parse(raw,"/NQ",1000)["status"]=="ambiguous contract"
+
+
+def test_dated_symbol_cannot_override_entitlement_or_identity():
+    q = dict(quote(),symbol="/NQH27",realtime=False)
+    assert "mid" not in f.parse({"/NQH27":q},"/NQ",1000)
+    q["realtime"]=True
+    assert "mid" not in f.parse({"/NQZ26":q},"/NQ",1000)
+    q["reference"]={}
+    assert "mid" not in f.parse({"/NQH27":q},"/NQ",1000)

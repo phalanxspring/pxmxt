@@ -21,7 +21,16 @@ def request():
     _requested = True
 
 
+def symbols(day):
+    """Include this and next quarter for roll weeks. Only the broker elects the active one."""
+    quarter = day.year*4+(day.month-1)//3
+    return list(ROOTS)+[f"{root}{'HMUZ'[i%4]}{i//4%100:02d}" for root in ROOTS
+                        for i in (quarter,quarter+1)]
+
+
 def fetch():
+    from datetime import datetime, timezone
+    from app.market_time import exchange_date
     from app.data.providers.schwab import SchwabMarketDataProvider
     from app.data.providers.schwab_auth import get_schwab_client
     from app.data.providers.schwab_auth_state import require_usable_client
@@ -29,7 +38,8 @@ def fetch():
     client = get_schwab_client()
     with schwab_request_lock():
         require_usable_client(client)
-        return SchwabMarketDataProvider._json_response(client.get_quotes(list(ROOTS)))
+        return SchwabMarketDataProvider._json_response(client.get_quotes(
+            symbols(exchange_date(datetime.now(timezone.utc)))))
 
 
 def number(x):
@@ -37,16 +47,30 @@ def number(x):
 
 
 def parse(raw, root, now):
-    item = raw.get(root, {})
-    ref, q = item.get("reference") or {}, item.get("quote") or {}
-    name = ref.get("futureActiveSymbol")
-    if not item:
-        return {"status":"missing root"}
-    if (item.get("assetMainType") != "FUTURE" or not isinstance(name,str)
-            or not re.fullmatch(root+r"[HMUZ]\d{2}", name)
-            or item.get("symbol") not in (root, name)
-            or ref.get("futureIsActive") is not True):
-        return {"status":"unverified contract"}
+    candidates = {}
+    found = False
+    for key,item in raw.items():
+        if key!=root and not re.fullmatch(root+r"[HMUZ]\d{2}",key):
+            continue
+        found = True
+        if not isinstance(item,dict) or item.get("assetMainType")!="FUTURE":
+            continue
+        ref = item.get("reference") or {}
+        if not isinstance(ref,dict) or ref.get("futureIsActive") is not True:
+            continue
+        name = ref.get("futureActiveSymbol") or item.get("symbol")
+        if (not isinstance(name,str) or not re.fullmatch(root+r"[HMUZ]\d{2}",name)
+                or item.get("symbol") not in (root,name) or key not in (root,name)
+                or (key!=root and item.get("symbol")!=key)):
+            continue
+        if key==name or name not in candidates:
+            candidates[name] = item
+    if len(candidates)!=1:
+        status = "ambiguous contract" if candidates else "unverified contract" if found else (
+            "symbol error" if raw.get("errors") else "missing root")
+        return {"status":status}
+    name,item = candidates.popitem()
+    q = item.get("quote") or {}
     if item.get("realtime") is not True:
         return {"status":"delayed or unverified"}
     ts = q.get("quoteTime")
