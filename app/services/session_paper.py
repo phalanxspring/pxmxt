@@ -160,6 +160,7 @@ async def scan(root,symbol,session,slot):
                            ("data unavailable · "+type(exc).__name__,symbol,slot))
             return
         answers={}
+        context=None
         if best and not (root/"pause-ai").exists():
             metrics={k:{m:x[m] for m in ("risk","gain","pop","ev","cost","stop","target")}
                      for k,x in best.items()}
@@ -168,18 +169,29 @@ async def scan(root,symbol,session,slot):
                 history={k:history[k] for k in best if k in history}
                 for k,profile in history.items():
                     best[k]["execution_history"]=profile
-                answers=await ai.ask("comparison",
+                instruction=(
                     "Classify independent low-maintenance 0DTE simulation candidates only. "
                     "Include for study or skip for risk. POP is modeled expiry probability. "
                     "EV includes cost. Prior rows are strategy, closed trials, wins and mean net dollars. "
-                    "Small samples are uncertain. Never authorize real trades." + (fill_history.GUIDE if history else ""),
-                    dict(ticker=symbol,metrics=metrics,prior=prior(db,day,symbol),execution_history=history),
-                    {k:ai.option(["include","skip"]) for k in best})
+                    "Small samples are uncertain. Never authorize real trades." + (fill_history.GUIDE if history else ""))
+                payload=dict(ticker=symbol,metrics=metrics,prior=prior(db,day,symbol),execution_history=history)
+                fields={k:ai.option(["include","skip"]) for k in best}
+                if symbol=="QQQ":
+                    from app.services import flow_context,flow_stream
+                    now=time.time()
+                    context=await asyncio.to_thread(flow_context.evidence,root,now,flow_stream.context(now))
+                    if context and not 0<=time.time()-context["at"]<=15:
+                        context=None
+                answers=await ai.ask("comparison",instruction+(flow_context.CAUTION if context else ""),
+                    dict(payload,qqq_analogues=flow_context.caution(context)) if context else payload,fields)
             except Exception:
                 pass
         if (root/"pause-auto-paper").exists() or (root/"pause-ai").exists():
             answers={}
         finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp())
+        if context and answers:
+            from app.services import flow_pairs
+            await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)
 
 
 def fetch_books(names):

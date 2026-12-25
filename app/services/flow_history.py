@@ -134,6 +134,12 @@ def report(root):
                 status["stream"] = dict(at=stream[0],**json.loads(stream[1]))
     except (OSError,sqlite3.Error,ValueError,KeyError,TypeError,IndexError):
         status["errors"] = {"unavailable":1}
+    try:
+        from app.services import flow_context,flow_pairs
+        status["calibration"]=flow_context.report(root)
+        status["comparison"]=flow_pairs.report(root)
+    except (OSError,sqlite3.Error,KeyError,TypeError,ValueError,ArithmeticError,IndexError):
+        status["comparison_unavailable"]=True
     return status
 
 

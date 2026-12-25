@@ -251,6 +251,11 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                         quotes = context["index_futures"]
                         if any(time.time()-quotes[r]["at"]>15 for r in ("/NQ","/ES") if r in quotes):
                             context.pop("index_futures")
+                    if context and ticket_owner and symbol=="QQQ" and not was_preview and context.get("order_flow"):
+                        from app.services import flow_context
+                        matched=await asyncio.to_thread(flow_context.evidence,pop_history.ROOT,time.time(),context["order_flow"])
+                        if matched and 0<=time.time()-matched["at"]<=15:
+                            context["qqq_analogues"]=flow_context.caution(matched)
                     budget = min(6.5 if context else 4.5, deadline-time.time())
                     if refresh > 0:
                         budget = min(budget, refresh-(loop.time()-started))

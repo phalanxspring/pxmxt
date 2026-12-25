@@ -31,3 +31,6 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 - [16-trading-platform-technical-reference.md](16-trading-platform-technical-reference.md)
 - [17-production-readiness-criteria.md](17-production-readiness-criteria.md)
 - [18-next-task-e7-1.md](18-next-task-e7-1.md)
+- [19-execution-research.md](19-execution-research.md)
+- [20-automatic-paper.md](20-automatic-paper.md)
+- [21-qqq-flow-comparison.md](21-qqq-flow-comparison.md)

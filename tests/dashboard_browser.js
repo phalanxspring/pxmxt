@@ -85,7 +85,7 @@
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
       execution:{days:4,end:'2026-12-24',forecasts:100,quoted:87,exits:[[5,12,.5,-1,-10]],pending:3,
         validation:{paired:3,skipped:3,eligible:4,days:1,baseline:-4,challenger:0},review:{concern:'dependence'}},
-      flow:{enabled:true,configured:false,errors:{},complete:2,pending:1,latest:{at:1700000000,metrics:{trades:50,quotes:100,coverage:.8,delta:-10,unknown:40,vpin:null,acceleration:0,absorption:null}}},
+      flow:{calibration:{days:15,matched:22,windows:40,brier:.26,baseline:.25},comparison:{scans:1,pending:0,no_control:0,missing:0,groups:[{strategy:"bear_call",days:1,matched:1,changes:1,baseline:0,enriched:2,delta:2,shadow_n:0}]},enabled:true,configured:false,errors:{},complete:2,pending:1,latest:{at:1700000000,metrics:{trades:50,quotes:100,coverage:.8,delta:-10,unknown:40,vpin:null,acceleration:0,absorption:null}}},
       lab:{day:'2026-12-23',pending:1,clocks:{'10:30':{count:40,brier:.2,baseline:.19,nonlinear:.21,coverage:.9,drift:.01,outside:2,bins:[[40,.3,.4]]}}},
       entry:{daily:{days:3,policies:{archive:{trades:3,wins:2,net:-50,stressed:-56,drawdown:100,delta:0,interval:null}}},
         days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
@@ -995,6 +995,7 @@
     const flowStudy=get('results').querySelector('.flowStudy')
     flowStudy.open=true
     check(flowStudy.textContent.includes('80.00%') && flowStudy.textContent.includes('credentials missing'),'QQQ event research')
+    check(flowStudy.textContent.includes('Brier score 0.2600') && flowStudy.textContent.includes('Direction vs control'),'flow comparison')
     const dailyPanel=get('results').querySelector('.dailyValidation')
     dailyPanel.open=true
     check(dailyPanel.textContent.includes('56.00') && labPanel.textContent.includes('Boosted Brier'),'daily profitability')

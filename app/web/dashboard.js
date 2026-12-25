@@ -543,7 +543,15 @@
       if (f.validation) line('Strong estimated pressure agreed with the next five-minute move in '+f.validation.hits+' of '+f.validation.observations+' windows over '+f.validation.days+' days. Direction only, no P/L inference.')
       if (f.paired) line('Modeled first eligible credit spread · '+f.paired.days+' matched days · '+f.paired.skips+' skipped · Baseline '+money(f.paired.baseline)+' · Filtered '+money(f.paired.filtered)+' · Double slippage '+money(f.paired.stressed))
       else line('No paired eligible credit spreads with verified closes yet.')
-      line('Research only · Historical trade direction is inferred at the bid or ask. No ranking changes.')
+      line('Historical trade direction is inferred. Qwen uses classification quality as a caution. Direction forecasts remain experimental.')
+      const calibration=f.calibration, pairs=f.comparison
+      if (calibration) line('Five-minute up forecast · '+calibration.matched+' matched of '+calibration.windows+' windows · '+calibration.days+' days · Brier score '+score(calibration.brier)+' vs baseline '+score(calibration.baseline)+' · Lower is better')
+      if (pairs) {
+        line('QQQ paired simulations · '+pairs.scans+' scans · '+pairs.pending+' pending · '+pairs.no_control+' missing control · '+pairs.missing+' unpriced candidates')
+        line('Same candidates, next two five-minute snapshots, estimated costs, skips count as $0. Direction test compares only matched controls. These are independent simulations.')
+        table(['Strategy','Days','Priced','Changed','Control','Caution','Difference','Direction tests','Direction vs control'],
+          pairs.groups.map(g=>[label(g.strategy),g.days,g.matched,g.changes,money(g.baseline),money(g.enriched),money(g.delta),g.shadow_n,g.shadow_n?money(g.shadow_delta):'—']),panel)
+      } else line(f.comparison_unavailable?'Comparison unavailable':'Waiting for paired paper decisions.')
     }
     if (d.lab) {
       const l=d.lab
@@ -3799,6 +3807,10 @@
             ' · Displayed imbalance '+(pressure==null?'—':pressure+'%')+' · Depth bid/ask '+(depth?.join(' / ')??'—')+
             ' · Signed buys/sells '+(flow?.join(' / ')??'—'))
         }
+        const history=inputs.qqq_analogues
+        if (history) add(source,'p','QQQ historical book matches · '+history.days+' days · '+history.classified+
+          ' met coverage threshold · '+history.coverage_flags+' coverage flags in '+history.qwen_reviewed+
+          ' Qwen reviews · Futures vs displayed book · '+history.futures_vs_book+' · Caution only')
         const fills=Object.values(inputs.execution_history||{}).find(x=>x.ranks.includes(index+1))
         if (fills) add(source,'p','Prior paper fills · '+fills.trades+' over '+fills.sessions+' sessions · Median entry / exit '+
           fills.median_entry_ms+' / '+fills.median_exit_ms+' ms · Average modeled slippage '+money(fills.mean_slippage)+

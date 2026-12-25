@@ -593,3 +593,7 @@ The first L.821–1040 research increment is tracked in [Execution research](19-
 The event-driven increment adds bounded pending and open option subscriptions, delayed fills, cost rechecks and execution drift in the paper report. Next measure live subscription coverage, expired signals, fallback dependence, trigger-to-fill gaps and sensitivity across sessions. Verified /NQ option books and empirical calibration remain outstanding.
 
 Execution history is now advisory context for eligible Discovery comparisons and automatic paper entries. Next compare decisions with and without this context on matched out-of-sample sessions, including skipped trades and unpriced exits.
+
+## L.1041–1120
+
+[QQQ order-flow comparisons](21-qqq-flow-comparison.md) covers the eight work areas. Reliability guidance is advisory. Direction estimates remain isolated pending stronger evidence. Forward tests of live inputs, strategy P/L and calibration remain open.

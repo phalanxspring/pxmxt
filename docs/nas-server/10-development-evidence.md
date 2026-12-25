@@ -532,3 +532,7 @@ Base f43ebbc. Isolated pytest first found a missing optional handler on the exis
 ## 2026-12-25 Qwen paper execution history
 
 Base 6cef785. Initial targeted run had one incomplete test fixture (missing cash when rendering a synthetic report). Checked the recorded decision directly instead. Focused rerun 16 passed. Full isolated suite 19219 passed, 25 subtests passed, 2 warnings. Firefox passed 320/768/1280. JS syntax and diff checks passed. See ~/Downloads/L821-history. Mocked model transport verifies both prompt paths. No measured production sample yet. No claims of improved profitability.
+
+## L.1041–1120 QQQ order-flow increment, 2026-12-25
+
+Base 22701de. Isolated regression 19224 passed, 25 subtests passed, 2 warnings, exit 0. Focused suite 32 passed. Firefox 320/768/1280 passed. JavaScript and Git whitespace checks passed. See ~/Downloads/L1041 for logs and read-only calibration results. Diagnostic runtime about 62 ms. No forward-session observations or broker requests used. Direction model underperformed the baseline. Document 21 records limits.

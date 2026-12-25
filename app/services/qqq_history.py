@@ -294,11 +294,11 @@ async def loop(root,operation):
 
 
 async def run(root=ROOT):
-    from app.services import outage_recovery
+    from app.services import outage_recovery, flow_pairs
     from app.services import economy, market_snapshots, futures_history, exit_study, entry_study, qqq_lab, flow_history, execution_evidence
     async with asyncio.TaskGroup() as group:
         for work in (step,options_step,review,economy.step,economy.review,market_snapshots.step,outage_recovery.step,
                      futures_history.step,futures_history.review,exit_study.step,entry_study.step,
                      execution_evidence.step,execution_evidence.review,
-                     qqq_lab.step,qqq_lab.review,flow_history.step,flow_history.review):
+                     flow_pairs.step,qqq_lab.step,qqq_lab.review,flow_history.step,flow_history.review):
             group.create_task(loop(root,work))

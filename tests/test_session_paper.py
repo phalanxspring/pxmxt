@@ -255,3 +255,25 @@ def test_history_auto_prompt(tmp_path,monkeypatch):
     with closing(p.ledger(tmp_path)) as db:
         assert not db.execute("select 1 from signals where slot=99").fetchall()
         assert "skip" in db.execute("select details from scans where slot=99").fetchone()[0]
+
+
+def test_qqq_shadow_cannot_override_primary(tmp_path,monkeypatch):
+    from app.services import flow_context,flow_pairs
+    context=dict(at=T+80,days=15,classified=8,qwen_reviewed=15,coverage_flags=9,
+                 futures_vs_book="oppose",next_5m_up=13)
+    monkeypatch.setattr(flow_context,"evidence",lambda *_:context)
+    clock=type("Clock",(),{"time":lambda:T+80})
+    monkeypatch.setattr(p,"time",clock)
+    monkeypatch.setattr(flow_pairs,"time",clock)
+    monkeypatch.setattr(p,"snapshot",lambda *_:(600,T+80,books(T+80)))
+    ask=AsyncMock(side_effect=[{"bear_call":state} for state in ("skip","include","include")])
+    monkeypatch.setattr(p.ai,"ask",ask)
+    asyncio.run(p.scan(tmp_path,"QQQ",SESSION,int(T)//300))
+    primary,control,shadow=[a.args[2] for a in ask.await_args_list]
+    assert "next_5m_up" not in primary["qqq_analogues"]
+    assert "qqq_analogues" not in control
+    assert shadow["qqq_analogues"]["next_5m_up"]==13
+    assert primary["metrics"]==control["metrics"]==shadow["metrics"]
+    with closing(p.ledger(tmp_path)) as db:
+        assert not db.execute("select 1 from signals").fetchone()
+    assert flow_pairs.report(tmp_path)["pending"]==1

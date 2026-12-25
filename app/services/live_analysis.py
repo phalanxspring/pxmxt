@@ -123,6 +123,9 @@ async def _choose(rows, prior, host, stale, context):
     if context and ("index_futures" in context or "session_risk" in context):
         from app.services.index_futures import GUIDE
         extra += GUIDE
+    if context and context.get("qqq_analogues"):
+        from app.services.flow_context import CAUTION as analogy_guide
+        extra += analogy_guide
     if context and "order_flow" in context:
         from app.services.flow_stream import GUIDE as flow_guide
         extra += flow_guide

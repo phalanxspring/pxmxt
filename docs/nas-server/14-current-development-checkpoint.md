@@ -418,3 +418,5 @@ Automatic paper comparison is tracked in [document 20](20-automatic-paper.md). T
 The automatic paper experiment now separates inclusion, entry, exit trigger and exit fill. See document 20 for data limits and assumptions. Keep low maintenance and the live execution lock. First regular-session verification must distinguish zero eligible signals from missing stream coverage.
 
 Qwen live Discovery comparisons and automatic paper reviews now use prior same-day execution evidence under the coverage gates in document 20. Verify actual model inputs after qualifying sessions accumulate. Keep the low-maintenance default and live execution lock.
+
+L.1041–1120 adds QQQ flow-quality context, controlled paper comparisons and historical calibration. See document 21 for definitions and prospective checks. Prioritize low maintenance with Qwen 14B. Keep live execution disabled.
