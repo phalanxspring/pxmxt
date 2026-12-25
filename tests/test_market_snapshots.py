@@ -76,3 +76,44 @@ def test_failure_budget(tmp_path):
     row, = s.report(tmp_path)["rows"]
     assert row[4]==160 and row[-1]==2
     assert len(sample(tmp_path,"10:05:25"))==2
+
+
+@pytest.mark.parametrize("day,clock,target",[
+    ("2026-12-27","20:00","2026-12-28"),("2026-12-28","03:59","2026-12-28"),
+    ("2026-12-24","20:00",None),("2026-12-26","03:00",None),
+    ("2026-12-18","21:00",None),("2026-06-14","20:00","2026-06-15")])
+def test_extended_basket(day,clock,target):
+    key=s.window(at(clock,day),True)
+    assert (key and key[:2])==((target,"Overnight") if target else None)
+
+
+def test_overnight_budget(tmp_path):
+    (tmp_path/"extended-hours").touch()
+    assert sample(tmp_path,"02:30:21")==list(s.BATCHES)
+    assert not sample(tmp_path,"02:30:45")
+    assert s.report(tmp_path)["rows"][0][:5]==("Overnight",1,160,0,0)
+
+
+@pytest.mark.parametrize("day,clock,phase",[
+    ("2026-12-27","17:59",None),("2026-12-27","18:00","After hours"),
+    ("2026-12-27","22:00","Overnight"),("2026-12-28","04:00","Premarket"),
+    ("2026-12-28","09:30","Regular"),("2026-12-28","17:00",None),
+    ("2026-12-25","10:30",None),("2026-12-26","21:00",None),
+    ("2026-12-24","14:30",None),("2026-06-14","18:00","After hours")])
+def test_futures_hours(day,clock,phase):
+    from app.services import extended_sessions as f
+    key=f.window(at(clock,day))
+    assert (key and key[1])==phase
+
+
+def test_futures_dedup(tmp_path):
+    from app.services import extended_sessions as f
+    now=at("21:00:10","2026-12-27")
+    calls=[]
+    def observe():
+        calls.append(True)
+        return {"/NQ":dict(status="fresh",at=now.timestamp()),"/ES":dict(status="fresh",at=now.timestamp()-12)}
+    for _ in range(2):
+        f.scheduled(tmp_path,now,observe)
+    assert len(calls)==1
+    assert f.report(tmp_path)[0][:6]==("2026-12-28","Overnight",1,1,0,0)

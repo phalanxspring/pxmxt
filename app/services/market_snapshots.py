@@ -1,6 +1,6 @@
 """Five-minute sampled equity quotes, independent of sign-in and inference."""
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 from math import isfinite
 import os
@@ -18,10 +18,15 @@ BATCHES = (BASKET[:80], BASKET[80:])
 PERIOD = 300
 
 
-def window(now):
+def window(now,extended=False):
     if now.utcoffset() is None:
         raise ValueError("Aware time required")
     local = now.astimezone(EXCHANGE_TIMEZONE)
+    if extended and (local.hour>=20 or local.hour<4):
+        day = local.date()+timedelta(days=int(local.hour>=20))
+        if get_market_session(MarketCalendar.NYSE,day):
+            return str(day),"Overnight",int(now.timestamp())//PERIOD*PERIOD
+        return None
     session = get_market_session(MarketCalendar.NYSE,local.date())
     if not session or not 4<=local.hour<20:
         return None
@@ -82,7 +87,7 @@ def clean(item,symbol,received,slot):
 
 
 def step(root,now,lookup=fetch,clock=time.time):
-    key = window(now)
+    key = window(now,(root/"extended-hours").is_file())
     if not key:
         return 20
     day,phase,slot = key
@@ -130,7 +135,9 @@ def report(root):
             count(distinct slot)*?-sum(fresh+stale),max(received),
             sum(state!='received') FROM quotes WHERE day=? GROUP BY phase ORDER BY min(slot)""",
             (len(BASKET),day)).fetchall()
-        return dict(day=day,rows=rows,size=len(BASKET))
+        from app.services import extended_sessions
+        return dict(day=day,rows=rows,size=len(BASKET),extended=(root/"extended-hours").is_file(),
+                    futures=extended_sessions.report(root))
 
 
 def signals(root,start,end):

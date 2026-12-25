@@ -94,7 +94,7 @@
         rules:[],strict:[{rule:'50%',n:1,missing:2,mean:12,win:1,worst:12,paired:1,delta:4,saved:1,missed:0,hits:1,minutes:25}]}}},
       futures:{dates:['2026-12-01'],pending:2,jobs:[],coverage:[],points:3,lags:[[null,.6,.2],[.1,.7,-.1]],
         arms:{baseline:{n:2,missing:1,trades:2,changed:0,net:10,delta:0,drawdown:2,win:.5,loss:-2,factor:6,avoided:0}},reasons:{}},
-      snapshots:{day:'2026-12-01',size:160,rows:[['Premarket',1,80,20,60,1800000000,0]]},
+      snapshots:{extended:true,futures:[['2026-12-01','Overnight',1,1,0,0,1800000000]],day:'2026-12-01',size:160,rows:[['Premarket',1,80,20,60,1800000000,0]]},
       economy:{day:'2026-12-01',mb:1,jobs:[],expected:2,coverage:[],macro:[],
         review:{study:'Breadth',caution:'touch risk'},results:{tests:[],daily:[],selected:0,safe:0,touched:0,
         latest:{values:{expected:101,matched:99},time:'15:00',day:'2026-12-01',signals:{},cases:[],picks:[]}}},
@@ -959,7 +959,7 @@
     check(get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
     const economic=get('results').querySelector('details.panel')
     economic.open=true
-    check(get('results').textContent.includes('Premarket') && economic.textContent.includes('Study Breadth') && locked(),'economic shadow')
+    check(get('results').textContent.includes('Premarket') && get('results').textContent.includes('Fresh /NQ') && economic.textContent.includes('Study Breadth') && locked(),'economic shadow')
     layout('Historical Replay')
     nav('News Intelligence')
     await tick()

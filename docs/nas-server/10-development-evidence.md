@@ -504,3 +504,6 @@ Isolated final suite passed 19,161 tests plus 25 subtests with two warnings in 1
 
 ## Alpaca busy window recovery
 Live read-only probes reached both dates of a 191-session, 760-window schedule. March 25 at 10:30 Eastern exceeded the old 12-page limit. Retesting the same window with incremental pagination returned 25,251 trades and 194,368 quotes. Synthetic exhausted retry test passed. Isolated full regression passed 19,163 tests plus 25 subtests with two warnings in 137.55 seconds. See ~/Downloads/L581-820-recovery.
+
+## Extended sessions
+43 focused tests passed. Isolated full regression passed 19,181 tests plus 25 subtests with two warnings in 136.77 seconds. Browser mocks passed at 320/768/1280. JavaScript syntax, pip check, single head bf913c2a8e71 and diff checks passed. Evidence in ~/Downloads/extended-sessions. Actual overnight entitlement unverified during exchange holiday.

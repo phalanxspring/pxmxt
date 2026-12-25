@@ -400,3 +400,6 @@ Base 36dc38d. See [QQQ event research](qqq-order-flow.md) for activation, data b
 
 ## L.581–820 Alpaca recovery
 Base f94f275. Verified historical QQQ SIP access at both ends of the March 25 to December 24, 2026 schedule. Compact incremental pagination handles dense windows. The after-hours worker continues independently of Qwen.
+
+## Extended sessions
+Base 418d780. Five-minute overnight basket and CME calendar futures coverage added. See [market sampling](qqq-order-flow.md#extended-market-sampling). Verify actual overnight receipts at the next open.

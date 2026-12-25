@@ -165,6 +165,7 @@ def sample():
         db.execute("CREATE TABLE IF NOT EXISTS samples(received REAL PRIMARY KEY, payload TEXT)")
         db.execute("INSERT INTO samples VALUES(?,?)",(now,json.dumps(payload,allow_nan=False)))
         db.execute("DELETE FROM samples WHERE received<?",(now-365*86400,))
+    return payload
 
 
 async def run():
@@ -172,15 +173,22 @@ async def run():
     probe = ROOT/"futures-probe-request"
     from datetime import datetime, timezone
     from app.market_calendar import MarketCalendar, is_market_open
+    from app.services import extended_sessions
+    from app.services.qqq_research import RESERVE
+    import shutil
     scheduled = None
     while True:
         try:
             now = time.time()
             slot = int(now)//300
-            if (scheduled != slot and 9<=now%300<15 and (ROOT/"enabled").is_file()
-                    and is_market_open(MarketCalendar.NYSE,datetime.fromtimestamp(now,timezone.utc))):
+            if (scheduled != slot and 9<=now%300<290 and (ROOT/"enabled").is_file()):
                 scheduled = slot
-                request()
+                at = datetime.fromtimestamp(now,timezone.utc)
+                if (ROOT/"extended-hours").is_file():
+                    if shutil.disk_usage(ROOT).free>RESERVE:
+                        await asyncio.to_thread(extended_sessions.scheduled,ROOT,at,sample)
+                elif is_market_open(MarketCalendar.NYSE,at):
+                    request()
             if probe.is_file():
                 probe.unlink()
                 request()

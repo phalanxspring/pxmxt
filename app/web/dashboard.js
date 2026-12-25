@@ -608,7 +608,14 @@
       note(s.day+' · '+s.size+' symbols every five minutes · Counts are quote observations across attempted slots. Delayed and stale quotes are excluded from research signals.')
       table(['Session','Slots','Fresh','Stale','Missing','Last receipt','Failed or pending batches'],
         s.rows.map(([phase,n,fresh,stale,missing,t,errors])=>[phase,n,fresh,stale,missing,t?stamp(t*1000):'—',errors]))
-    } else note('Waiting for the next trading session · 4 a.m. to 8 p.m. Eastern.')
+      if (s.extended) {
+        note('Overnight equities count toward the next trading day. Some symbols may have no fresh overnight quotes.')
+        add(results,'h3','Scheduled futures · Eastern hours')
+        if (s.futures?.length) table(['Trade date','Period','Attempts','Fresh /NQ','Fresh /ES','Both fresh','Last slot'],
+          s.futures.map(([day,period,n,nq,es,both,t])=>[day,period,n,nq,es,both,stamp(t*1000)]))
+        else note('Waiting for the next scheduled futures session.')
+      }
+    } else note('Waiting for scheduled quotes.')
     if (d.economy) economicPanel(d.economy,score)
     table(['Ticker','Complete days','5m bars','First','Last'],d.coverage)
     if (d.gaps.length) {
