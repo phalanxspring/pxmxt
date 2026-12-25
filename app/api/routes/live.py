@@ -213,7 +213,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 except Exception:
                     risk = None
                 futures = index_futures.context(time.time())
-                for key,value in (("index_futures",futures),("session_risk",risk)):
+                from app.services import flow_stream
+                for key,value in (("order_flow",flow_stream.context(time.time())),("index_futures",futures),("session_risk",risk)):
                     if value:
                         frame[key] = value
                         if context is not None:
@@ -238,6 +239,8 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     if context is not None and min(refresh,deadline-time.time())>2:
                         news = await discovery_news.headlines(symbol,result.evaluated_at)
                         context["headlines"] = [x["title"] for x in news]
+                    if context and "order_flow" in context and time.time()-context["order_flow"]["at"]>15:
+                        context.pop("order_flow")
                     if context and "index_futures" in context:
                         quotes = context["index_futures"]
                         if any(time.time()-quotes[r]["at"]>15 for r in ("/NQ","/ES") if r in quotes):

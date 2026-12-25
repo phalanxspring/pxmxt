@@ -526,6 +526,25 @@
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    if (d.flow) {
+      const f=d.flow, panel=add(results,'details',null,'flowStudy')
+      add(panel,'summary','QQQ · Order flow · '+f.complete+' historical windows · '+f.pending+' pending Qwen reviews')
+      const line=text=>add(panel,'p',text)
+      line('Schwab collection '+(f.enabled?'enabled':'off')+' · Alpaca credentials '+(f.configured?'present':'missing'))
+      if (f.stream) line('Last stream check '+stamp(f.stream.at*1000)+' · '+Object.entries(f.stream.services).map(([k,v])=>k+' '+v).join(' · ')+(f.stream.sample.at?' · Sample recorded':' · No fresh sample'))
+      if (Object.keys(f.errors).length) line(Object.entries(f.errors).map(([k,n])=>k+' × '+n).join(' · '))
+      if (f.latest) {
+        const m=f.latest.metrics
+        line('Delayed QQQ equity SIP · Five minutes ending '+stamp(f.latest.at*1000)+' · '+m.trades+' prints · '+m.quotes+' quotes')
+        line('Estimated signed volume '+m.delta+' shares · Classified '+percent(m.coverage)+' · Unknown '+m.unknown+' shares · Volume imbalance proxy '+percent(m.vpin))
+        line('Trade count change between halves '+m.acceleration+' · Possible absorption '+(m.absorption==null?'unknown':m.absorption?'yes':'no')+' · Qwen concern '+(f.latest.review?.concern??'pending'))
+        if (m.hawkes) line('Clustering test · Log score gain per print vs Poisson · Weak '+m.hawkes.weak+' · Strong '+m.hawkes.strong)
+      }
+      if (f.validation) line('Strong estimated pressure agreed with the next five-minute move in '+f.validation.hits+' of '+f.validation.observations+' windows over '+f.validation.days+' days. Direction only, no P/L inference.')
+      if (f.paired) line('Modeled first eligible credit spread · '+f.paired.days+' matched days · '+f.paired.skips+' skipped · Baseline '+money(f.paired.baseline)+' · Filtered '+money(f.paired.filtered)+' · Double slippage '+money(f.paired.stressed))
+      else line('No paired eligible credit spreads with verified closes yet.')
+      line('Research only · Historical trade direction is inferred at the bid or ask. No ranking changes.')
+    }
     if (d.lab) {
       const l=d.lab
       const panel=add(results,'details',null,'qqqLab')
@@ -1453,7 +1472,7 @@
     })
     rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||(b.entry?.edge??0)-(a.entry?.edge??0)||a.rank-b.rank)
     const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
-    points.push({time,price:data.underlying_price,preview,rows,futures:frame.index_futures,risk:frame.session_risk,
+    points.push({time,price:data.underlying_price,preview,rows,flow:frame.order_flow,futures:frame.index_futures,risk:frame.session_risk,
       observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
       changed:rows.some(r=>!previous.has(r.key)),pending:run.qwen&&frame.analyzing})
     if (points.length>360) points.shift()
@@ -1485,6 +1504,15 @@
         'Qwen favors #'+rank+' · '+(row?.reason||(!row?'Outside your filters':'Different from the scan order')))
     } else if (!blocked) add(box,'small','Rules only · No Qwen endorsement')
     if (run.symbol==='QQQ' && !point.preview) {
+      const flow=point.flow
+      if (flow) {
+        add(box,'strong','Order flow · Snapshot '+stamp(flow.at*1000))
+        const n=flow.nasdaq
+        add(box,'p',n?'Nasdaq displayed imbalance '+percent(n.imbalance)+' · Best-level OFI '+(n.ofi??'—')+' · Depth withdrawal '+percent(n.withdrawal):'Nasdaq book unavailable')
+        add(box,'p',flow.option_books+' sampled option books · Mean spread '+money(flow.mean_option_spread)+' · Displayed liquidity only')
+        if (flow.sweep_count) add(box,'p','Five-contract round trip · Mean visible spread cost '+money(flow.five_lot_mean)+' across '+flow.sweep_count+' books · Standard multiplier, excludes fees')
+        for (const [key,v] of Object.entries(flow.futures)) add(box,'p',key+' · '+percent(v.change)+' over '+v.seconds+'s · Unsigned volume '+(v.volume??'—'))
+      }
       add(box,'strong','Futures · Sampled at scan time')
       for (const root of ['/NQ','/ES']) {
         const f=point.futures?.[root]

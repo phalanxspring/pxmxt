@@ -144,7 +144,7 @@ def build(db,root,sample,slot,now):
     if chain.underlying_symbol!="QQQ" or not 0<=(now-at).total_seconds()<=180:
         raise ValueError("Invalid observation")
     context = evidence.history(root,sample,slot)
-    for key in ("index_futures","session_risk"):
+    for key in ("index_futures","session_risk","order_flow"):
         if sample.get(key):
             context[key] = sample[key]
     context["breadth"],_ = evidence.peers(root,slot,now.timestamp())
@@ -263,6 +263,9 @@ def committee_inputs(body):
             audit["absolute_return_p95"] = f["extreme"]
         if len(encode(dict(payload,lab=audit))) <= 14000:
             payload["lab"] = audit
+    flow = body["context"].get("order_flow")
+    if flow and len(encode(dict(payload,order_flow=flow)))<=14000:
+        payload["order_flow"] = flow
     return payload
 
 
@@ -277,6 +280,9 @@ async def review_inputs(evidence_only, *, retrospective=False):
     if "index_futures" in evidence_only or "session_risk" in evidence_only:
         from app.services.index_futures import GUIDE
         prefix += GUIDE
+    if "order_flow" in evidence_only:
+        from app.services.flow_stream import GUIDE as flow_guide
+        prefix += flow_guide
     if "lab" in evidence_only:
         prefix += ("Shadow only. Adverse is half-percent counter-move frequency baseline, "
                    "neighbors and logistic estimate. Watch lists rank, short touch frequency, "

@@ -583,3 +583,6 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 See the [implementation and coverage matrix](qqq-shadow-lab.md) for the first release, retained models and deferred research.
 
 L.361–580 follow-up adds boosted and extreme-value tests plus daily profitability comparisons. See [follow-up experiments](qqq-shadow-lab.md#follow-up-experiments--december-24-2026).
+
+## L.581–820 · QQQ event research
+[Coverage and limitations](qqq-order-flow.md) document bounded Schwab collection, delayed Alpaca reconstruction, cost diagnostics, Qwen and validation.

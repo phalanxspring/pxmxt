@@ -498,3 +498,6 @@ Isolated full regression passed 19,149 tests and 25 subtests with two warnings i
 
 ## L.361–580 follow-up · December 24, 2026
 Full isolated suite passed 19,152 tests plus 25 subtests with two warnings in 136.81s. Firefox 320/768/1280, JavaScript syntax checks, pip check, single Alembic head bf913c2a8e71 and git diff checks passed. Temporary replay using read-only archives and a SQLite backup verified daily results, 112 clock trials and 82 tail trials per clock. Mocked Qwen completion timeout and successful retry verified the aggregate risk schema. See ~/Downloads/L361-580-followup and qqq-shadow-lab.md.
+
+## L.581–820 · December 24, 2026
+Isolated final suite passed 19,161 tests plus 25 subtests with two warnings in 140.29 seconds. Firefox 320/768/1280 passed twice, pip check clean, Alembic bf913c2a8e71, node syntax and diff checks passed. Synthetic 10,000 trades plus 30,000 quotes processed in 0.161 seconds. Mocked streaming, pagination, paired outcomes, directional diagnostics, Qwen retry, private setup and foreground isolation verified. No market-hours entitlement or actual SIP import established in these tests. Logs in ~/Downloads/L581-820.

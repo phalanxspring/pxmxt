@@ -211,6 +211,14 @@ class Collector:
                 except Exception:
                     # Optional context must never drop an otherwise valid chain.
                     futures, risk = {}, None
+                from app.services import flow_stream
+                try:
+                    flow_stream.select(data)
+                    flow = flow_stream.context(at.timestamp())
+                    if flow:
+                        data["order_flow"] = flow
+                except (KeyError,ValueError,TypeError):
+                    pass
                 if futures:
                     data["index_futures"] = futures
                 if risk:

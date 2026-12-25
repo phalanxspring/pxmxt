@@ -1,11 +1,14 @@
 """One bounded read-only options book subscription per worker, during fresh scans."""
 import asyncio
+from weakref import WeakSet
 from datetime import datetime, timezone
 import json
 from pathlib import Path
 from threading import BoundedSemaphore
 from types import SimpleNamespace
 
+shared = None
+clients = WeakSet()
 _slot = BoundedSemaphore(1)
 TRADE_FILE = Path.home()/".config/pxmxt-paper/signed-trades.json"
 
@@ -73,7 +76,10 @@ class Depth:
 
     def sample(self, names, at):
         self.names = tuple(sorted(names))
-        if self.task is None:
+        clients.add(self)
+        if shared is not None:
+            return {k:v for k,(ts,v) in shared.books.items() if k in names and 0<=(at-ts).total_seconds()<=15}
+        if self.task is None or (isinstance(self.task,asyncio.Task) and self.task.done()):
             self.task = asyncio.create_task(self.listen())
         return {k:v for k,(ts,v) in self.books.items() if k in names and 0<=(at-ts).total_seconds()<=15}
 
@@ -106,6 +112,8 @@ class Depth:
                 _slot.release()
 
     async def close(self):
+        clients.discard(self)
+        self.names = ()
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task,return_exceptions=True)

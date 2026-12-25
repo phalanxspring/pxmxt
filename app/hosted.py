@@ -19,7 +19,8 @@ async def hosted(scope, receive, send):
         from app.services.operations import operations
         from app.services import strike_desk, decision_desk, execution_watch
         from app.services import news_intel, qqq_history
-        from app.services import paper_worker, index_futures
+        from app.services import paper_worker, index_futures, flow_stream
+        flow = asyncio.create_task(flow_stream.run())
         futures = asyncio.create_task(index_futures.run())
         matching = asyncio.create_task(paper_worker.run())
         historical = asyncio.create_task(qqq_history.run())
@@ -34,6 +35,9 @@ async def hosted(scope, receive, send):
         try:
             return await app(scope, receive, send)
         finally:
+            flow.cancel()
+            with suppress(asyncio.CancelledError):
+                await flow
             futures.cancel()
             with suppress(asyncio.CancelledError):
                 await futures

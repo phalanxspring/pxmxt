@@ -83,6 +83,7 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      flow:{enabled:true,configured:false,errors:{},complete:2,pending:1,latest:{at:1700000000,metrics:{trades:50,quotes:100,coverage:.8,delta:-10,unknown:40,vpin:null,acceleration:0,absorption:null}}},
       lab:{day:'2026-12-23',pending:1,clocks:{'10:30':{count:40,brier:.2,baseline:.19,nonlinear:.21,coverage:.9,drift:.01,outside:2,bins:[[40,.3,.4]]}}},
       entry:{daily:{days:3,policies:{archive:{trades:3,wins:2,net:-50,stressed:-56,drawdown:100,delta:0,interval:null}}},
         days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
@@ -941,6 +942,9 @@
       get('results').textContent.includes('Avg / decision'),'entry replay')
     const labPanel=get('results').querySelector('.qqqLab')
     labPanel.open=true
+    const flowStudy=get('results').querySelector('.flowStudy')
+    flowStudy.open=true
+    check(flowStudy.textContent.includes('80.00%') && flowStudy.textContent.includes('credentials missing'),'QQQ event research')
     const dailyPanel=get('results').querySelector('.dailyValidation')
     dailyPanel.open=true
     check(dailyPanel.textContent.includes('56.00') && labPanel.textContent.includes('Boosted Brier'),'daily profitability')

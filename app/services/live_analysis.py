@@ -116,6 +116,9 @@ async def _choose(rows, prior, host, stale, context):
     if context and ("index_futures" in context or "session_risk" in context):
         from app.services.index_futures import GUIDE
         extra += GUIDE
+    if context and "order_flow" in context:
+        from app.services.flow_stream import GUIDE as flow_guide
+        extra += flow_guide
     if context and "public_news" in context:
         extra += ("QQQ public_news is advisory. Bias is a decaying relative headline score, positive "
                   "bullish and negative bearish. Conflict means opposing reports. Window means a nearby "
