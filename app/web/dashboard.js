@@ -1450,10 +1450,11 @@
     const prev=points.at(-1)
     if (!Number.isFinite(time) || prev && time<=prev.time) return
     const preview=!!frame.session_preview
-    if (prev && prev.preview!==preview) {points.length=0;run.selectedPoint=null}
-    const rows=[]
+    if (prev && prev.preview!==preview) {points.length=0;run.selectedPoint=null;run.chart=null;priceMap.replaceChildren()}
+    const rows=[],marks=new Map()
     data.opportunities.forEach((item,i)=>{
       const l=item.opportunity||item, info=frame.details?.[i], w=info?.entry_window
+      if (info?.plot) marks.set(opportunityKey(item),info.plot)
       const loss=l.economics?.net_max_loss??l.maximum_loss
       const profit=l.economics?.net_max_profit??l.maximum_profit
       const pop=l.net_probability_of_profit, ev=l.expected_net_pnl
@@ -1472,14 +1473,14 @@
         !w?.meets || !Number.isFinite(ratio)?'Entry window unverified':null)
       const legs=item.opportunity?[l.short_quote,l.long_quote].map((q,j)=>
         (j?'Long ':'Short ')+q.contract.contract_symbol+' · '+money(q.bid)+' / '+money(q.ask)):[l.contract_symbol+' · Entry '+money(l.entry_price)]
-      rows.push({key:opportunityKey(item),rank:i+1,loss,profit,pop,ev,ratio,reason,legs,entry,
+      rows.push({key:opportunityKey(item),plot:info?.plot,rank:i+1,loss,profit,pop,ev,ratio,reason,legs,entry,
         name:label(l.strategy)+' · '+(item.opportunity?[l.short_quote.contract.strike,l.long_quote.contract.strike].join(' / '):l.strike),
         expiry:l.expiration,stable:info?.stability?.stable,difficulty:info?.management?.difficulty,
         fit:fit(info,run.style),worthless:l.worthless_probability})
     })
     rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||(b.entry?.edge??0)-(a.entry?.edge??0)||a.rank-b.rank)
     const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
-    points.push({time,price:data.underlying_price,preview,rows,flow:frame.order_flow,futures:frame.index_futures,risk:frame.session_risk,
+    points.push({time,price:data.underlying_price,preview,rows,marks,flow:frame.order_flow,futures:frame.index_futures,risk:frame.session_risk,
       observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
       changed:rows.some(r=>!previous.has(r.key)),pending:run.qwen&&frame.analyzing})
     if (points.length>360) points.shift()
@@ -1556,6 +1557,15 @@
     const point=run.selectedPoint
     button(box,'Back to latest',()=>{run.selectedPoint=null;paintMap(run)})
     add(box,'small','READ ONLY · '+marketTime.format(point.time)+' ET · '+money(point.price))
+    const step=(run.chart?.minutes||1)*60000
+    const grouped=run.points.filter(p=>p.rows.length && Math.floor(p.time/step)===Math.floor(point.time/step))
+    if (grouped.length>1 && grouped.includes(point)) {
+      const times=add(box,'select')
+      times.setAttribute('aria-label','Scans in this candle')
+      for (const [i,p] of grouped.entries()) add(times,'option',marketTime.format(p.time)+' ET · '+p.rows.length+' matches').value=i
+      times.value=grouped.indexOf(point)
+      times.onchange=()=>{run.selectedPoint=grouped[Number(times.value)];run.selectedKey=null;paintMap(run)}
+    }
     const select=add(box,'select')
     select.setAttribute('aria-label','Opportunities at selected time')
     for (const row of point.rows) add(select,'option','#'+row.rank+' · '+row.name).value=row.key
@@ -1575,7 +1585,11 @@
       if (!point.preview && run.points.at(-1).rows.some(x=>x.key===r.key))
         button(body,'Inspect latest quote',()=>inspectCurrent(r))
     }
-    select.onchange=describe
+    select.onchange=()=>{
+      describe()
+      run.hideCurve=false
+      overlayCurve(run,priceMap.querySelector('.mapPlot'))
+    }
     if (point.rows.some(r=>r.key===run.selectedKey)) select.value=run.selectedKey
     describe()
   }
@@ -1602,48 +1616,237 @@
       else mapDecision(run,last,box)
       box.scrollTop=y
     }
-    const focus=document.activeElement?.dataset.sample
-    plot.replaceChildren()
-    const title=add(plot,'div',null,'mapHeader')
-    add(title,'strong',run.symbol+'  '+money(last.price))
-    add(title,'span',last.preview?'STALE · VIEW ONLY':'Price at scan · ET')
-    const graph=add(plot,'div',null,'mapGraph')
-    const prices=points.map(p=>p.price), high=Math.max(...prices), low=Math.min(...prices)
-    const pad=Math.max(.02,(high-low)*.12)
-    const x=p=>points.length===1?50:100*(p.time-points[0].time)/(last.time-points[0].time)
-    const y=p=>100*(high+pad-p.price)/(high-low+pad*2)
-    for(let j=0;j<5;j++) {
-      const line=add(graph,'div',null,'mapGrid')
-      line.style.top=j*25+'%'
-      add(line,'span',money(high+pad-j*(high-low+pad*2)/4))
+    const state=run.chart??={minutes:1,count:80,line:false,anchor:null}
+    if (!state.loading) {
+      state.loading=true
+      privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)).then(d=>{
+        if (d.symbol!==run.symbol || !Array.isArray(d.bars)) return
+        state.history=d.bars
+        if (run===feed && run.deadline>Date.now() && !priceMap.hidden) paintMap(run)
+      }).catch(()=>{})
     }
+    if (!plot.chart) {
+      const title=add(plot,'div',null,'mapHeader')
+      const name=add(title,'strong')
+      const badge=add(title,'span')
+      const controls=add(plot,'div',null,'marketTools')
+      controls.setAttribute('aria-label','Price chart controls')
+      const update=()=>paintMap(run)
+      const intervals=[1,5,15,30].map(m=>button(controls,m+'m',()=>{
+        state.minutes=m;state.anchor=null;update()
+      }))
+      const style=button(controls,'Line',()=>{state.line=!state.line;update()})
+      function zoom(scale) {
+        state.count=Math.max(10,Math.min(350,Math.round(state.count*scale)))
+        update()
+      }
+      button(controls,'−',()=>zoom(1.4)).setAttribute('aria-label','Zoom out')
+      button(controls,'+',()=>zoom(.7)).setAttribute('aria-label','Zoom in')
+      const reset=button(controls,'Latest',()=>{state.count=80;state.anchor=null;update()})
+      const readout=add(plot,'output',null,'marketOHLC')
+      const graph=add(plot,'div',null,'mapGraph')
+      graph.tabIndex=0
+      graph.setAttribute('aria-label','Price in USD by Eastern time. Drag or use arrows to pan. Plus and minus zoom. End follows latest.')
+      const foot=add(plot,'small')
+      plot.chart={name,badge,intervals,style,reset,graph,readout,foot}
+      graph.onkeydown=e=>{
+        if (e.target!==graph) return
+        if (e.key==='ArrowLeft') state.pan(-3)
+        else if (e.key==='ArrowRight') state.pan(3)
+        else if (e.key==='End') reset.click()
+        else if (e.key==='+'||e.key==='=') zoom(.7)
+        else if (e.key==='-') zoom(1.4)
+        else return
+        e.preventDefault()
+      }
+      graph.onpointerdown=e=>{
+        if (e.target.closest('button') || e.button!==0) return
+        graph.setPointerCapture(e.pointerId)
+        state.drag={x:e.clientX,end:state.end}
+      }
+      graph.onpointermove=e=>{
+        const rect=graph.getBoundingClientRect()
+        if (state.drag) {
+          const shift=Math.round((state.drag.x-e.clientX)/rect.width*state.visible)
+          state.pan(state.drag.end+shift-state.end)
+        } else state.cursor((e.clientX-rect.left)/rect.width,(e.clientY-rect.top)/rect.height)
+      }
+      graph.onlostpointercapture=()=>{state.drag=null}
+      graph.onpointerleave=()=>state.cursor()
+    }
+    const {name,badge,intervals,style,reset,graph,readout,foot}=plot.chart
+    name.textContent=run.symbol+'  '+money(last.price)
+    badge.textContent=last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
+    intervals.forEach((b,i)=>b.setAttribute('aria-pressed',String(state.minutes===[1,5,15,30][i])))
+    style.textContent=state.line?'Candles':'Line'
+    reset.setAttribute('aria-pressed',String(!state.anchor))
+    const step=state.minutes*60000
+    const key=t=>Math.floor(t/step)*step
+    const bars=new Map()
+    function append(t,o,h,l,c,v,scan) {
+      const k=key(t)
+      if (!bars.has(k)) bars.set(k,{t:k,o,h,l,c,v,scan})
+      else {
+        const b=bars.get(k)
+        b.h=Math.max(b.h,h);b.l=Math.min(b.l,l);b.c=c
+        b.scan ||= scan
+        b.v=b.v==null||v==null?null:b.v+v
+      }
+    }
+    for (const bar of state.history||[]) append(...bar,false)
+    const timeOf=p=>p.preview?(Date.parse(p.observed)||p.time):p.time
+    const historyEnd=state.history?.at(-1)?.[0]??0
+    for (const p of points) {
+      if (timeOf(p)>=historyEnd+60000 && (!p.preview || !historyEnd))
+        append(timeOf(p),p.price,p.price,p.price,p.price,null,true)
+    }
+    const all=[...bars.values()].sort((a,b)=>a.t-b.t)
+    if (!all.length) return
+    const count=Math.min(state.count,Math.max(10,Math.floor(graph.clientWidth/5)||80))
+    const ix=state.anchor==null?-1:all.findIndex(b=>b.t>=state.anchor)
+    const end=ix<0?all.length:Math.min(all.length,Math.max(count,ix+1))
+    const visible=all.slice(Math.max(0,end-count),end)
+    state.end=end;state.visible=visible.length
+    state.pan=shift=>{
+      if (!shift) return
+      const i=Math.max(count,Math.min(all.length,end+shift))
+      state.anchor=i>=all.length?null:all[i-1].t
+      paintMap(run)
+    }
+    const focus=document.activeElement?.dataset.sample
+    graph.replaceChildren()
+    const slots=Math.max(8,visible.length)+1
+    const x=i=>100*(i+.5+Math.max(0,(8-visible.length)/2))/slots
+    const hi=Math.max(...visible.map(b=>b.h)),lo=Math.min(...visible.map(b=>b.l))
+    const pad=Math.max(.02,(hi-lo)*.14), top=hi+pad, range=hi-lo+2*pad
+    const y=p=>(top-p)/range*80
+    const volume=Math.max(1,...visible.map(b=>b.v||0))
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-    svg.setAttribute('viewBox','0 0 100 100')
+    svg.setAttribute('viewBox','0 0 1000 400')
     svg.setAttribute('preserveAspectRatio','none')
     svg.setAttribute('aria-hidden','true')
-    const path=document.createElementNS(svg.namespaceURI,'path')
-    path.setAttribute('d',points.map((p,i)=>(!i||p.time-points[i-1].time>30000?'M':'L')+x(p)+' '+y(p)).join(' '))
-    svg.append(path)
     graph.append(svg)
-    const dot=add(graph,'span',null,'mapSpot')
-    dot.style.left=x(last)+'%'
-    dot.style.top=y(last)+'%'
+    const draw=(tag,attrs)=>{
+      const shape=document.createElementNS(svg.namespaceURI,tag)
+      for (const [k,v] of Object.entries(attrs)) shape.setAttribute(k,v)
+      svg.append(shape)
+      return shape
+    }
+    const path=(d,color,width=1)=>draw('path',{d,style:'fill:none;stroke:'+color+';stroke-width:'+width})
+    for(let i=0;i<=4;i++) {
+      const grid=add(graph,'div',null,'mapGrid')
+      grid.style.top=i*20+'%'
+      add(grid,'span',(top-range*i/4).toFixed(2))
+    }
+    const indices=new Map()
+    let line=''
+    const stride=Math.max(1,Math.ceil(visible.length*76/Math.max(1,graph.clientWidth)))
+    visible.forEach((b,i)=>{
+      indices.set(b.t,i)
+      const X=x(i)*10,w=650/slots,color=b.c>=b.o?'#ffb0a5':'#ff354b'
+      if (i%stride===0 && x(i)>4 && x(i)<93) {
+        const tick=add(graph,'span',marketTime.format(b.t).slice(0,5),'marketTick')
+        tick.style.left=x(i)+'%'
+        path('M'+X+' 0V400','#2b2125')
+      }
+      if (b.v!=null) draw('rect',{x:X-w/2,y:400-65*b.v/volume,width:w,height:65*b.v/volume,fill:color,opacity:.48})
+      if (state.line) {
+        line+=(!i||b.t-visible[i-1].t>step?'M':'L')+X+' '+y(b.c)*4
+        draw('circle',{cx:X,cy:y(b.c)*4,r:2,fill:color})
+      } else {
+        path('M'+X+' '+y(b.h)*4+'V'+y(b.l)*4,color)
+        draw('rect',{x:X-w/2,y:Math.min(y(b.c),y(b.o))*4,width:w,height:Math.max(2,Math.abs(y(b.c)-y(b.o))*4),
+          fill:b.c>=b.o?'#45171b':color,stroke:color,'vector-effect':'non-scaling-stroke'})
+      }
+    })
+    if (line) path(line,'#ff6569',1.8)
+    const latest=visible.at(-1)
+    const price=add(graph,'div',null,'marketPrice')
+    price.style.top=y(latest.c)+'%'
+    add(price,'span',latest.c.toFixed(2))
+    const cross=add(graph,'div',null,'marketCross')
+    const tag=add(cross,'span')
+    const fmt=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+    state.cursor=(u,v)=>{
+      cross.hidden=u==null
+      const i=u==null?visible.length-1:Math.max(0,Math.min(visible.length-1,Math.round((u*100-x(0))*slots/100)))
+      const b=visible[i]
+      if (u!=null) {
+        cross.style.setProperty('--cx',x(i)+'%')
+        cross.style.setProperty('--cy',v*100+'%')
+        tag.textContent=v<=.8?(top-v*range/.8).toFixed(2):'VOL'
+      }
+      readout.textContent=fmt.format(b.t)+' ET  O '+b.o.toFixed(2)+'  H '+b.h.toFixed(2)+'  L '+b.l.toFixed(2)+'  C '+b.c.toFixed(2)+(b.scan?' · sampled':'  V '+b.v.toLocaleString())
+    }
+    state.cursor()
     for (const p of points) {
       if (!p.rows.length || !(p.changed || p===last || p===run.selectedPoint)) continue
-      const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;paintMap(run)})
+      const i=indices.get(key(timeOf(p)))
+      if (i==null && !(p===last && p.preview && end===all.length)) continue
+      const pos=i??visible.length-1
+      const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;run.hideCurve=false;paintMap(run)})
       node.className='mapNode'
       node.dataset.sample=p.time
-      node.style.left=x(p)+'%'
-      node.style.top=y(p)+'%'
+      node.style.left=x(pos)+'%'
+      node.style.top=Math.min(84,y(visible[pos].l)+5)+'%'
       node.title=marketTime.format(p.time)+' ET · '+money(p.price)+' · '+p.rows.length+' matches'
       node.setAttribute('aria-label',node.title)
       node.setAttribute('aria-pressed',String(p===run.selectedPoint))
       if (node.dataset.sample===focus) node.focus({preventScroll:true})
     }
-    const axis=add(plot,'div',null,'mapAxis')
-    if (points.length>1) add(axis,'span',marketTime.format(points[0].time))
-    add(axis,'span',marketTime.format(last.time))
-    add(plot,'small','● New matches and latest scan · '+last.rows.length+' matches now · Quote '+stamp(last.observed))
+    foot.textContent=(state.history?.length?'Schwab history · ':'Scan samples only · ')+last.rows.length+' matches · Quote '+stamp(last.observed)
+    overlayCurve(run,plot)
+  }
+  function overlayCurve(run,plot) {
+    const point=run.selectedPoint
+    const entry=point?.rows.find(r=>r.key===run.selectedKey)
+    let inset=plot.querySelector('.curveInset')
+    if (!entry) {inset?.remove();return}
+    if (!inset) {
+      inset=add(plot,'section',null,'curveInset')
+      const toggle=button(inset,'',()=>{run.hideCurve=!run.hideCurve;overlayCurve(run,plot)})
+      toggle.setAttribute('aria-label','Toggle selected opportunity P/L')
+      add(inset,'div',null,'curveBody')
+    }
+    const toggle=inset.querySelector('button'), body=inset.querySelector('.curveBody')
+    toggle.textContent=(run.hideCurve?'＋ ':'− ')+'P/L · '+entry.name
+    toggle.setAttribute('aria-expanded',String(!run.hideCurve))
+    body.hidden=!!run.hideCurve
+    if (body.hidden) return
+    body.replaceChildren()
+    const last=run.points.at(-1)
+    const source=run.points.findLast(p=>p.time>=point.time && p.preview===point.preview && p.marks.has(entry.key))||point
+    const model=source.marks.get(entry.key)
+    if (!entry.plot || !model) {add(body,'p','No pricing model for this snapshot');return}
+    const stale=source!==last||source.preview||Date.now()>=run.deadline
+    add(body,'strong',(stale?'STALE · ':'')+'Midpoint '+money(model.mark-entry.plot.entry))
+    add(body,'small',stamp(model.observed)+' · Simulated · Before exit costs')
+    if (!model.curves?.length) {add(body,'p','Projection unavailable');return}
+    const values=model.curves.map(row=>row.map(v=>v+model.entry-entry.plot.entry))
+    const hi=Math.max(0,...values.flat()),lo=Math.min(0,...values.flat())
+    const sy=v=>7+84*(hi-v)/(hi-lo||1)
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 300 100')
+    svg.setAttribute('role','img')
+    svg.setAttribute('aria-label','Modeled P/L in dollars over time to expiration, underlying down five percent, flat, or up five percent')
+    body.append(svg)
+    const stroke=(d,color,dash)=>{
+      const line=document.createElementNS(svg.namespaceURI,'path')
+      for (const [k,v] of Object.entries({d,fill:'none',stroke:color,'stroke-dasharray':dash,'stroke-width':2})) line.setAttribute(k,v)
+      svg.append(line)
+    }
+    stroke('M0 '+sy(0)+'H238','#925b62','3 3')
+    for (const [v,y] of [[hi,12],[lo,94]]) {
+      const text=document.createElementNS(svg.namespaceURI,'text')
+      text.setAttribute('x',299);text.setAttribute('y',y);text.setAttribute('text-anchor','end')
+      text.setAttribute('fill','#ffd2ce');text.setAttribute('font-size',12)
+      text.textContent=money(v);svg.append(text)
+    }
+    values.forEach((row,i)=>stroke(row.map((v,j)=>(j?'L':'M')+j*235/(row.length-1)+' '+sy(v)).join(' '),
+      ['#ff8686','#fff0e9','#ff354b'][i],['3 4','none','10 3'][i]))
+    add(body,'small','Mark → '+entry.expiry+' · Constant IV')
+    const legend=add(body,'div',null,'curveLegend')
+    values.forEach((row,i)=>add(legend,'span',['··· −5%','━ Flat','┅ +5%'][i]+' '+money(row.at(-1))))
   }
   const picks=add($('desk'),'section')
   picks.id='pickBoard'

@@ -403,3 +403,6 @@ Base f94f275. Verified historical QQQ SIP access at both ends of the March 25 to
 
 ## Extended sessions
 Base 418d780. Five-minute overnight basket and CME calendar futures coverage added. See [market sampling](qqq-order-flow.md#extended-market-sampling). Verify actual overnight receipts at the next open.
+
+## Discovery chart
+Paired read-only /dashboard/discovery-bars provides cached completed Schwab one-minute candles on scan start. Up to 1,500 bars within seven days. Scan-derived candles have no fabricated volume. The P/L inset reuses modeled scenarios, current midpoint and original selected entry. Missing contracts or previews are stale. No order or recommendation changes.

@@ -33,7 +33,7 @@
   const streams = []
   let closed = false, closing = false
   function pushFrame(index,symbol,pop,contract='C110') {
-    const stamp = new Date().toISOString()
+    const stamp = new Date(Date.now()-(contract==='C100' && pop===.82?1000:0)).toISOString()
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
       profile:'balanced',applied_policy:{research_mode:false},candidate_count:1,eligible_count:1,opportunities:[
         {strategy:'long_call',contract_symbol:contract,maximum_loss:120,maximum_profit:48,expected_net_pnl:12,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
@@ -42,7 +42,7 @@
       points:[[Date.now()/1000-30,pop-.02],[Date.now()/1000,pop]]} : undefined
     const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,index_futures:{'/NQ':{contract:'/NQH27',at:Date.now()/1000,mid:20000,pct_1m:.1,contracts_per_min_1m:240}},ticket_refs:['fresh'],details:[{stability,entry_window:stability?{profitability:{gain:25,risk:103,ratio:25/103,edge:.05,ev:5.15,
         fees:1.3,slippage:2,cost:3.3,round_trip:6.6,recovery:5,failure_limit:25/128,reason:null,
-        history:{days:3,n:6,failure:.25,ready:false},same_day:true},ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+        history:{days:3,n:6,failure:.25,ready:false},same_day:true},ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:100*pop,observed:stamp,curves:[[-2,-20],[-2,0],[-2,30]]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -158,6 +158,10 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/discovery-bars?')) {
+      const symbol=new URL(url,location.href).searchParams.get('symbol')
+      return Response.json({symbol,bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
+    }
     if (url.startsWith('/dashboard/decision-desk')) {
       const row={rank:1,score:52.5,expiry:'2026-12-15',strategy:'bear_call',legs:[{symbol:'TEST',strike:500}],
         failures:['missing liquidity'],ev:10,half:4,size:2,relative:-3,raw:.72,gap:.1,pop:.72,es:90,
@@ -596,9 +600,24 @@
     check(map.textContent.includes('Wait'),'nonqualifying latest scan')
     map.querySelector('.mapNode').click()
     check(map.textContent.includes('C100') && map.textContent.includes('READ ONLY'),'snapshot details')
+    check(map.querySelectorAll('.curveBody svg path').length===4,'profit scenarios')
+    for(let i=0;i<30 && map.querySelectorAll('.mapGraph rect').length<4;i++) await tick()
+    check(map.querySelectorAll('.mapGraph rect').length>3,'history candles and volume')
+    check(map.querySelector('.curveBody').textContent.includes('STALE'),'missing option is stale')
+    map.querySelector('.marketTools button:nth-child(2)').click()
+    check(map.querySelector('.marketTools button:nth-child(2)').getAttribute('aria-pressed')==='true','5m interval')
+    map.querySelector('[aria-label="Zoom in"]').click()
+    map.querySelector('.mapGraph').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft'}))
+    map.querySelector('.marketTools button:last-child').click()
+    map.querySelector('.curveInset button').click()
+    check(map.querySelector('.curveBody').hidden,'collapse profit overlay')
+    map.querySelector('.curveInset button').click()
     const mapBox=map.querySelector('.mapAnalysis')
     mapBox.scrollTop=55
     const mapOffset=mapBox.scrollTop
+    pushFrame(0,'QQQ',.72,'C100')
+    for(let i=0;i<20 && !map.querySelector('.curveBody strong').textContent.includes('20.00');i++) await tick()
+    check(map.querySelector('.curveBody strong').textContent.includes('20.00') && !map.querySelector('.curveBody strong').textContent.includes('STALE'),'refreshed contract midpoint '+map.querySelector('.curveBody strong').textContent+' '+map.querySelector('.mapPlot>small').textContent+' '+get('status').textContent.slice(0,80)+' '+map.querySelectorAll('.mapNode').length)
     pushFrame(0,'QQQ',.52)
     await tick()
     get('results').querySelector('.rowToggle').click()

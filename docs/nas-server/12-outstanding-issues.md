@@ -242,3 +242,5 @@ Verify Basic SIP access after private setup and actual Schwab market-hours entit
 Alpaca authentication and both boundary dates verified. Completion of all scheduled windows, Qwen reviews and market-hours Schwab entitlement remain separate checks. The updated per-feed window cap is 600,000 events. Larger windows remain incomplete.
 
 Confirm overnight Schwab API availability per symbol and futures root after the scheduled holiday closure. Keep stale or missing quotes excluded regardless of platform overnight trading eligibility.
+
+Verify historical candle availability during authenticated Discovery. Live scan bars are sampled and cannot reproduce every intraminute high or low. P/L scenarios omit closing costs and slippage.

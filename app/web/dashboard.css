@@ -710,3 +710,38 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .exitPanel select { margin:4px 8px 4px 0; max-width:100% }
 .exitPanel .panel { max-height:22rem; overflow:auto; overscroll-behavior:contain }
 .exitPanel details { margin-top:12px }
+
+/* Discovery chart. Keep interaction inside the plot without trapping page scroll. */
+.priceMap .mapPlot{position:relative;background:#0b090b;grid-template-rows:30px 38px 38px minmax(0,1fr) 32px;overflow:hidden}
+.mapPlot .mapGraph{margin:6px 62px 24px 9px;touch-action:pan-y;cursor:crosshair;user-select:none;isolation:isolate}
+.mapPlot .mapGrid{border-color:#332328;pointer-events:none}
+.mapPlot .mapGrid span,.marketPrice span,.marketCross span{position:absolute;left:calc(100% + 4px);right:auto;transform:translateY(-50%);font:11px var(--mono);color:#deabab;white-space:nowrap}
+.marketTools{display:flex;align-items:center;gap:3px;overflow-x:auto;min-width:0}
+.marketTools button,.curveInset button{font:600 12px var(--mono);padding:5px 8px;min-height:30px;border:1px solid #50272f;background:#130e10;color:#ffaaa7}
+.marketTools button[aria-pressed=true],.marketTools button:hover{background:#781b29;color:white}
+.marketOHLC{font:12px/1.45 var(--mono);color:#ffc1bb;overflow:hidden}
+.marketTick{position:absolute;top:calc(100% + 3px);transform:translateX(-50%);font:10px var(--mono);color:#ddacaa}
+.marketPrice{position:absolute;inset-inline:0;border-top:1px dashed #e04354;pointer-events:none}
+.marketPrice span,.marketCross span{padding:3px;background:#af2236;color:white}
+.marketCross{position:absolute;inset:0;pointer-events:none;z-index:2}
+.marketCross:before,.marketCross:after{content:'';position:absolute}
+.marketCross:before{top:var(--cy);inset-inline:0;border-top:1px dashed #ffd9db99}
+.marketCross:after{left:var(--cx);inset-block:0;border-left:1px dashed #ffd9db99}
+.marketCross span{top:var(--cy);background:#48363a}
+.mapPlot .mapHeader,.mapPlot>small{overflow:hidden}
+.mapPlot .mapNode[aria-pressed=true]{z-index:3}
+.curveInset{position:absolute;left:12px;top:105px;width:min(335px,calc(100% - 84px));z-index:4;background:#120b0df5;border:1px solid #a83645;box-shadow:0 8px 26px #000a}
+.curveInset button{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#ff9496}
+.curveBody{padding:6px 9px;font:12px/1.4 var(--mono);max-height:185px;overflow:auto}
+.curveBody strong{color:#ffe0dc}
+.curveBody svg{display:block;width:100%;height:80px}
+.curveLegend{display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#ffadad}
+@media(max-width:600px){
+ .priceMap .mapPlot{padding:6px;grid-template-rows:28px 36px 41px minmax(0,1fr) 34px}
+ .marketTools button{font-size:11px;padding:4px}
+ .marketOHLC{font-size:11px}
+ .curveInset{top:105px;left:5px;width:calc(100% - 70px)}
+ .curveBody{max-height:139px}
+ .curveBody svg{height:53px}
+ .mapHeader span{font-size:10px}
+}

@@ -402,3 +402,10 @@ def historical_qqq(owner: Owner):
         raise HTTPException(503,"Historical research unavailable") from None
     return JSONResponse(dict(execution_allowed=False,report=report),
                         headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/discovery-bars")
+def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str = Depends(paired)):
+    from app.services.discovery_chart import recent
+    return JSONResponse(dict(symbol=symbol,bars=recent(symbol),execution_allowed=False),
+                        headers={"Cache-Control":"private, no-store"})

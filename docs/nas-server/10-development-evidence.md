@@ -507,3 +507,6 @@ Live read-only probes reached both dates of a 191-session, 760-window schedule. 
 
 ## Extended sessions
 43 focused tests passed. Isolated full regression passed 19,181 tests plus 25 subtests with two warnings in 136.77 seconds. Browser mocks passed at 320/768/1280. JavaScript syntax, pip check, single head bf913c2a8e71 and diff checks passed. Evidence in ~/Downloads/extended-sessions. Actual overnight entitlement unverified during exchange holiday.
+
+## Discovery chart and live P/L inset
+Base 348e481. Nine focused Python tests passed. Full regression passed 19,183 tests and 25 subtests with two warnings in 139.75 seconds. Initial browser checks exposed async mock timing and a selected mark lost when filters removed a candidate. Separated quote tracking from node eligibility and verified refreshed marks, stale absence, retained selection, interval, zoom, keyboard pan and collapse in Firefox at 320/768/1280. See ~/Downloads/discovery-chart/browser6.txt. No live Schwab price history request in testing.
