@@ -103,3 +103,46 @@ def test_settled_comparison():
     assert result["count"]==2 and result["skips"]==1
     assert result["original"]==pytest.approx(48.35)
     assert result["guarded"]==pytest.approx(74.175)
+
+
+def test_excess_fit_and_boosting():
+    import numpy as np
+    values = np.random.default_rng(19).exponential(.01,200)
+    assert lab.extreme(values[:99]) is None
+    assert lab.extreme([.1]*200) is None
+    assert .015 < lab.extreme(values) < .05
+    x = np.array([[0.]]*25+[[1.]]*26)
+    y = np.array([0.]*25+[1.]*25)
+    assert .5 < lab.boosted(x,y,.5) < 1
+    assert lab.boosted(np.zeros_like(x),y,.5)==.5
+
+
+def test_daily_uses_first_qualifying_slot_and_paired_days():
+    from app.analytics import entry_profit as ep
+    def item(rank,ev,pnl):
+        return dict(rank=rank,pnl=pnl,terms=ep.evaluate(40,60,ev,1))
+    slots = [[item(1,1,-40)], [item(2,5,12)], [item(1,12,-60)]]
+    assert ep.daily_validation({"a":[]}) is None
+    daily = ep.daily_validation({i:slots for i in range(30)})
+    rules = daily["policies"]
+    assert rules["archive"]["drawdown"]==1200
+    assert rules["expectancy"]["interval"]==[52,52]
+    assert rules["expectancy"]["stressed"]==300
+    assert rules["cost_stress"]["net"]==-1800
+    short = ep.daily_validation({i:slots for i in range(29)})
+    assert short["policies"]["expectancy"]["interval"] is None
+    skipped = ep.daily_validation({i:slots[:1] for i in range(30)})
+    assert skipped["policies"]["expectancy"]["trades"]==0
+    assert skipped["policies"]["expectancy"]["interval"] is None
+
+
+def test_boosted_abstention_uses_first_settled_anchor():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE studies(slot,body,close)")
+    for slot,skip in [(6,True),(12,False)]:
+        case = dict(rank=1,flags=[],boost_skip=skip)
+        row = dict(rank=1,failures=[],cash=25,commission=0,
+            legs=[dict(units=-100,kind="call",strike=101),dict(units=100,kind="call",strike=102)])
+        body = dict(day="2026-12-23",at=str(slot),rows=[row],context=dict(lab=dict(cases=[case])))
+        db.execute("INSERT INTO studies VALUES(?,?,?)",(slot,h.encode(body),103))
+    assert worker.outcomes(db)["boost"]==dict(days=1,skips=1,base=-78.30,kept=0)

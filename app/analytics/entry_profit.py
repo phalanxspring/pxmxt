@@ -118,3 +118,56 @@ def compare(sessions):
     return (dict(methods=summary,candidates=eligible,qualified=qualified,
                  slots=len(results["archive"]),days=sum(bool(v) for v in sessions.values())),
             {k:profile(v) for k,v in prior.items()})
+
+
+def daily_validation(sessions):
+    """Single spread per observed day. Only inspect settlement after each selection."""
+    import numpy as np
+    policies = ("archive", "expectancy", "cost_stress")
+    results = {name: [] for name in policies}
+    for day, slots in sorted(sessions.items()):
+        if not any(slots):
+            continue
+        choices = {}
+        for rows in slots:
+            if not rows:
+                continue
+            choices.setdefault("archive", min(rows,key=lambda r:r["rank"]))
+            for name, multiplier in (("expectancy",0),("cost_stress",1)):
+                if name in choices:
+                    continue
+                eligible = []
+                for row in rows:
+                    t = row["terms"]
+                    extra = multiplier*t["slippage"]
+                    risk = t["risk"]+extra
+                    if (risk<=500 and t["gain"]-extra>=.2*risk and t["ev"]>extra):
+                        eligible.append(((t["ev"]-extra)/risk,-row["rank"],row))
+                if eligible:
+                    choices[name] = max(eligible,key=lambda item:item[:2])[2]
+        for name in policies:
+            r = choices.get(name)
+            results[name].append((r["pnl"],r["terms"]["slippage"]) if r else None)
+    days = len(results["archive"])
+    if not days:
+        return None
+    # Resample paired consecutive blocks to preserve short-term dependence.
+    blocks = None
+    if days>=30:
+        starts = np.random.default_rng(361).integers(days,size=(2000,ceil(days/5)))
+        blocks = ((starts[:,:,None]+np.arange(5))%days).reshape(2000,-1)[:,:days]
+    baseline = np.array([x[0] for x in results["archive"]])
+    summary = {}
+    for name, items in results.items():
+        pnl = np.array([x[0] if x else 0. for x in items])
+        stress = np.array([x[0]-x[1] if x else 0. for x in items])
+        curve = np.r_[0.,pnl.cumsum()]
+        diff = pnl-baseline
+        count = sum(x is not None for x in items)
+        band = None
+        if blocks is not None and count>=20 and name!="archive":
+            band = np.quantile(diff[blocks].mean(axis=1),[.025,.975]).tolist()
+        summary[name] = dict(trades=count, wins=int((pnl>0).sum()), net=round(float(pnl.sum()),2),
+            stressed=round(float(stress.sum()),2), drawdown=round(float((np.maximum.accumulate(curve)-curve).max()),2),
+            delta=round(float(diff.mean()),2), interval=band)
+    return dict(days=days,policies=summary)

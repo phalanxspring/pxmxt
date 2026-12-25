@@ -48,7 +48,10 @@ def step(root, now):
     if not rows:
         return 600
     day = rows[-1][0]
-    version = history.encode([str(end),len(rows),max(r[3] for r in rows)])
+    from app.services import entry_study
+    entry = entry_study.load(root) or {}
+    daily = entry.get("daily") if entry.get("end","") <= str(end) else None
+    version = history.encode(["boost-v1",daily,str(end),len(rows),max(r[3] for r in rows)])
     path = root/FILE
     os.close(os.open(path,os.O_CREAT|os.O_WRONLY,0o600))
     with closing(sqlite3.connect(path,timeout=2)) as db:
@@ -60,6 +63,8 @@ def step(root, now):
         metrics = {k:v for k,x in samples.items() if (v:=lab.validate(x))}
         if not metrics:
             return 900
+        if daily:
+            metrics["daily"] = daily
         profiles = dict(close=rows[-1][2],samples=samples)
         with db:
             db.execute("UPDATE runs SET profiles=NULL WHERE profiles IS NOT NULL")
@@ -75,7 +80,9 @@ def report(root):
                 (SELECT count(*) FROM runs WHERE review IS NULL)
                 FROM runs ORDER BY day DESC LIMIT 1""").fetchone()
             if row:
-                return dict(day=row[0], clocks=json.loads(row[1]),
+                clocks = json.loads(row[1])
+                audit_daily = clocks.pop("daily",None)
+                return dict(day=row[0], clocks=clocks, audit_daily=audit_daily,
                             review=json.loads(row[2]) if row[2] else None,pending=row[3])
     except (sqlite3.Error,OSError,ValueError):
         return None
@@ -92,12 +99,19 @@ async def review(root):
         row = db.execute("""SELECT day,version,metrics FROM runs
             WHERE review IS NULL ORDER BY day LIMIT 1""").fetchone()
         if row:
+            metrics = json.loads(row[2])
+            extra = {}
+            if "daily" in metrics:
+                extra["profit_risk"] = ai.option(["costs","drawdown","few_trades","uncertain"])
             answer = await ai.ask("history_review",
                 "Audit retrospective QQQ 0.5% adverse excursion forecasts. Brier lower is better, "
                 "baseline is seasonal. Bins are count, predicted, observed. Coverage target .90. "
+                "Boosted is also Brier. Breach target .05, tail_count is valid trials. "
+                "If daily supplied, identify main risk in one-spread-per-day modeled net results. "
+                "Stressed doubles slippage. Skips earn zero. Missing intervals mean insufficient data. "
                 "Drift is latest 20 minus prior Brier. Identify main calibration issue and "
                 "strongest skeptical objection. Never promote a model.",
-                json.loads(row[2]),dict(calibration=ai.option(["coverage","bins","drift","uncertain"]),
+                metrics,dict(**extra,calibration=ai.option(["coverage","bins","drift","uncertain"]),
                     skeptic=ai.option(["baseline","dependence","outliers","limited_sample","uncertain"])))
             with db:
                 db.execute("UPDATE runs SET review=? WHERE day=? AND version=? AND review IS NULL",
@@ -126,7 +140,12 @@ def snapshot(root, at, spot, rows, context):
     score = json.loads(row[2])[clock]
     cases = [lab.stress(r,spot,peers,f) for r in candidates]
     weak = score["brier"] >= score["baseline"] or score["coverage"] < .85
-    for c in cases:
+    for c,r in zip(cases,candidates,strict=True):
+        # Frozen counterfactual only. A reversal hurts a bullish put credit
+        # on an up day or a bearish call credit on a down day.
+        if r.get("strategy") in ("bull_put","bear_call"):
+            exposed = move*(1 if r["strategy"]=="bull_put" else -1)>0
+            c["boost_skip"] = exposed and f["boosted"] > f["base"]
         if weak:
             c["flags"].append("validation weak")
             c["status"] = "Wait"
@@ -147,6 +166,7 @@ def outcomes(db):
     from app.services.desk_evidence import settlement
     dates, original, guarded = set(), [], []
     latest = None
+    paired = {}
     for raw, close in db.execute("""SELECT body,close FROM studies
             WHERE slot%12 IN (0,6) ORDER BY slot DESC LIMIT 240"""):
         body = json.loads(raw)
@@ -163,8 +183,18 @@ def outcomes(db):
             continue
         dates.add(body["day"])
         value = settlement(row,close)-max(0,.65*len(row["legs"])-row["commission"])-len(row["legs"])
+        case = cases[row["rank"]]
+        if "boost_skip" in case:
+            # Descending slots. Last assignment retains earliest eligible decision.
+            paired[body["day"]] = (value,case["boost_skip"])
         original.append(value)
         guarded.append(None if cases[row["rank"]]["flags"] else value)
-    return dict(latest=latest,days=len(dates),count=len(original),skips=guarded.count(None),
+    comparison = None
+    if paired:
+        base = sum(x for x,_ in paired.values())
+        kept = sum(x for x,skip in paired.values() if not skip)
+        comparison = dict(days=len(paired),skips=sum(skip for _,skip in paired.values()),
+                          base=round(base,2),kept=round(kept,2))
+    return dict(boost=comparison,latest=latest,days=len(dates),count=len(original),skips=guarded.count(None),
                 original=sum(original)/len(original) if original else None,
                 guarded=sum(x or 0 for x in guarded)/len(guarded) if guarded else None)

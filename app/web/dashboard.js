@@ -533,6 +533,9 @@
       add(panel,'p','Shadow only · A reversal here means a 0.5% move against the direction from the prior close. Lower Brier scores are better. Each clock tests overlapping dates.')
       table(['Eastern','Sessions','Baseline','Similar days','Volatility model','90% band coverage','Recent Brier change','Outside range'],
         Object.entries(l.clocks).map(([clock,x])=>[clock,x.count,score(x.baseline),score(x.brier),score(x.nonlinear),percent(x.coverage),score(x.drift),x.outside]),panel)
+      table(['Eastern','Boosted Brier','Tail tests','95% threshold exceeded'],Object.entries(l.clocks).map(([clock,x])=>
+        [clock,score(x.boosted),x.tail_count,percent(x.breach)]),panel)
+      add(panel,'p','Tail tests measure absolute moves to the close. More than 5% exceedances suggests the model may understate extreme moves.')
       add(panel,'p','Coverage measures closing returns. Recent change compares the last 20 similar-day scores with earlier trials. Positive means worse.')
       table(['Eastern','Cases','Estimated reversal','Observed'],Object.entries(l.clocks).flatMap(([clock,x])=>
         x.bins.map(([n,p,y])=>[clock,n,percent(p),percent(y)])),panel)
@@ -545,6 +548,18 @@
       table(['Entry rule','Selected','Skipped','Nonprofit','Avg / trade','Avg / decision','Worst'],Object.entries(e.methods).map(([k,a])=>[
         ({archive:'First eligible',reward:'20% reward floor',expectancy:'Floor + positive expectancy',history:'Plus prior outcomes'})[k],
         a.trades,a.skips,a.failed,money(a.mean),money(a.per_slot),money(a.worst)]))
+      if (e.daily) {
+        const box=add(results,'details',null,'dailyValidation')
+        add(box,'summary','One spread per day · '+e.daily.days+' observed sessions · Simulated expiration')
+        table(['First qualifying rule','Trades','Wins','Net','Double slippage','Max drawdown','Daily difference','95% interval'],
+          Object.entries(e.daily.policies).map(([key,v])=>[
+            ({archive:'First eligible',expectancy:'Positive expectancy + 20% floor',cost_stress:'Qualify at double slippage'})[key],
+            v.trades,v.wins,money(v.net),money(v.stressed),money(v.drawdown),money(v.delta),
+            v.interval?v.interval.map(money).join(' to '):'—']),box)
+        add(box,'p','Daily differences use first eligible as the baseline. Skips count as zero. Paired five-session block intervals require 30 observed days and 20 selected trades. No live fills.')
+        const audit=d.lab?.review?.profit_risk
+        if (audit && JSON.stringify(d.lab.audit_daily)===JSON.stringify(e.daily)) add(box,'p','Qwen risk check · '+label(audit))
+      }
       note(e.qualified+' candidates with sufficient prior history · '+e.unresolved+' missing closes · '+e.invalid+' invalid sessions')
       note('Modeled expiration per spread. Skips count as $0 per decision. The last two rules compare expected profit per dollar at risk. Overlapping entries are not portfolio returns.')
       note('Same-day QQQ research only · 60% minimum modeled POP · $500 loss cap · $0.65 commission and $0.01/share slippage per leg. Historical checks require 30 distinct cases across 20 earlier sessions.')
@@ -4124,12 +4139,17 @@
       const f=lab.forecast, g=lab.positioning
       add(results,'h3','QQQ · Shadow risk review · '+lab.clock+' ET · '+stamp(b.context?.lab?b.at:history.latest.at))
       note('0.5% counter-move · Baseline '+percent(f.base)+' · Similar days '+percent(f.probability)+' · Volatility model '+percent(f.nonlinear))
+      if (f.boosted!=null) note('Boosted counter-move estimate '+percent(f.boosted)+' · Estimated 95th percentile absolute move to close '+percent(f.extreme))
       note('Rank numbers belong to this timestamp only. Shadow review does not change current rankings.')
       note('30 similar sessions · Close across prior close '+percent(f.flip)+' · Five-minute jump ≥ 0.5% in log terms '+percent(f.jump)+' · /NQ minus /ES 5m '+(lab.relative??'—')+' pp')
       if (g) note('Unsigned gamma concentration · '+percent(g.share)+' at '+money(g.peak)+' across candidate contracts. Dealer direction unknown.')
       table(['Rank','Assessment','Short touch','Profit after touch','Mean net','Worst 10% loss','Net / risk','IV²T − forecast variance','Reasons'],
         lab.cases.map(c=>[c.rank,c.status,percent(c.touch),percent(c.recovery),money(c.mean),money(c.es),percent(c.efficiency),c.variance_gap.toFixed(7),c.flags.join(' · ')||'Research only']))
       note('Expiration scenarios at current strikes. Includes at least $0.65 commission plus $1 friction per leg. Short-strike touch is a monitoring proxy. No automatic action.')
+    }
+    if (history?.boost) {
+      const a=history.boost
+      note('Boosted reversal test · First eligible credit spread at sampled times · '+a.days+' settled days · '+a.skips+' avoided · Simulated net '+money(a.base)+' before and '+money(a.kept)+' after skips')
     }
     if (history) note('Settled shadow comparisons · '+history.count+' eligible decisions over '+history.days+' days · '+history.skips+' skipped · Mean per decision before '+money(history.original)+' · After '+money(history.guarded)+' · Skips count as zero. Overlapping simulations only.')
     const p=data.portfolio

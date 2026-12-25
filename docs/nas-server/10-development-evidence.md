@@ -495,3 +495,6 @@ From d226a44, 11 focused tests passed including the paired QQQ stream, historica
 ## L.361–580 initial QQQ research · December 24, 2026
 
 Isolated full regression passed 19,149 tests and 25 subtests with two warnings in 136.63 seconds. The first focused run exposed a missing synthetic day field, corrected before regression. Node syntax and Firefox 320/768/1280 passed. pip check clean, Alembic single head bf913c2a8e71. Read-only historical replay in temporary storage tested 112 dates per clock. December 23 reconstruction with history through December 22 yielded two eligible snapshots and seven rows. Both payloads fit. Local Qwen endpoint timed out. Mocked timeout and retry passed. Evidence in ~/Downloads/L361-580. See [scope and metrics](qqq-shadow-lab.md).
+
+## L.361–580 follow-up · December 24, 2026
+Full isolated suite passed 19,152 tests plus 25 subtests with two warnings in 136.81s. Firefox 320/768/1280, JavaScript syntax checks, pip check, single Alembic head bf913c2a8e71 and git diff checks passed. Temporary replay using read-only archives and a SQLite backup verified daily results, 112 clock trials and 82 tail trials per clock. Mocked Qwen completion timeout and successful retry verified the aggregate risk schema. See ~/Downloads/L361-580-followup and qqq-shadow-lab.md.

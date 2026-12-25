@@ -82,7 +82,7 @@ def step(root,now):
                 report TEXT,profiles TEXT);
         """)
         stamps={day:f"{n}:{last}:{prices.get(day)}" for day,n,last in dates}
-        version=qqq_history.encode(stamps)
+        version=qqq_history.encode(["daily-v1",stamps])
         if db.execute("SELECT 1 FROM summary WHERE id=1 AND version=?",(version,)).fetchone():
             return 900
         for day,stamp in stamps.items():
@@ -107,6 +107,7 @@ def step(root,now):
                 continue
             sessions[day]=rows
         report,profiles=study.compare(sessions)
+        report["daily"]=study.daily_validation(sessions)
         report.update(start=dates[-1][0],end=dates[0][0],invalid=invalid,
                       unresolved=sum(not prices.get(d) for d in stamps))
         with db:

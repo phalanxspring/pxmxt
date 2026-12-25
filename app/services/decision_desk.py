@@ -258,6 +258,9 @@ def committee_inputs(body):
         audit = dict(adverse=[round(f[k],4) for k in ("base","probability","nonlinear")],
                      watch=[[c["rank"],c["touch"],round(c["es"],2),len(c["flags"])]
                             for c in lab["cases"]])
+        if "boosted" in f:
+            audit["boosted_adverse"] = round(f["boosted"],4)
+            audit["absolute_return_p95"] = f["extreme"]
         if len(encode(dict(payload,lab=audit))) <= 14000:
             payload["lab"] = audit
     return payload

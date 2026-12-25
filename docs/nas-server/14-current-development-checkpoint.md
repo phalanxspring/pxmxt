@@ -391,3 +391,6 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 
 ## December 24, 2026 · L.361–580 initial implementation
 Base 08668ab. [QQQ shadow research](qqq-shadow-lab.md) adds local after-hours replay and dated Decision Desk diagnostics. Preserve low maintenance, disabled live orders and existing data boundaries.
+
+## L.361–580 follow-up
+Base 2255b65. Daily single-spread simulation, doubled slippage, paired date blocks and shadow credit abstentions added. Qwen 14B remains advisory and low maintenance remains the default. No new market feeds or live order permission.

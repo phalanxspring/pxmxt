@@ -233,3 +233,5 @@ The initial eight dates do not qualify any historical veto. Confirm Qwen's live 
 
 ## L.361–580
 Verify the pending Qwen audit after host recovery, first prospective full-session anchors and eventual settled paired outcomes. The reconstructed results do not justify promotion. Missing tape, dealer direction and advanced model experiments remain documented in [shadow research](qqq-shadow-lab.md).
+
+L.361–580 follow-up implements boosted residual trees and excess-tail fitting. Verify real Qwen audit recovery and forward settled comparisons. Acquire sufficient prospective observations before judging profitability. Minute counts cannot support event-level arrival modeling.

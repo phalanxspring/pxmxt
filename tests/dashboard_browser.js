@@ -84,7 +84,8 @@
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
       lab:{day:'2026-12-23',pending:1,clocks:{'10:30':{count:40,brier:.2,baseline:.19,nonlinear:.21,coverage:.9,drift:.01,outside:2,bins:[[40,.3,.4]]}}},
-      entry:{days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
+      entry:{daily:{days:3,policies:{archive:{trades:3,wins:2,net:-50,stressed:-56,drawdown:100,delta:0,interval:null}}},
+        days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
         methods:{archive:{trades:5,skips:0,failed:2,mean:-7,per_slot:-7,worst:-90}}},
       retention:{start:'2026-12-14',end:'2026-12-18',attempts:4,invalid:0,groups:{'All verticals':{
         n:3,days:2,common:1,gaps:2,profitable_marks:1,lost:1,retained:0,walk:{tested:0},
@@ -940,6 +941,9 @@
       get('results').textContent.includes('Avg / decision'),'entry replay')
     const labPanel=get('results').querySelector('.qqqLab')
     labPanel.open=true
+    const dailyPanel=get('results').querySelector('.dailyValidation')
+    dailyPanel.open=true
+    check(dailyPanel.textContent.includes('56.00') && labPanel.textContent.includes('Boosted Brier'),'daily profitability')
     check(labPanel.textContent.includes('0.1900') && labPanel.textContent.includes('40.00%'),'shadow calibration')
     const exits=get('results').querySelector('.exitPanel')
     check(exits.textContent.includes('$8.00'),'matched exits')

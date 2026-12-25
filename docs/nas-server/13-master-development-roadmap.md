@@ -581,3 +581,5 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 
 ## L.361–580 · QQQ quantitative research
 See the [implementation and coverage matrix](qqq-shadow-lab.md) for the first release, retained models and deferred research.
+
+L.361–580 follow-up adds boosted and extreme-value tests plus daily profitability comparisons. See [follow-up experiments](qqq-shadow-lab.md#follow-up-experiments--december-24-2026).

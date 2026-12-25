@@ -38,3 +38,24 @@ Prospective comparisons require a fresh original Decision Desk sample in the fir
 | 15:00 | .07468 | .07562 | .07403 | 88.39% |
 
 The logistic comparison was added after inspecting neighbor results. Reserve untouched future sessions before considering promotion. No evidence here establishes improved profitability.
+
+## Follow-up experiments · December 24, 2026
+
+The following updates supersede the initial deferrals for extreme values and boosting. The prediction target remains a half-percent adverse move. Fit eight shallow residual trees with learning rate 0.15 and at least eight observations per leaf, on the same lagged features as the logistic forecast. Estimate the 95th percentile of the absolute move to close with a generalized Pareto excess model over the empirical 80th percentile. Require 100 prior sessions, 20 positive excesses, positive variance and shape strictly between −0.5 and 0.5. Invalid fits are absent. This tail measure is independent of directional reversal probabilities.
+
+| Eastern | Baseline Brier | Boosted Brier | Absolute move threshold exceeded |
+|---|---:|---:|---:|
+| 10:30 | .24704 | .25008 | 8/82 |
+| Noon | .22621 | .22515 | 5/82 |
+| 14:00 | .12999 | .12687 | 4/82 |
+| 15:00 | .07468 | .07420 | 7/82 |
+
+Each Brier comparison uses 112 reconstructed dates. Selection of experiments followed prior replay inspection. The same historical dates cannot establish independent replication. The 5% exceedance target was missed most at 10:30.
+
+The daily validation study compares a single spread per observed date. Archived baseline selects the first available rank. Filtered rules wait for the first quarter-hour with a qualifying candidate and maximize positive modeled edge per dollar at risk inside that slot. Require 20% reward to risk and at most $500 risk. The stress rule qualifies at twice the recorded slippage allowance. Apply regular and doubled slippage to each fixed selection separately. Drawdown uses daily settlements starting at zero. No replacement after a loss. Skip days count as zero. Missing sessions never count as zero. Paired mean differences use 2,000 deterministic circular five-session block resamples after 30 dates and 20 selected trades. Intervals are descriptive and cannot authorize promotion.
+
+Eight observed sessions yielded six wins on eight first picks, net −$389.40 and $412.50 drawdown. Both filters selected five trades with four wins, net $1.50 and $283.30 drawdown. Doubling slippage changed the filtered net to −$8.50. No interval yet. No evidence of dependable net profit.
+
+Separately, prospective shadow scoring uses the first eligible same-day desk row per sampled anchor and retains the earliest anchor where that row is a credit vertical per settled day within the last 240 half-hour observations. Simulate skipping a bull put on an up day or bear call on a down day when boosted adverse probability exceeds the same-clock baseline. Never fill, rerank or amend the original row. Fresh samples, prior profiles and verified settlements are required. Missing tape events, index levels and dealer-side information still preclude verified Hawkes intensities, futures cash basis and signed dealer positioning. Existing minute counts do not identify event times.
+
+Local Qwen receives aggregate daily results and clock diagnostics via the queued historical review. The risk label only displays for matching aggregate results. The analyst and skeptic may receive bounded boosted and tail diagnostics. No price, score or execution gate is changed.

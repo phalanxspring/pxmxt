@@ -44,7 +44,7 @@ def nonlinear(moves, variances, labels, move, prior):
     for _ in range(12):
         prob = 1/(1+np.exp(-(bias+x[:-1]@beta)))
         beta += (x[:-1].T@(labels[10:]-prob)-20*beta)/(len(train)+20)
-    return float(1/(1+np.exp(-(bias+x[-1]@beta))))
+    return float(1/(1+np.exp(-(bias+x[-1]@beta)))), boosted(x,labels[10:],prior)
 
 
 def predict(history, move):
@@ -61,7 +61,9 @@ def predict(history, move):
     # EWMA conditional second moment blended with matched sessions.
     weights = .94 ** np.arange(len(v))[::-1]
     variance = float((np.average(v, weights=weights)+v[order].mean())/2)
-    return dict(nonlinear=nonlinear(x,v,y,move,prior),base=float(prior), probability=float(p), variance=variance,
+    logistic, ensemble = nonlinear(x,v,y,move,prior)
+    return dict(nonlinear=logistic, boosted=ensemble, extreme=extreme([r["ret"] for r in history]),
+                base=float(prior), probability=float(p), variance=variance,
                 flip=mean(r["flip"] for r in peers),
                 jump=mean(int(r["jump"] >= .005) for r in peers),
                 outside=bool(move < x.min() or move > x.max()),
@@ -80,6 +82,8 @@ def validate(records):
             width = past[math.ceil(.9*(len(past)+1))-1]
             trials.append(dict(day=r["day"], p=f["probability"], y=r["reversal"],
                                brier=(f["probability"]-r["reversal"])**2,
+                               boosted=(f["boosted"]-r["reversal"])**2,
+                               breach=int(abs(r["ret"])>f["extreme"]) if f["extreme"] is not None else None,
                                nonlinear=(f["nonlinear"]-r["reversal"])**2,
                                baseline=(f["base"]-r["reversal"])**2,
                                covered=int(error <= width), outside=int(f["outside"]),
@@ -94,7 +98,9 @@ def validate(records):
         group = [t for t in trials if min(4, int(t["p"]*5)) == k]
         if group:
             bins.append([len(group), avg("p", group), avg("y", group)])
-    return dict(start=trials[0]["day"], count=len(trials), bins=bins,
+    tails = [t for t in trials if t["breach"] is not None]
+    return dict(boosted=avg("boosted"),tail_count=len(tails),breach=avg("breach",tails) if tails else None,
+                start=trials[0]["day"], count=len(trials), bins=bins,
                 nonlinear=avg("nonlinear"), brier=avg("brier"), baseline=avg("baseline"), coverage=avg("covered"),
                 error=avg("vol_error"), outside=sum(t["outside"] for t in trials),
                 drift=avg("brier", trials[-20:])-avg("brier", trials[:-20]) if len(trials)>=40 else None)
@@ -149,3 +155,42 @@ def stress(row, spot, peers, forecast):
     return dict(rank=row["rank"], touch=touch, recovery=recovery, variance_gap=gap,
                 es=worst, mean=edge, efficiency=edge/row["risk"], flags=flags,
                 status="Wait" if flags else "Shadow review only")
+
+
+def boosted(x, labels, prior):
+    """Eight shrinkage steps on squared error with minimum leaf size eight."""
+    train = x[:-1]
+    cuts = np.quantile(train, [.2, .4, .6, .8], axis=0)
+    masks = (x[:, None, :] <= cuts).reshape(len(x), -1).T
+    n = masks[:, :-1].sum(axis=1)
+    valid = (n >= 8) & (n <= len(train)-8)
+    if not valid.any():
+        return float(prior)
+    masks, n = masks[valid], n[valid]
+    fit = np.full(len(x), prior, dtype=float)
+    for _ in range(8):
+        residual = labels-fit[:-1]
+        left = (masks[:, :-1]*residual).sum(axis=1)
+        right = residual.sum()-left
+        m = len(train)-n
+        best = int(np.argmax(left**2/n + right**2/m))
+        fit += .15*np.where(masks[best], left[best]/n[best], right[best]/m[best])
+    return float(np.clip(fit[-1], 0, 1))
+
+
+def extreme(values):
+    """95th percentile of absolute remaining returns via excess moments over p80."""
+    if len(values) < 100:
+        return None
+    a = np.abs(np.asarray(values, dtype=float))
+    threshold = np.quantile(a,.8)
+    excess = a[a>threshold]-threshold
+    if len(excess)<20 or not np.isfinite(a).all() or excess.var()<=0:
+        return None
+    shape = .5*(1-excess.mean()**2/excess.var())
+    if not -.5 < shape < .5:
+        return None
+    scale = excess.mean()*(1-shape)
+    ratio = len(excess)/len(a)/.05
+    delta = math.expm1(shape*math.log(ratio))/shape if abs(shape)>1e-8 else math.log(ratio)
+    return float(threshold+scale*delta)
