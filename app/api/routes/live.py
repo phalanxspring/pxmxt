@@ -272,6 +272,10 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     if time.time() >= deadline:
                         yield _event({"status": 204, "resume_after_ms": 8000})
                         return
+                    # Keep the existing archive and unpaired API contract unchanged.
+                    if ticket_owner and include_context and review and review["source"] == "qwen":
+                        review = dict(review, inputs=live_analysis.model_inputs(
+                            rows, {(r.strategy, r.contracts): r for r in previous}, context))
                     yield _event(dict(status=200, snapshot_id=frame["snapshot_id"],
                                       analysis=review or {"source": "unavailable"}))
             previous = rows

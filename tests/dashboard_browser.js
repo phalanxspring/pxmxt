@@ -777,6 +777,11 @@
     check(activeInspector()?.textContent.includes('5 maximum wins') &&
       activeInspector()?.textContent.includes('Small sample') &&
       latestDecision().textContent.includes('$5.15'),'entry costs and insufficient history')
+    activeInspector().querySelector('.inspectMath').click()
+    const audit=document.querySelector('.mathDesk')
+    check(audit.open && audit.textContent.includes('Qwen #1') && audit.textContent.includes('$5.15') &&
+      audit.textContent.includes('C110'),'pinned calculation evidence')
+    const frozen=audit.textContent
     const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
     const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
       expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))
@@ -787,6 +792,9 @@
           long_quote:{contract:{contract_symbol:'L'},quote_timestamp:prior},
           short_quote:{contract:{contract_symbol:'S'},quote_timestamp:now}}}]}}
     streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
+    await tick()
+    check(audit.open && audit.textContent===frozen,'review remains pinned')
+    audit.querySelector('button').click()
     await tick()
     const desk = get('results')
     check(map.textContent.includes('View only') && !map.querySelector('.mapAnalysis button'),'no stale recommendation')
@@ -830,12 +838,20 @@
       expiry:'2027-01-15T21:00:00Z',curves:[[0,10,20],[0,0,-10],[0,-15,-40]]}}))
     send(stale)
     send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss',
-      context_used:true,notes:Array(25).fill('PE'),emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
+      inputs:{headlines:['<img>'],rows:Array.from({length:25},(_,i)=>[i+1,'long_put',80-i,10+i,500-i*10,null]),
+        legs:Array(25).fill([0,1]),contracts:[[1,100,80,501,50,[12,15],null]]},context_used:true,notes:Array(25).fill('PE'),emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
     await tick()
     const full = desk.querySelector('.liveReview').textContent
     check(full.includes('Qwen favors #25') && full.includes('maximum loss is $240.00 lower') &&
       full.includes('24.00 percentage points lower') && full.includes('Reviewed 25') &&
       full.includes('Stale · View only') && locked(),'full stale comparison')
+    desk.querySelector('div[data-rank="12"] .inspectMath').click()
+    const modelPair=document.querySelector('.mathDesk')
+    check(modelPair.textContent.includes('Qwen #25 vs #1') && modelPair.textContent.includes('$240.00 less risk') &&
+      modelPair.textContent.includes('+$130.00') && modelPair.textContent.includes('STALE') &&
+      modelPair.textContent.includes('Depth bid/ask 12 / 15') && modelPair.textContent.includes('<img>') && !modelPair.querySelector('img'),'audit selection vs preferred pair')
+    modelPair.querySelector('button').click()
+    await tick()
     check(desk.querySelectorAll('.rowAssessment').length===25,'individual notes')
     check(desk.querySelectorAll('.comparison').length===25 &&
       desk.querySelector('.chosen .aiCell').textContent.includes('Pick') &&

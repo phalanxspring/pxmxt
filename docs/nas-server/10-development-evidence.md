@@ -515,3 +515,6 @@ Hosted chart follow-up. Revision 9e4c2c3 initially returned HTTP 404 for discove
 
 ## Off-hours Discovery history
 Base 31820b2. Isolated suite 19,185 passed, 25 subtests passed, two warnings (136.19 s). Initial browser assertion ran after live recovery. Moved it to the expired interval and verified Firefox 320/768/1280 before first frame, on expiry and after recovery. Evidence in ~/Downloads/discovery-chart/closed{,2,-full}.txt. Synthetic bars only.
+
+## Discovery inspection and isolated /NQ vertical replay
+Base fef3206. Evidence in ~/Downloads/discovery-chart. Paired/unpaired SSE and existing live scan tests passed (29). Firefox audit2 timed out due to duplicate fixture name, corrected in audit3. Final audit4 passed 320/768/1280 with pinned refresh, 25-candidate comparison, raw input escaping and depth. First simulated recovery fixture was too slow to recover by the hard timeout. Corrected the test trajectory and retained the rejection rule. Eight replay tests passed, including pending fills, recovery and adverse execution delay. Synthetic latency example +0.25 instant vs -2 delayed points, no inference about actual profitability. Full isolated inspector-final.txt 19,195 tests passed, 25 subtests passed, two warnings, 136.33 seconds. No live orders.

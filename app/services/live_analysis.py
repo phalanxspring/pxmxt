@@ -45,7 +45,7 @@ def _metrics(row):
     return row.model_dump(exclude={"contracts"})
 
 
-async def _choose(rows, prior, host, stale, context):
+def model_inputs(rows, prior, context):
     # No contract IDs, account data or free-form user input.
     records = []
     for row in rows:
@@ -53,6 +53,10 @@ async def _choose(rows, prior, host, stale, context):
         records.append([row.rank, row.strategy, round(row.net_pop*100, 2),
                         round(row.expected_net_pnl, 2), round(row.maximum_loss, 2),
                         old.rank if old else None])
+    return dict(rows=records, **context) if context else records
+
+
+async def _choose(rows, prior, host, stale, context):
     response_type = ContextComparison if context else Comparison
     if context and "checks" in context:
         response_type = RiskComparison
@@ -139,7 +143,7 @@ async def _choose(rows, prior, host, stale, context):
                 "showing a meaningful trade-off. Set focus to the decisive advantage of the "
                 "preferred row over that alternative. Do not assume rank 1 is preferable. "
                 "For one row use 1 twice. Return JSON only. /no_think")},
-            {"role":"user","content":json.dumps(dict(rows=records, **context) if context else records, allow_nan=False, separators=(",", ":"))},
+            {"role":"user","content":json.dumps(model_inputs(rows, prior, context), allow_nan=False, separators=(",", ":"))},
         ])
     raw = await _completion(f"http://{host}:1234/v1", request)
     choice = response_type.model_validate_json(raw)

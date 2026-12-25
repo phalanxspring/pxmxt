@@ -745,3 +745,13 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
  .curveBody svg{height:53px}
  .mapHeader span{font-size:10px}
 }
+.inspectMath{width:100%;margin:8px 0;text-align:left;border-left:3px solid #ff6569}
+.mathDesk{padding:0;background:#0b090a;color:#f4dada;border:1px solid #a33;width:min(620px,95vw);max-height:90dvh;overflow:hidden}
+.mathDesk::backdrop{background:#000b}
+.mathDesk header{display:flex;position:static;align-items:center;justify-content:space-between;padding:10px 14px;background:#240f13;color:#ff8186}
+.mathDesk section{max-height:calc(90dvh - 84px);overflow:auto;overscroll-behavior:contain;padding:14px;overflow-wrap:anywhere;font:14px/1.45 system-ui}
+.mathDesk details{margin:12px 0;border:1px solid #5a292e;padding:10px}
+.mathDesk summary{color:#ff888c;cursor:pointer;font-weight:650}
+.mathDesk table{width:100%;min-width:0;font:13px/1.5 monospace;font-variant-numeric:tabular-nums}
+.mathDesk td{padding:5px 2px;white-space:normal;border-bottom:1px solid #502428}
+.mathDesk pre{max-height:32vh;overflow:auto;white-space:pre-wrap;color:#f6b5b7;background:#050505;padding:8px}

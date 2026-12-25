@@ -120,6 +120,7 @@ def test_review(desk, monkeypatch, path, strategy):
     first, a, second, b, end = frames
     assert first["snapshot_id"] == a["snapshot_id"] != second["snapshot_id"] == b["snapshot_id"]
     assert a["analysis"]["source"] == "qwen" and a["analysis"]["previous"] is None
+    assert "inputs" not in a["analysis"]
     assert b["analysis"]["previous"]["rank"] == 1 and end["status"] == 204
     prompt = model.await_args.args[1]["messages"][1]["content"]
     assert "SPY" not in prompt and "contracts" not in prompt
@@ -258,6 +259,7 @@ def test_full_qwen_review(monkeypatch):
     assert review["source"] == "qwen" and review["focus"] == "maximum_loss"
     prompt = model.await_args.args[1]["messages"][1]["content"]
     assert "PRIVATE" not in prompt
+    assert json.loads(prompt) == analysis.model_inputs(rows, {(r.strategy,r.contracts): r for r in rows}, None)
     assert [r[0] for r in json.loads(prompt)] == list(range(1,26))
     for a,b in [(25,25),(26,1),(1,26),(0,1)]:
         model.return_value = json.dumps(dict(focus="net_pop",preferred_rank=a,compare_rank=b))
@@ -287,3 +289,22 @@ def test_cushion_prompt(monkeypatch):
     assert review["cushions"] == checks
     prompt = str(model.call_args.args[1]["messages"])
     assert "upward erosion" in prompt and "PRIVATE" not in prompt
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_inspector_only_shows_confirmed_inputs_to_owner(desk, monkeypatch, paired):
+    from app.services import live_analysis
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST", "192.168.0.1")
+    monkeypatch.setattr(live, "time", Mock(time=lambda: AT.timestamp()))
+    monkeypatch.setattr(live, "owner_key", lambda user: "test")
+    monkeypatch.setattr(live.ticket_broker, "authorized", lambda key: paired)
+    monkeypatch.setattr(live.ticket_broker, "register", lambda *args: [])
+    model = AsyncMock(return_value='{"focus":"net_pop","preferred_rank":1,"compare_rank":2}')
+    monkeypatch.setattr(live_analysis, "_completion", model)
+    frames = events(desk[0].get(ROOT+"SPY",params=dict(OPTIONS,strategies="bull_put"),
+        headers={"X-Discovery-Analysis":"qwen","X-Discovery-Details":"include","X-Ticket-Details":"include"}))
+    review = frames[3]["analysis"]
+    assert review["source"]=="qwen"
+    if paired:
+        assert review["inputs"] == json.loads(model.await_args.args[1]["messages"][1]["content"])
+    else:
+        assert "inputs" not in review

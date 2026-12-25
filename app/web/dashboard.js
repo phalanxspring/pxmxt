@@ -973,6 +973,7 @@
   }
   let ticker
   function reset() {
+    document.querySelector('.mathDesk')?.close()
     closeTicket()
     paperScreen = false
     stopFeed()
@@ -2444,6 +2445,18 @@
       const index=review.ranks[0]-1
       drawPicks(run,null,{data,index,info:current.details?.[index],preview:current.preview})
     }
+    const audit=auditFrames.get(data)
+    if (audit && audit.id===frame.snapshot_id) {
+      audit.review=review
+      if (review.source==='qwen') {
+        const leader=data.opportunities[review.ranks[0]-1]
+        for (const [key,entry] of audit.current) {
+          entry.verdict=review.withheld?'Withheld':key===opportunityKey(leader)?'Preferred':'Other candidate'
+        }
+      }
+      const pinned=document.querySelector('.mathDesk')
+      if (pinned?.scan===data) pinned.showReview(review)
+    }
     run.lastReview=frame
     const point=run.points?.at(-1)
     if (point && point.time===Date.parse(data.evaluated_at)) {
@@ -2694,7 +2707,10 @@
     run.retrying=false
     run.deadline=Date.now()+remaining
     trackWindows(run,frame)
-    if (remaining>0) sampleScan(run,frame)
+    if (remaining>0) {
+      sampleScan(run,frame)
+      trackAudit(run,frame)
+    }
     run.lastReview=null
     run.review=null
     if (!(remaining>0)) run.latest=null
@@ -3557,9 +3573,173 @@
     const r=m.selected
     const robustness=100-m.difficulty
     const value=50+50*Math.tanh(r.ev/m.risk)
-    const weight=({'Low maintenance':.7,'Expiration income':.6,Balanced:.45,
-      'Active management':.3,Momentum:.2,Scalping:.15})[style]??.7
+    const weight=styleWeight(style)
     return robustness*weight+value*(1-weight)
+  }
+  function styleWeight(style) {
+    return ({'Low maintenance':.7,'Expiration income':.6,Balanced:.45,
+      'Active management':.3,Momentum:.2,Scalping:.15})[style]??.7
+  }
+  // One immutable scan identity per data object, independent of changing rank.
+  const auditFrames=new WeakMap()
+  function trackAudit(run,frame) {
+    const data=frame.snapshot
+    if (run.intelligence || auditFrames.has(data)) return
+    const pinned=document.querySelector('.mathDesk')
+    if (pinned && pinned.scan!==data) {
+      const old=auditFrames.get(pinned.scan)
+      if (old?.pending && !old.review) {
+        old.pending=false
+        pinned.showReview(null)
+      }
+    }
+    const prior=run.auditPrior
+    const current=new Map()
+    data.opportunities.forEach((item,i)=>{
+      const l=item.opportunity||item
+      current.set(opportunityKey(item),{rank:i+1,pop:l.net_probability_of_profit,ev:l.expected_net_pnl,
+        risk:l.economics?.net_max_loss??l.maximum_loss,at:data.evaluated_at})
+    })
+    auditFrames.set(data,{prior,current,id:frame.snapshot_id,pending:run.qwen&&frame.analyzing,style:run.style,
+      floor:run.floor,min:run.minPop,cap:run.maxLoss,rows:run.points?.at(-1)?.time===Date.parse(data.evaluated_at)?run.points.at(-1).rows:[]})
+    run.auditPrior=current
+  }
+  function inspectMath(data,index,info,preview) {
+    const item=data.opportunities[index], l=item.opportunity||item, a=auditFrames.get(data)||{}
+    const key=opportunityKey(item), prior=a.prior?.get(key), rank=index+1
+    const row=a.rows?.find(r=>r.key===key)
+    const dialog=add(document.body,'dialog',null,'mathDesk')
+    dialog.setAttribute('aria-label','Calculations & Qwen')
+    dialog.onclose=()=>dialog.remove()
+    const head=add(dialog,'header')
+    add(head,'strong','Calculations & Qwen')
+    button(head,'Close',()=>dialog.close())
+    const body=add(dialog,'section')
+    add(body,'h3',data.symbol+' · #'+rank+' · '+label(l.strategy)+' · '+l.expiration)
+    add(body,'p',item.opportunity?[l.short_quote,l.long_quote].map(q=>q.contract.contract_symbol).join(' / '):l.contract_symbol)
+    add(body,'small',(preview?'STALE · ':'')+'Pinned · View only · '+stamp(data.evaluated_at)+' · Underlying '+money(data.underlying_price))
+    const panel=(title,open=false)=>{
+      const d=add(body,'details')
+      add(d,'summary',title)
+      d.open=open
+      return d
+    }
+    const model=panel('Qwen comparison',true)
+    const numbers=panel('Calculations and screening',true)
+    const risk=l.economics?.net_max_loss??l.maximum_loss, gain=l.economics?.net_max_profit??l.maximum_profit
+    add(numbers,'p','Net POP '+percent(l.net_probability_of_profit)+' · Expected net P/L '+money(l.expected_net_pnl)+' · Commission '+money(l.commission_cost))
+    if (risk>0 && Number.isFinite(gain))
+      add(numbers,'p','Reward / risk = '+money(gain)+' ÷ '+money(risk)+' = '+percent(gain/risk))
+    if (risk>0 && Number.isFinite(l.expected_net_pnl))
+      add(numbers,'p','Expected net P/L ÷ maximum loss = '+money(l.expected_net_pnl)+' ÷ '+money(risk)+' = '+percent(l.expected_net_pnl/risk))
+    if (a.style) {
+      add(numbers,'p',a.style+' · Minimum POP '+percent(a.min)+' · Loss limit '+money(a.cap)+' · Reward / risk floor '+a.floor+'%')
+      add(numbers,'p',preview?'Stale · View only':row?.reason||(row?'Passed chart screening at scan time':'Outside chart filters or missing price evidence'))
+    }
+    const e=info?.entry_window?.profitability
+    if (e) {
+      add(numbers,'p','Opening costs = '+money(e.fees)+' fees + '+money(e.slippage)+' slippage = '+money(e.cost))
+      add(numbers,'p','After costs · Expected '+money(e.ev)+' · Reward / risk '+money(e.gain)+' ÷ '+money(e.risk)+' = '+percent(e.ratio))
+    }
+    const profile=item.profile||data.profile
+    const weights={high_probability_income:[50,25,15,10],balanced:[30,30,25,15],maximum_expected_value:[15,25,50,10]}[profile]
+    const scores=[item.probability_score,item.return_on_risk_score,item.expected_value_score,item.liquidity_score]
+    if (weights && scores.every(Number.isFinite)) {
+      add(numbers,'strong',label(profile)+' · Backend score '+item.score+'/100')
+      scores.forEach((s,i)=>add(numbers,'p',['POP','Return on risk','Expected value','Liquidity'][i]+' · '+s+' × '+weights[i]+'% = '+(s*weights[i]/100).toFixed(3)))
+      add(numbers,'small','POP × 100 and 50 + 100 × expected return on risk are capped at 0–100. EV score = 50 + 50 × tanh(net EV / 100). Liquidity uses the weaker leg.')
+    }
+    if (Number.isFinite(row?.fit)) {
+      const m=info.management,w=styleWeight(a.style),s=info.stability
+      add(numbers,'p','Chart fit '+row.fit.toFixed(3)+' · '+a.style+' · '+(w*100).toFixed(0)+'% ease + '+Math.round(100-w*100)+'% modeled return')
+      add(numbers,'small','Ease = 100 − '+m.difficulty+' difficulty. Return = 50 + 50 × tanh('+m.selected.ev+' / '+m.risk+').'+
+        (a.style==='Low maintenance'?' Penalties · reversal '+(info.guard?.reversal?10:0)+' · falling POP '+(s?.drop?20:0)+' · consistency '+(s?.score==null?0:(100-s.score)*.1).toFixed(2):''))
+    }
+    const changes=panel('Since the previous scan')
+    if (prior) {
+      add(changes,'p',stamp(prior.at)+' · Same contracts · Rank #'+prior.rank+' → #'+rank)
+      add(changes,'p','POP '+percent(prior.pop)+' → '+percent(l.net_probability_of_profit)+' · EV '+money(prior.ev)+' → '+money(l.expected_net_pnl)+' · Risk '+money(prior.risk)+' → '+money(risk))
+    } else add(changes,'p','No matching contracts in the previous scan.')
+    const source=panel('Qwen inputs and recorded response')
+    const raw=panel('Backend values for this opportunity')
+    add(raw,'pre',JSON.stringify({item,details:info},null,2))
+    function show(review) {
+      model.querySelectorAll(':scope > :not(summary)').forEach(n=>n.remove())
+      source.querySelectorAll(':scope > :not(summary)').forEach(n=>n.remove())
+      const status=!review?(a.pending?'Waiting for this scan’s review':'No Qwen review for this scan'):
+        review.source!=='qwen'?'Rules only · '+(review.reason||'Qwen unavailable'):rank>review.count?'Outside the reviewed rows':null
+      if (review?.withheld) add(model,'p','No trade · '+review.withheld,'loss')
+      if (status) {
+        add(model,'p',status)
+        add(source,'p','No confirmed Qwen inputs for this row.')
+        return
+      }
+      if (prior?.verdict) add(model,'small','Previous Qwen assessment for these contracts · '+prior.verdict)
+      const [pick,other]=review.ranks
+      const focus={net_pop:'Net POP',expected_net_pnl:'Expected net P/L',maximum_loss:'Lower maximum loss'}[review.focus]
+      add(model,'strong','Qwen #'+pick+(other?' vs #'+other:' · Only candidate')+' · '+focus)
+      const table=add(model,'table')
+      const line=values=>{const tr=add(table,'tr');values.forEach(v=>add(tr,'td',v))}
+      line(['Scan','POP','Net EV','Risk'])
+      const metrics=n=>{
+        const x=data.opportunities[n-1],leg=x.opportunity||x
+        return [leg.net_probability_of_profit,leg.expected_net_pnl,leg.economics?.net_max_loss??leg.maximum_loss]
+      }
+      for (const n of new Set([pick,other,rank].filter(Boolean))) {
+        const [p,v,r]=metrics(n)
+        line(['#'+n+(rank===n?' •':''),percent(p),money(v),money(r)])
+        const x=data.opportunities[n-1],leg=x.opportunity||x
+        add(model,'small','#'+n+' · '+label(leg.strategy)+' · '+(x.opportunity?
+          [leg.short_quote,leg.long_quote].map(q=>q.contract.contract_symbol).join(' / '):leg.contract_symbol)).style.display='block'
+      }
+      add(model,'small','• Selected row · '+review.count+' reviewed · '+(review.emphasis?label(review.emphasis):'No verified context emphasis'))
+      if (other) {
+        const i=['net_pop','expected_net_pnl','maximum_loss'].indexOf(review.focus)
+        const diff=(metrics(pick)[i]-metrics(other)[i])*(i===2?-1:1)
+        add(model,'p',Number.isFinite(diff)&&diff>=(i===0 ? .00005 : .005)?
+          '#'+pick+' has '+(i===0?(100*diff).toFixed(2)+' percentage points':money(diff))+(i===2?' less risk':i===1?' higher net EV':' higher net POP')+' than #'+other+'.':
+          'The displayed figures do not confirm an advantage on this factor.')
+      }
+      const code=review.notes?.[index],names={P:'profit probability',E:'expected P/L',L:'maximum loss',N:'uncertain'}
+      if (/^[PELN]{2}$/.test(code)) add(model,'p','Your row · Strength '+names[code[0]]+' · Concern '+names[code[1]])
+      if (review.support!=null) add(model,'p','Model support '+review.support+'/3')
+      if (rank!==pick) {
+        const [p,v,r]=metrics(pick),[myP,myV,myR]=metrics(rank)
+        if ([p,v,r,myP,myV,myR].every(Number.isFinite)) {
+          const signed=(x,fmt)=>(x>0?'+':'')+fmt(x)
+          add(model,'p','Your row minus #'+pick+' · POP '+signed(myP-p,x=>(x*100).toFixed(2)+' pp')+
+            ' · EV '+signed(myV-v,money)+' · Max loss '+signed(myR-r,money))
+        }
+      }
+      if (rank!==pick && rank!==other) add(model,'small','Qwen chose a different comparison pair. No separate pairwise verdict was returned for this row.')
+      add(source,'p','Scan '+a.id+' · Rows list rank, strategy, net POP %, net EV, maximum loss and prior rank. Null means unavailable.')
+      const {inputs,...response}=review
+      delete response.news
+      const evidence=(inputs?.rows||inputs)?.[index]
+      if (Array.isArray(evidence)) {
+        add(source,'strong','Sent for #'+rank+' · POP '+evidence[2]+'% · EV '+money(evidence[3])+
+          ' · Risk '+money(evidence[4])+' · Prior rank '+(evidence[5]??'—'))
+        const refs=inputs.legs?.[index]
+        for (const id of refs?.slice(1)||[]) {
+          const contract=inputs.contracts?.[Math.abs(id)-1]
+          if (!contract) continue
+          const [,strike,volume,oi,pressure,depth,flow]=contract
+          add(source,'p',(id>0?'Long ':'Short ')+strike+' · Volume '+(volume??'—')+' · Open interest '+(oi??'—')+
+            ' · Displayed imbalance '+(pressure==null?'—':pressure+'%')+' · Depth bid/ask '+(depth?.join(' / ')??'—')+
+            ' · Signed buys/sells '+(flow?.join(' / ')??'—'))
+        }
+        const entry=inputs.entry_profit?.[index]
+        if (entry) add(source,'p','Cost screen · '+(entry[3]||'Clear')+' · Prior nonprofit rate '+percent(entry[4]))
+        add(source,'p','Context fields · '+(Array.isArray(inputs)?'Rows only':Object.keys(inputs).filter(k=>k!=='rows').map(label).join(', ')))
+      }
+      add(source,'pre',inputs?JSON.stringify(inputs,null,2):'Input record unavailable')
+      add(source,'strong','Validated response and system checks')
+      add(source,'pre',JSON.stringify(response,null,2))
+    }
+    show(a.review)
+    dialog.scan=data
+    dialog.showReview=show
+    dialog.showModal()
   }
   function guardView(parent,g) {
     if (!g) return
@@ -3853,6 +4033,9 @@
         add(box,'summary','Qwen explanation')
         add(box,'p','Waiting for this snapshot’s review…','pending')
       }
+      const math=button(details,'Calculations & Qwen',()=>inspectMath(data,index,context?.[index],preview))
+      math.className='inspectMath'
+      math.setAttribute('aria-haspopup','dialog')
       entryView(details,context?.[index]?.entry_window)
       probabilityView(details,context?.[index]?.stability)
       guardView(details,context?.[index]?.guard)
