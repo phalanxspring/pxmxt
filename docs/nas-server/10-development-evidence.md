@@ -487,3 +487,7 @@ Baseline dad29f3. Isolated suite 19,127 passed, 25 subtests passed, two warnings
 ## QQQ exit retention
 
 From 16d87b6, six focused tests passed after correcting a mock deliverable symbol. Firefox initially opened the wrong details element in the economic-panel check. Scoped that check and verified 320, 768 and 1280 px with the new comparison controls. Isolated full suite passed 19,133 tests and 25 subtests with two warnings. Dependency check clean and Alembic head bf913c2a8e71 unchanged. Independent terminal cash flows agreed for all settled research cases. No out-of-sample result yet. Evidence saved privately to ~/Downloads/QQQ-exit.
+
+## QQQ entry profitability
+
+From d226a44, 11 focused tests passed including the paired QQQ stream, historical isolation and a mocked Qwen veto. Corrected an initially incorrect reward threshold test input. Isolated full suite passed 19,144 tests and 25 subtests with two warnings. Firefox passed 320, 768 and 1280 px. Dependencies clean, Alembic head bf913c2a8e71 unchanged. Independent strike payoff and risk-width checks agreed for the local archive. Qwen was unreachable for real inference. Local evidence in ~/Downloads/QQQ-entry.

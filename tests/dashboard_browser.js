@@ -40,7 +40,9 @@
     const stability=symbol==='QQQ' && contract==='C110' ? {live:pop,stable:pop-.01,score:80,
       calibrated:null,days:0,windows:{30:pop},above:0,half:30,
       points:[[Date.now()/1000-30,pop-.02],[Date.now()/1000,pop]]} : undefined
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,index_futures:{'/NQ':{contract:'/NQH27',at:Date.now()/1000,mid:20000,pct_1m:.1,contracts_per_min_1m:240}},ticket_refs:['fresh'],details:[{stability,entry_window:stability?{ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,index_futures:{'/NQ':{contract:'/NQH27',at:Date.now()/1000,mid:20000,pct_1m:.1,contracts_per_min_1m:240}},ticket_refs:['fresh'],details:[{stability,entry_window:stability?{profitability:{gain:25,risk:103,ratio:25/103,edge:.05,ev:5.15,
+        fees:1.3,slippage:2,cost:3.3,round_trip:6.6,recovery:5,failure_limit:25/128,reason:null,
+        history:{days:3,n:6,failure:.25,ready:false},same_day:true},ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -81,6 +83,8 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      entry:{days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
+        methods:{archive:{trades:5,skips:0,failed:2,mean:-7,per_slot:-7,worst:-90}}},
       retention:{start:'2026-12-14',end:'2026-12-18',attempts:4,invalid:0,groups:{'All verticals':{
         n:3,days:2,common:1,gaps:2,profitable_marks:1,lost:1,retained:0,walk:{tested:0},
         matched:[{rule:'hold',n:1,missing:0,mean:8,win:1,worst:8,paired:1,delta:0,saved:0,missed:0}],
@@ -743,6 +747,9 @@
       latestDecision().textContent.includes('Max loss'),'positive recommendation with evidence')
     latestDecision().querySelector('button').click()
     check(activeInspector()?.textContent.includes('C110'),'inspect current match')
+    check(activeInspector()?.textContent.includes('5 maximum wins') &&
+      activeInspector()?.textContent.includes('Small sample') &&
+      latestDecision().textContent.includes('$5.15'),'entry costs and insufficient history')
     const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
     const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
       expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))
@@ -927,6 +934,8 @@
     layout('Closing Forecast')
     nav('Historical Replay')
     await tick()
+    check(get('results').textContent.includes('13 same-day verticals') &&
+      get('results').textContent.includes('Avg / decision'),'entry replay')
     const exits=get('results').querySelector('.exitPanel')
     check(exits.textContent.includes('$8.00'),'matched exits')
     const compare=exits.querySelector('[aria-label="Exit comparison"]')

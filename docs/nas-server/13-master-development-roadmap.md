@@ -574,3 +574,7 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 ## After L.360
 
 [QQQ exit study](qqq-exit-retention.md) compares matched hold times, sampled profit targets and expiration. Collect additional dates for walk-forward validation before considering any change to recommendations.
+
+## Entry profitability
+
+[QQQ entry profitability](qqq-entry-profit.md) compares four entry rules and collects settled same-day outcomes for advisory checks. Validate on later sessions before changing any numeric ranking weights.

@@ -226,3 +226,7 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 ## Exit study coverage
 
 Entry-day gaps can hide target hits. Inspect the separate no-gap results, incomplete longer-dated settlements and short assignment exclusions before interpreting the averages. No order controls or recommendation defaults depend on these results.
+
+## Entry evidence
+
+The initial eight dates do not qualify any historical veto. Confirm Qwen's live use of the new fields when the local model and market are available. The research comparison does not represent independent or concurrently funded trades.

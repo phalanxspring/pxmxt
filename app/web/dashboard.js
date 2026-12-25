@@ -526,6 +526,17 @@
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    if (d.entry) {
+      const e=d.entry
+      add(results,'h2','QQQ · Entry profitability')
+      note(e.start+' – '+e.end+' · '+e.days+' sessions · '+e.candidates+' same-day verticals · '+e.slots+' quarter-hour decisions')
+      table(['Entry rule','Selected','Skipped','Nonprofit','Avg / trade','Avg / decision','Worst'],Object.entries(e.methods).map(([k,a])=>[
+        ({archive:'First eligible',reward:'20% reward floor',expectancy:'Floor + positive expectancy',history:'Plus prior outcomes'})[k],
+        a.trades,a.skips,a.failed,money(a.mean),money(a.per_slot),money(a.worst)]))
+      note(e.qualified+' candidates with sufficient prior history · '+e.unresolved+' missing closes · '+e.invalid+' invalid sessions')
+      note('Modeled expiration per spread. Skips count as $0 per decision. The last two rules compare expected profit per dollar at risk. Overlapping entries are not portfolio returns.')
+      note('Same-day QQQ research only · 60% minimum modeled POP · $500 loss cap · $0.65 commission and $0.01/share slippage per leg. Historical checks require 30 distinct cases across 20 earlier sessions.')
+    }
     exitPanel(d.retention)
     if (d.futures) {
       const f=d.futures
@@ -1398,19 +1409,22 @@
           loss>run.maxLoss || w?.meets===false) return
       const ratio=Number.isFinite(profit)?profit/loss:null
       if (ratio==null ? l.strategy!=='long_call' : ratio<Number(run.floor)/100) return
+      const entry=w?.profitability
       const risk=info?.guard?.reversal || info?.guard?.drop || info?.stability?.drop
       const reason=preview?'Stale quotes':policy?.research_mode?'Research only':
         !policy?'Scan policy unavailable':!Number.isFinite(ev)?'Expected P/L unavailable':
-        ev<=0?'Nonpositive expected P/L':risk?'Adverse reversal or falling POP':
-        !w?.meets || !Number.isFinite(ratio)?'Entry window unverified':null
+        data.symbol==='QQQ' && frame.ticket_refs && item.opportunity && !entry?'Entry costs unavailable':
+        entry?.reason || (entry?.risk>run.maxLoss?'Loss cap exceeded after costs':null) ||
+        (ev<=0?'Nonpositive expected P/L':risk?'Adverse reversal or falling POP':
+        !w?.meets || !Number.isFinite(ratio)?'Entry window unverified':null)
       const legs=item.opportunity?[l.short_quote,l.long_quote].map((q,j)=>
         (j?'Long ':'Short ')+q.contract.contract_symbol+' · '+money(q.bid)+' / '+money(q.ask)):[l.contract_symbol+' · Entry '+money(l.entry_price)]
-      rows.push({key:opportunityKey(item),rank:i+1,loss,profit,pop,ev,ratio,reason,legs,
+      rows.push({key:opportunityKey(item),rank:i+1,loss,profit,pop,ev,ratio,reason,legs,entry,
         name:label(l.strategy)+' · '+(item.opportunity?[l.short_quote.contract.strike,l.long_quote.contract.strike].join(' / '):l.strike),
         expiry:l.expiration,stable:info?.stability?.stable,difficulty:info?.management?.difficulty,
         fit:fit(info,run.style),worthless:l.worthless_probability})
     })
-    rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||a.rank-b.rank)
+    rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||(b.entry?.edge??0)-(a.entry?.edge??0)||a.rank-b.rank)
     const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
     points.push({time,price:data.underlying_price,preview,rows,futures:frame.index_futures,risk:frame.session_risk,
       observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
@@ -1432,9 +1446,10 @@
         ' · Max loss '+money(choice.loss))
       add(box,'p','Reward / risk '+percent(choice.ratio)+' vs '+run.floor+'% minimum'+
         (choice.difficulty==null?'':' · Difficulty '+choice.difficulty+'/100'))
+      if (choice.entry) add(box,'p','After entry costs · Expected '+money(choice.entry.ev)+' · Reward / risk '+percent(choice.entry.ratio)+' · Max loss '+money(choice.entry.risk))
       const alt=point.rows.find(r=>r!==choice&&!r.reason)
       add(box,'p',alt && choice.fit>alt.fit?'Better fit than #'+alt.rank+' on execution difficulty and modeled return.':
-        'First passing row in the scan order. Requires positive modeled P/L and no detected rapid POP drop or reversal.')
+        'Passing rows favor management fit, then modeled net return on risk. No detected rapid POP drop or reversal.')
       if (!blocked) button(box,'Inspect #'+choice.rank,()=>inspectCurrent(choice))
     }
     if (review?.source==='qwen' && !review.withheld) {
@@ -1641,7 +1656,9 @@
     }
     const leg=r=>r.item.opportunity||r.item
     const ordered=[...pool.values()].sort((a,b)=>Number(b.current)-Number(a.current)||
+      Number(!!a.info?.entry_window?.profitability?.reason)-Number(!!b.info?.entry_window?.profitability?.reason)||
       fit(b.info,run.style)-fit(a.info,run.style)||
+      (b.info?.entry_window?.profitability?.edge??0)-(a.info?.entry_window?.profitability?.edge??0)||
       leg(b).net_probability_of_profit-leg(a).net_probability_of_profit||
       (leg(b).expected_net_pnl??-Infinity)-(leg(a).expected_net_pnl??-Infinity)||b.count-a.count)
     run.rankedPicks=ordered
@@ -2260,6 +2277,19 @@
   }
   function entryView(parent,w) {
     if (!w) return
+    if (w.profitability) {
+      const p=w.profitability,h=p.history
+      const panel=add(parent,'details',null,'entryProfit')
+      add(panel,'summary','Entry profitability · '+(p.reason?'Wait · '+p.reason:'Clears cost screen')+' · '+money(p.ev)+' expected')
+      add(panel,'p','Maximum profit '+money(p.gain)+' · Maximum loss '+money(p.risk)+' · Reward / risk '+percent(p.ratio)+' · Expected return on risk '+percent(p.edge))
+      add(panel,'p','Opening costs '+money(p.cost)+' including '+money(p.fees)+' commissions and '+money(p.slippage)+' modeled slippage · Round trip estimate '+money(p.round_trip))
+      if (p.recovery!=null) add(panel,'p',p.recovery+' maximum wins to recover one maximum loss · Break-even failure rate '+percent(p.failure_limit)+' if every result reaches one extreme.')
+      if (h?.ready) add(panel,'p','Prior wins averaged '+percent(h.avg_win_fraction)+' of maximum gain. Nonprofits averaged '+percent(h.avg_loss_fraction)+' of maximum loss.')
+      if (h) add(panel,'p',h.n+' prior cases over '+h.days+' sessions · Nonprofit rate '+percent(h.failure)+' · '+
+        (h.ready?'Historical payoff scenario '+money(p.empirical):'Small sample · No history veto'))
+      else add(panel,'p',p.same_day?'No comparable settled history available':'Historical comparison limited to same-day expirations')
+      add(panel,'small','Same strategy, modeled POP band and payout range. Each prior session has equal weight. Historical scenarios include partial gains and losses. Scan quantities only, before ticket edits.')
+    }
     const box=add(parent,'details',null,'entryWindow')
     const title=add(box,'summary','Entry window · '+percent(w.ratio)+' reward / risk · ')
     entryLabel(title,w)
@@ -3421,6 +3451,7 @@
         if (w) {
           entryLabel(entry,w)
           add(entry,'small',' · '+percent(w.ratio))
+          if (w.profitability) add(entry,'small',w.profitability.reason?' · Wait':' · Net '+money(w.profitability.ev))
         }
       }
       if (tracked) {

@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.database.repositories.research import owner_key
 from app.analytics import management,entry_window
-from app.services import pop_history, qqq_guard, news_intel
+from app.services import pop_history, qqq_guard, news_intel, entry_study
 import sqlite3
 from app.services import ticket_broker, research_log, live_analysis, discovery_context, discovery_news, option_depth
 from app.services.session_preview import SessionPreviewService
@@ -159,6 +159,11 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 result.quality.underlying_observation.observed_at,result.underlying_price,entries)
                         except qqq_guard.ERRORS:
                             frame["review_unavailable"] = True
+                    if ticket_owner and symbol=="QQQ" and preview is None and deadline>time.time():
+                        try:
+                            await run_in_threadpool(entry_study.attach,pop_history.ROOT,details,result,params)
+                        except (ArithmeticError,ValueError,KeyError,TypeError,AttributeError,sqlite3.Error,OSError):
+                            frame["entry_unavailable"] = True
                     if with_analysis:
                         candidates = live_analysis.evidence(result)
                         names = {name for row in candidates for name in row.contracts}
@@ -171,6 +176,9 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
                         if preview is None and symbol=="QQQ":
+                            entries = [entry_study.brief(d) for d in details]
+                            if len(entries)==len(candidates) and any(entries):
+                                context["entry_profit"]=entries
                             if frame.get("news_summary"):
                                 context["public_news"] = news_intel.prompt(frame["news_summary"])
                             context["checks"] = [qqq_guard.brief(d["guard"]) for d in details if "guard" in d]

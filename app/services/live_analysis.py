@@ -80,6 +80,12 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and "entry_profit" in context:
+        extra += ("Entry_profit by original rank=[reward/risk, expected dollars after opening costs, "
+                  "max loss dollars after costs, veto reason, prior nonprofit rate, historical dollar "
+                  "scenario]. Prefer positive expectancy per risk within the selected management style. "
+                  "Avoid any vetoed row. Null historical fields mean insufficient evidence. "
+                  "Use support zero when all rows are vetoed. ")
     if context and "cushions" in context:
         extra += ("Two reported QQQ bear call cases contrasted a sustained cushion with a rally "
                   "through both strikes. For listed bear calls only, cushions=[rank, short strike "
@@ -171,6 +177,10 @@ async def analyze(rows, previous, *, stale=False, context=None):
                     from app.services.news_intel import advice
                     index = choice.preferred_rank-1
                     result["withheld"] = advice(context["public_news"],rows[index],context["checks"][index])
+            if context.get("entry_profit") and not result.get("withheld"):
+                entry=context["entry_profit"][choice.preferred_rank-1]
+                if entry and entry[3]:
+                    result["withheld"]=entry[3]
             if context.get("cushions"):
                 result["cushions"] = context["cushions"]
             if len(choice.notes)==len(rows) and all(n in NOTES for n in choice.notes):
