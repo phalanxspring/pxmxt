@@ -2137,11 +2137,64 @@
     }
     setTimeout(poll,5000)
   }
+  function sessionReport() {
+    const box=add(results,'details',null,'autoSession')
+    add(box,'summary','Automatic paper trading · Daily P/L')
+    const controls=add(box,'div')
+    const days=add(controls,'select')
+    days.setAttribute('aria-label','Paper session date')
+    const refresh=button(controls,'Refresh',()=>loadSession(days.value))
+    days.onchange=()=>loadSession(days.value)
+    const body=add(box,'div',null,'sessionBody')
+    let seq=0, timer
+    async function loadSession(day) {
+      const id=++seq,login=token
+      refresh.disabled=true
+      try {
+        const {report:r}=await privateRead('paper-session'+(day?'?day='+encodeURIComponent(day):''),null,AbortSignal.timeout(10000))
+        if (!body.isConnected || id!==seq || token!==login) return
+        const y=body.scrollTop
+        const offsets=Array.from(body.querySelectorAll('.panel'),scrollPosition)
+        body.replaceChildren()
+        days.replaceChildren()
+        for (const d of r.days) add(days,'option',d).value=d
+        if (r.day) days.value=r.day
+        add(body,'small',(r.enabled?'Scheduled':'Paused')+' · '+(r.qwen?'Qwen configured':'Model unavailable or paused')+' · Low maintenance · 0DTE · Simulation only')
+        add(body,'p','/NQ · Blocked pending verified futures option quotes. NDX uses PM-settled NDXP only.')
+        if (!r.day) return add(body,'p','Waiting for the first regular session scan.')
+        add(body,'h3',r.day+' · Realized paper P/L '+money(r.net))
+        add(body,'p','One contract per independent portfolio. Closed results include estimated fees and slippage. Open and unresolved positions are excluded. Win rate counts all closed trials, including break-even.')
+        table(['Ticker','Scans','Last scan','Data gaps'],r.scans,body)
+        table(['Ticker','Strategy','Eligible','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
+          r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.entries,x.active,x.unresolved,
+            [x.wins,x.losses,x.flat].join(' / '),percent(x.rate),money(x.net),x.last]),body)
+        add(body,'h3','Simulated positions · Latest first')
+        table(['Ticker','Strategy','Contracts','Entered','Entry cash','Net POP','EV','Target / stop','Last quote','Closed','Status','Net at last quote'],
+          r.trades.map(x=>[x.symbol,label(x.strategy),x.legs.map(([name,side])=>(side>0?'Buy ':'Sell ')+name).join(' / '),
+            stamp(new Date(x.entered*1000).toISOString()),money(x.cash),percent(x.pop),money(x.ev),
+            money(x.target)+' / '+money(-x.stop),x.marked?stamp(new Date(x.marked*1000).toISOString()):'—',
+            x.closed?stamp(new Date(x.closed*1000).toISOString()):'—',x.reason,money(x.net)]),body)
+        body.querySelectorAll('.panel').forEach((el,i)=>{if (offsets[i]) el.scrollTo(...offsets[i])})
+        body.scrollTop=y
+      } catch (e) {
+        if (id===seq && body.isConnected) body.textContent='Session report unavailable.'
+      } finally {
+        if (id===seq) {
+          refresh.disabled=false
+          clearTimeout(timer)
+          if (box.open && box.isConnected) timer=setTimeout(()=>{
+            if (box.isConnected && box.open && login===token) loadSession(days.selectedIndex>0?days.value:'')
+          },30000)
+        }
+      }
+    }
+    box.ontoggle=()=>{clearTimeout(timer);if(box.open) loadSession(days.value)}
+  }
   function orders(page=0,closed=false) {
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) periodReturns()
+      if (!fills) {sessionReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

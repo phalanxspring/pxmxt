@@ -160,6 +160,10 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/paper-session')) return Response.json({execution_allowed:false,report:{
+      days:['2026-12-16'],day:'2026-12-16',enabled:true,qwen:true,net:11.4,scans:[['QQQ',5,'reviewed',0]],
+      rows:[{symbol:'QQQ',strategy:'bear_call',eligible:4,entries:1,active:0,unresolved:0,wins:1,losses:0,flat:0,net:11.4,rate:1,last:'entered'}],
+      trades:[]}})
     if (url.startsWith('/dashboard/discovery-bars?')) {
       const symbol=new URL(url,location.href).searchParams.get('symbol')
       return Response.json({symbol,bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
@@ -410,6 +414,10 @@
     for(let i=0;i<20 && report.textContent.includes('Loading');i++) await tick()
     check(report.textContent.includes('$17.40') && report.textContent.includes('-$30.00') &&
       report.textContent.includes('1 unresolved') && report.querySelectorAll('input[type=date]').length===2,'separate period returns '+report.textContent.slice(0,180))
+    const paperDay=get('results').querySelector('.autoSession')
+    paperDay.open=true
+    for (let i=0;i<15 && !paperDay.textContent.includes('$11.40');i++) await tick()
+    check(paperDay.textContent.includes('Realized paper P/L $11.40') && paperDay.textContent.includes('100.00%') && locked(),'automatic paper daily results')
     layout('orders')
     nav('Fills')
     await tick()

@@ -409,3 +409,10 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
     from app.services.discovery_chart import recent
     return JSONResponse(dict(symbol=symbol,bars=recent(symbol),execution_allowed=False),
                         headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/paper-session")
+def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$")):
+    from app.services import session_paper
+    return JSONResponse(dict(execution_allowed=False,report=session_paper.report(session_paper.ROOT,day)),
+                        headers={"Cache-Control":"private, no-store"})

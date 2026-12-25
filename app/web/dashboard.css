@@ -755,3 +755,8 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .mathDesk table{width:100%;min-width:0;font:13px/1.5 monospace;font-variant-numeric:tabular-nums}
 .mathDesk td{padding:5px 2px;white-space:normal;border-bottom:1px solid #502428}
 .mathDesk pre{max-height:32vh;overflow:auto;white-space:pre-wrap;color:#f6b5b7;background:#050505;padding:8px}
+.autoSession{border:1px solid #72333a;background:#100a0b;padding:12px;margin:12px 0}
+.autoSession summary{font-weight:700;color:#ff8186;cursor:pointer}
+.autoSession select,.autoSession button{margin:12px 8px 8px 0}
+.sessionBody{max-height:62vh;overflow:auto;overscroll-behavior:contain}
+.sessionBody .panel{max-height:38vh;overflow:auto}

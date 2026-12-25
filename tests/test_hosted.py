@@ -96,3 +96,17 @@ def test_chart_boundary(public,monkeypatch):
     response=public.get(path)
     assert response.json()==dict(bars=[[1000,1,2,1,2,10]],execution_allowed=False,symbol="QQQ")
     assert "no-store" in response.headers["cache-control"]
+
+
+def test_paper_session_boundary(public,monkeypatch):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path="/dashboard/paper-session"
+    assert public.get(path).status_code==401
+    assert public.post(path,json={}).status_code==405
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"report",lambda root,day:{"entries":0})
+    response=public.get(path)
+    assert response.json()==dict(execution_allowed=False,report={"entries":0})
+    assert "no-store" in response.headers["cache-control"]

@@ -1,0 +1,21 @@
+# Unattended paper study
+
+The hosted server starts three tasks with its lifespan. One watches open trials. The others independently evaluate scheduled QQQ and NDX snapshots during NYSE regular hours, including early closes. These are independent one-contract experiments, not a funded portfolio or a brokerage simulation of assignment or margin. No live order interface is called. The paired owner's report is under Paper orders → Automatic paper trading → Daily P/L. While open it refreshes every 30 seconds. It also supports the most recent 90 recorded session dates.
+
+## Eligibility
+
+QQQ uses the existing five-minute research sample. NDX requests one same-day chain for $NDX per eligible five-minute slot and only considers verified NDXP PM contracts. AM settlement, malformed identities, delayed chains, missing fresh prices, and insufficient size are excluded. /NQ is unavailable until verified futures-option quotes can be sourced. No proxy is substituted. No scan after 20 minutes before the close. Each slot is claimed before requesting data and is not retried across restart.
+
+The worker screens four verticals and four standalone strategies. Naked calls cannot open. Short puts must satisfy the same bounded risk cap. Sampled contract size must be at least one on both sides, quoted spread no more than 15% of midpoint, age at most 15 seconds and leg skew within two seconds. Net modeled risk is capped at $500 per simulated position. Modeled net POP must be at least 60% and finite maximum reward at least 20% of risk.
+
+The research estimator uses a common arithmetic mean IV across legs, zero carry, lognormal terminal probabilities and the scheduled close. Per leg, charge $0.65 commission and $1 modeled slippage each way on top of crossing displayed prices. EV may be negative for exploratory comparisons. The deterministic shortlist uses 70% net POP and 30% tanh of EV over risk. Qwen receives only aggregate metrics, ticker and previous completed session summaries by strategy, up to 20 prior trading dates. It classifies candidates for study. A missing model verdict blocks new entries, never the independent exit task. The model is not retrained. A fresh verdict and the original displayed prices simulate the opening, without claiming a later executable fill.
+
+## Management
+
+The independent watcher checks up to 32 open option legs per quote batch, no more than one batch per 15 seconds, while signed out too. Exits use post-entry quotes. Take profit at 30% of maximum gain, or 30% of modeled risk on uncapped long calls. Stop at 25% of risk. Begin closing 15 minutes before regular close. These are sampled triggers, not guaranteed prices. A gap may skip the stop. No usable price through close means unresolved, excluded from realized net and win rate. The database retains the last usable mark, opening terms, timestamps and outcome. Open and unresolved marks are not realized.
+
+Storage is separate from existing receipts in automatic-paper-v1.sqlite under the local research directory. The enabled research marker and a 5 GiB free-space reserve govern new scans. A pause-auto-paper file in that directory blocks new entries while exits continue. The pause-ai marker also prevents new model selections. No separate service restart is required to pause entries.
+
+## Interpreting results
+
+The report groups all closed outcomes including break-even in the win-rate denominator. Review coverage, missed data and trades per strategy alongside net dollars. These rates characterize the selected samples only. The total is a sum across independent experiments, without combined margin or correlated exposure limits. A no-match row is not a loss. Live quotes, chain formats, model availability and the exchange calendar determine actual coverage.
