@@ -238,3 +238,5 @@ L.361–580 follow-up implements boosted residual trees and excess-tail fitting.
 
 ## L.581–820
 Verify Basic SIP access after private setup and actual Schwab market-hours entitlement. Measure classification coverage, Qwen audit recovery and independent net outcomes. No verified full-depth historical options or signed CME tape. Equity estimates cannot clear signed contract requirements.
+
+Alpaca authentication and both boundary dates verified. Completion of all scheduled windows, Qwen reviews and market-hours Schwab entitlement remain separate checks. The updated per-feed window cap is 600,000 events. Larger windows remain incomplete.

@@ -29,21 +29,21 @@ def headers(path):
     return {"APCA-API-KEY-ID":pair["key"],"APCA-API-SECRET-KEY":pair["secret"]}
 
 
-def events(client,kind,start,end):
+def pages(client,kind,start,end):
     if kind not in ("trades","quotes"):
         raise ValueError("Invalid event type")
     params = dict(start=start.isoformat(),end=end.isoformat(),limit=10000,feed="sip",sort="asc")
-    result, seen = [],set()
-    for _ in range(12):
+    seen = set()
+    for _ in range(60):
         r = client.get("https://data.alpaca.markets/v2/stocks/QQQ/"+kind,params=params)
         r.raise_for_status()
         page = r.json()
         if page["symbol"]!="QQQ" or not isinstance(page[kind],list) or len(page[kind])>10000:
             raise ValueError("Invalid feed")
-        result.extend(page[kind])
+        yield from page[kind]
         token = page.get("next_page_token")
         if token is None:
-            return result
+            return
         if not token or token in seen:
             raise ValueError("Pagination loop")
         seen.add(token)
@@ -52,14 +52,20 @@ def events(client,kind,start,end):
     raise ValueError("Incomplete window")
 
 
+def events(client,kind,start,end):
+    return list(pages(client,kind,start,end))
+
+
 def fetch(start,end):
     if end>datetime.now(timezone.utc)-timedelta(minutes=16):
         raise ValueError("Historical SIP only")
     with httpx.Client(headers=headers(KEYS),timeout=12,trust_env=False,follow_redirects=False) as client:
-        trades = events(client,"trades",start,end)
-        time.sleep(.4)
-        quotes = events(client,"quotes",start,end)
-    return qqq_flow.historical(trades,quotes,int(start.timestamp())*10**9,int(end.timestamp())*10**9)
+        quotes = pages(client,"quotes",start,end)
+        def delayed():
+            time.sleep(.4)
+            yield from pages(client,"trades",start,end)
+        trades = delayed()
+        return qqq_flow.historical(trades,quotes,int(start.timestamp())*10**9,int(end.timestamp())*10**9)
 
 
 def ledger(root):
@@ -81,7 +87,8 @@ def step(root,now,lookup=fetch):
     if not end:
         return 300
     with closing(ledger(root)) as db:
-        done = dict(db.execute("SELECT stamp,tries FROM windows WHERE body IS NULL"))
+        done = dict(db.execute("""SELECT stamp,CASE WHEN state='invalid or incomplete' THEN 0
+                                ELSE tries END FROM windows WHERE body IS NULL"""))
         complete = {r[0] for r in db.execute("SELECT stamp FROM windows WHERE body IS NOT NULL")}
         for day,session in sorted(history.days(end).items(),reverse=True):
             for offset in (60,150,270,330):
@@ -90,7 +97,7 @@ def step(root,now,lookup=fetch):
                 if stop>=session.market_close or stamp in complete or done.get(stamp,0)>=3:
                     continue
                 tries = done.get(stamp,0)+1
-                body, state, delay = None,"invalid or incomplete",60
+                body, state, delay = None,"invalid or incomplete v2",60
                 try:
                     body = history.encode(lookup(stop-timedelta(minutes=5),stop))
                     state,delay = "complete",10

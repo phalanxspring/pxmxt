@@ -164,3 +164,22 @@ def test_directional_diagnostic_only(tmp_path):
     result=h.report(tmp_path)
     assert result["validation"]==dict(days=1,observations=1,hits=1)
     assert result["paired"] is None
+
+
+def test_busy_window_and_new_limit(monkeypatch):
+    monkeypatch.setattr(h.time,"sleep",lambda x:None)
+    def handler(req):
+        i=int(req.url.params.get("page_token","0"))
+        token=str(i+1) if i<12 or "quotes" in req.url.path else None
+        return httpx.Response(200,json=dict(symbol="QQQ",trades=[i],quotes=[i],next_page_token=token))
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert list(h.pages(client,"trades",AT,AT+timedelta(minutes=5)))==list(range(13))
+        with pytest.raises(ValueError,match="Incomplete"):
+            list(h.pages(client,"quotes",AT,AT+timedelta(minutes=5)))
+
+
+def test_invalid_quote_does_not_reuse_previous_touch():
+    quotes=[dict(t=BASE+str(i)+"Z",bp=10,ap=p,bs=10,**{"as":5}) for i,p in [(1,11),(2,10)]]
+    trades=[dict(t=BASE+"3Z",p=11,x="Q",s=100,i=1)]
+    m=q.historical(iter(trades),iter(quotes),T*10**9,(T+1)*10**9)
+    assert m["unknown"]==100 and m["invalid"]==1 and m["book"]["updates"]==1

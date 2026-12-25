@@ -1,4 +1,5 @@
 """QQQ equity events only. No broker-confirmed aggressor side is assumed."""
+from array import array
 from bisect import bisect_left
 from datetime import datetime
 import math
@@ -22,7 +23,11 @@ def depth(points):
         return None
     ofi = replenish = 0
     previous = None
+    count = 0
     for point in points:
+        if not count:
+            opening = sum(point[-2:])
+        count += 1
         at,bid,ask,b,a = point
         if not positive(*point) or bid>=ask:
             raise ValueError("Invalid book")
@@ -33,9 +38,11 @@ def depth(points):
             ofi += b*(bid>=p)-x*(bid<=p)-a*(ask<=q)+y*(ask>=q)
             replenish += max(0,b-x)*(bid==p)+max(0,a-y)*(ask==q)
         previous = point
-    return dict(imbalance=round((b-a)/(b+a),4),ofi=ofi if len(points)>1 else None,
-                replenished=replenish,withdrawal=round(1-(a+b)/sum(points[0][-2:]),4),
-                spread=round(ask-bid,5),updates=len(points))
+    if not count:
+        return None
+    return dict(imbalance=round((b-a)/(b+a),4),ofi=ofi if count>1 else None,
+                replenished=replenish,withdrawal=round(1-(a+b)/opening,4),
+                spread=round(ask-bid,5),updates=count)
 
 
 def clustering(times, start, end):
@@ -66,18 +73,23 @@ def historical(trades, quotes, start, end):
     """One complete SIP window [start,end) UTC nanoseconds. Classify at touch only."""
     if end<=start:
         raise ValueError("Invalid window")
-    book, stamps, times = [], [], []
-    for q in quotes:
-        t = nanos(q["t"])
-        if start<=t<end:
-            if stamps and t<stamps[-1]:
-                raise ValueError("Unsorted quotes")
-            stamps.append(t)
-            book.append((t/1e9,q["bp"],q["ap"],q["bs"],q["as"]))
-    if not book:
-        raise ValueError("Missing quotes")
-    valid = [p for p in book if positive(*p) and p[1]<p[2]]
-    if not valid:
+    stamps, bids, asks = array("q"), array("d"), array("d")
+    times = []
+    def levels():
+        for q in quotes:
+            t = nanos(q["t"])
+            if start<=t<end:
+                if stamps and t<stamps[-1]:
+                    raise ValueError("Unsorted quotes")
+                stamps.append(t)
+                point = (t/1e9,q["bp"],q["ap"],q["bs"],q["as"])
+                valid = positive(*point) and point[1]<point[2]
+                bids.append(point[1] if valid else 0)
+                asks.append(point[2] if valid else 0)
+                if valid:
+                    yield point
+    summary = depth(levels())
+    if not summary:
         raise ValueError("No valid book")
     buy = sell = unknown = running = signed = 0
     buckets, seen, prices = [],set(),[]
@@ -88,6 +100,8 @@ def historical(trades, quotes, start, end):
         ident = (r["x"],r["i"],t)
         if ident in seen or times and t<times[-1]:
             raise ValueError("Duplicate or unsorted trades")
+        if times and t!=times[-1]:
+            seen.clear()
         seen.add(ident)
         p,s = r["p"],r["s"]
         if not positive(p,s) or type(s) is not int or s>10000000:
@@ -97,8 +111,8 @@ def historical(trades, quotes, start, end):
         i = bisect_left(stamps,t)-1
         side = 0
         if i>=0 and t-stamps[i]<=10**9 and set(r.get("c") or []) <= {"@","I","F"}:
-            _,bid,ask,b,a = book[i]
-            if positive(bid,ask,b,a) and bid<ask:
+            bid,ask = bids[i],asks[i]
+            if bid<ask:
                 side = 1 if p==ask else -1 if p==bid else 0
         buy += s*(side==1)
         sell += s*(side==-1)
@@ -117,7 +131,7 @@ def historical(trades, quotes, start, end):
     coverage = (buy+sell)/(buy+sell+unknown)
     move = prices[-1]/prices[0]-1
     pressure = (buy-sell)/(buy+sell) if coverage>=.6 else None
-    return dict(trades=len(times),quotes=len(book),book=depth(valid),invalid=len(book)-len(valid),
+    return dict(trades=len(times),quotes=len(stamps),book=summary,invalid=len(stamps)-summary["updates"],
                 coverage=round(coverage,4),unknown=unknown,delta=buy-sell,pressure=pressure,
                 buckets=len(buckets),vpin=sum(buckets)/len(buckets) if len(buckets)>=5 and coverage>=.6 else None,
                 hawkes=clustering(times,start,end),move=move,
