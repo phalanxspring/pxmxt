@@ -540,3 +540,7 @@ Base 22701de. Isolated regression 19224 passed, 25 subtests passed, 2 warnings, 
 ## 2026-12-25 Matched QQQ comparison dashboard
 
 Base b73fa0c. Full isolated regression 19226 passed, 25 subtests passed, two warnings, exit 0. Focused API and calculation suite 16 passed. Firefox comparison checks passed at 320, 768 and 1280 pixels. Both JS syntax checks and Git diff check passed. Synthetic 252-session aggregation reconciled 157248 candidate outcomes in 0.659 seconds. Evidence under ~/Downloads/QQQ-comparison. Hosted ledger not yet populated. Forward data verification pending.
+
+## 2026-12-25 L.1121–1250 managed QQQ research increment
+
+Base e723f83. Full isolated pytest 19233 passed, 25 subtests passed, 2 warnings, exit 0. Focused suite 40 passed. Firefox 320, 768 and 1280 passed. JavaScript syntax and diff checks passed. Local synthetic 120-session 14400-candidate replay confirmed no promotion under identical outcomes. Evidence in ~/Downloads/L1121. Regular-session quote coverage, live model throughput, observed portfolio performance and calibrated thresholds remain unverified.

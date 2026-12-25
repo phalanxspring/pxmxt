@@ -2171,6 +2171,45 @@
       ['control','Control','#ff444d','8 4','up'],
       ['challenger','Challenger','#de7176','2 5','down']
     ]
+    function managed(r) {
+      const panel=add(body,'details',null,'autoSession managedStudy')
+      add(panel,'summary','Managed QQQ portfolios · Execution and learning')
+      const groups=r.managed?.groups
+      if (!groups?.all) return add(panel,'p',r.managed_unavailable?'Managed study unavailable.':'Waiting for synchronized QQQ decisions in this period.')
+      const select=add(panel,'select')
+      select.setAttribute('aria-label','Managed strategy')
+      for (const key of Object.keys(groups)) add(select,'option',key==='all'?'All strategies':label(key)).value=key
+      if (Object.hasOwn(groups,comparisonRange.managed)) select.value=comparisonRange.managed
+      const out=add(panel,'div')
+      function draw() {
+        out.replaceChildren()
+        const g=groups[select.value],l=g.learning,saved=r.managed.latest
+        add(out,'p',g.cases+' candidates · '+g.matched+' matched outcomes · '+l.days+' paired days · '+g.memory+' with prior examples')
+        add(out,'small','Separate one-contract portfolios. Each waits for all three decisions before seeking a fresh fill. Closed P/L excludes open and unresolved trades.')
+        const series=g.arms.flatMap((a,i)=>a.points.length?[{name:label(a.arm),color:arms[i][2],dash:arms[i][3],style:arms[i][4],
+          points:a.points.map(([d,v])=>[Date.parse(d),v])}]:[])
+        if (series.length) chart(add(out,'div',null,'plots'),series,
+          Math.min(...series.map(s=>s.points[0][0])),Math.max(...series.map(s=>s.points.at(-1)[0])))
+        table(['Portfolio','Closed','Net','Win rate','Avg / trade','Last 20 days','Drawdown','Profit factor','Mean / SD'],
+          g.arms.map(a=>[label(a.arm),a.trades,money(a.net),percent(a.rate),money(a.average),money(a.rolling),money(a.drawdown),a.factor??'—',a.adjusted??'—']),out)
+        table(['Portfolio','Skipped','Loss avoided','Profit missed','Entry and exit states','Exits'],
+          g.arms.map(a=>[label(a.arm),a.states.skip||0,money(a.avoided),money(a.missed),
+            ...[a.states,a.exits].map(m=>Object.entries(m).map(([k,v])=>label(k)+' × '+v).join(' · ')||'—')]),out)
+        add(out,'small','Avoided losses and missed profits use another portfolio’s closed result on the same candidate. They are excluded from net P/L.')
+        add(out,'h3','Shadow learning · Matched days')
+        add(out,'p',Object.entries(g.regimes).map(([k,v])=>label(k)+' × '+v).join(' · '))
+        const band=x=>x.low==null?'—':money(x.low)+' to '+money(x.high)
+        table(['Difference','Days','Mean / day','Adjusted interval','Est. days for $5 edge'],
+          l.intervals.map(x=>[label(x.left)+' − '+label(x.right),x.days,money(x.mean),band(x),x.needed??'—']),out)
+        add(out,'p','Walk-forward vs equal weights · '+l.walk.days+' days · Mean '+money(l.walk.mean)+' · Interval '+band(l.walk))
+        const latest=saved?.models[select.value]
+        if (latest) add(out,'p','Last closed study · '+saved.day+' · '+latest.status+' · '+Object.entries(latest.weights).map(([k,v])=>label(k)+' '+percent(v)).join(' · '))
+        add(out,'small','Exploratory only. Intervals assume independent days. The rolling study uses up to 120 recorded dates and never changes orders or live rankings.')
+      }
+      select.onchange=()=>{comparisonRange.managed=select.value;draw()}
+      panel.ontoggle=()=>{comparisonRange.expanded=panel.open;if(panel.open)draw()}
+      panel.open=!!comparisonRange.expanded
+    }
     function render(r) {
       const y=body.scrollTop,offsets=Array.from(body.querySelectorAll('.panel'),scrollPosition)
       body.replaceChildren()
@@ -2178,7 +2217,11 @@
       status.textContent=r.start+' – '+r.end+' ET · '+c.scans+' scans · '+(r.groups.all?.matched||0)+' matched candidates'
       add(body,'p',c.pending+' pending · '+c.unpriced+' unpriced · '+c.missing_control+' missing control · '+
         c.missing_challenger+' missing challenger · '+c.invalid+' invalid')
-      if (!r.groups.all) return add(body,'p','No fully priced three-way matches in this period. Try a wider range.')
+      if (!r.groups.all) {
+        add(body,'p','No fully priced three-way matches in this period. Try a wider range.')
+        return managed(r)
+      }
+      add(body,'h3','Fixed-horizon comparison')
       const styles=Object.keys(r.groups).filter(k=>k!=='all').sort()
       const control=add(body,'div',null,'pairFilter')
       add(control,'h3','Cumulative net P/L')
@@ -2215,6 +2258,7 @@
         })]),body)
       add(body,'p','Primary uses flow reliability cautions. Control omits them. Challenger tests direction in isolation.')
       add(body,'small','Independent simulations using the next two five-minute snapshots, after estimated costs. Skips add $0 and are excluded from win rates. Flat trades count. Separate from managed paper P/L.')
+      managed(r)
       body.querySelectorAll('.panel').forEach((el,i)=>{if(offsets[i]) el.scrollTo(...offsets[i])})
       body.scrollTop=y
     }

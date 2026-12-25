@@ -34,3 +34,4 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 - [19-execution-research.md](19-execution-research.md)
 - [20-automatic-paper.md](20-automatic-paper.md)
 - [21-qqq-flow-comparison.md](21-qqq-flow-comparison.md)
+- [22-managed-qqq-study.md](22-managed-qqq-study.md)

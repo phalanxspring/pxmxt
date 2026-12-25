@@ -422,3 +422,5 @@ Qwen live Discovery comparisons and automatic paper reviews now use prior same-d
 L.1041–1120 adds QQQ flow-quality context, controlled paper comparisons and historical calibration. See document 21 for definitions and prospective checks. Prioritize low maintenance with Qwen 14B. Keep live execution disabled.
 
 Paper orders includes the three-way QQQ comparison chart, period and strategy filters, matched net results, win rates and coverage gaps. See document 21 for denominator and pricing rules.
+
+L.1121–1250 adds isolated managed QQQ comparisons, prior-session cautionary memory and shadow weighting. See document 22. Preserve the original paper and fixed-horizon ledgers. Verify actual decision freshness and quote coverage during regular hours.

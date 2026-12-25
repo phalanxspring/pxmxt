@@ -277,3 +277,97 @@ def test_qqq_shadow_cannot_override_primary(tmp_path,monkeypatch):
     with closing(p.ledger(tmp_path)) as db:
         assert not db.execute("select 1 from signals").fetchone()
     assert flow_pairs.report(tmp_path)["pending"]==1
+
+
+def study_start(root,choices=("include","skip","include"),delay=0):
+    from app.services import managed_study as m
+    (root/"enabled").touch()
+    with closing(p.ledger(root)):
+        pass
+    m.start(root,SESSION,int(T)//300,{"bear_call":candidate()},
+            tuple({"bear_call":choice} for choice in choices),"flat",T+delay,{})
+
+
+def test_managed_arms_identical_prices_and_separate_records(tmp_path):
+    from app.services import managed_study as m,paper_stream
+    from datetime import datetime,timezone
+    study_start(tmp_path)
+    study_start(tmp_path)
+    assert paper_stream.desired(tmp_path,T)==(A,B)
+    p.watch(tmp_path,T+1,lambda names:quotes(T+1,1.30),lambda:T+1)
+    p.event(tmp_path,quotes(T+2,1.1),T+2,"stream")
+    p.event(tmp_path,quotes(T+3,1.5),T+3,"stream")
+    report=m.report(tmp_path,DAY,DAY)["groups"]["all"]
+    assert report["matched"]==1 and report["learning"]["days"]==1
+    a,b,c=report["arms"]
+    assert a["net"]==c["net"]==-28.6 and a["exits"]=={"profit target":1}
+    assert b["avoided"]==28.6 and b["rate"] is None
+    assert not p.report(tmp_path)["trades"]
+    assert not paper_stream.desired(tmp_path,T+4)
+    assert m.step(tmp_path,datetime.fromtimestamp(END+60,timezone.utc))==30
+    assert m.step(tmp_path,datetime.fromtimestamp(END+61,timezone.utc))==600
+    assert m.report(tmp_path,DAY,DAY)["latest"]["day"]==str(DAY)
+
+
+def test_managed_expiry_and_missing_exit(tmp_path):
+    from app.services import managed_study as m
+    study_start(tmp_path)
+    p.event(tmp_path,quotes(T+1,1.30),T+1,"stream")
+    p.watch(tmp_path,END)
+    r=m.report(tmp_path,DAY,DAY)["groups"]["all"]
+    assert r["matched"]==0 and r["arms"][0]["states"]=={"unresolved":1}
+    assert r["arms"][1]["missed"]==0
+    late=tmp_path/"late"
+    late.mkdir()
+    study_start(late,delay=16)
+    assert m.report(late,DAY,DAY)["groups"]["all"]["arms"][0]["states"]=={"expired":1}
+
+
+def test_prior_memory_and_cutoff(tmp_path):
+    from app.services import managed_study as m
+    from app.services import qqq_history
+    import sqlite3
+    study_start(tmp_path)
+    with closing(sqlite3.connect(tmp_path/qqq_history.FILE)) as db,db:
+        db.execute("create table sessions(symbol,day,close)")
+        db.execute("insert into sessions values('QQQ','2026-12-15',600)")
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        for i,d in enumerate((10,10,11,11,14,17)):
+            day=f"2026-12-{d}"
+            db.execute("insert into cases select ?,?,style,regime,signature,memory,states from cases where slot=?",
+                       (i,day,int(T)//300))
+            db.execute("insert into trials values(?,?,?,?,?,?,?,?,?,?)",
+                       (day,"primary","bear_call",i,1,"{}",2,10 if d<16 else 500,2,"profit target"))
+    regime,memory=m.retrieve(tmp_path,SESSION,int(T)//300,{"bear_call":candidate()})
+    assert regime=="flat" and memory["bear_call"]["mean_net"]==10
+    assert not m.retrieve(tmp_path,SESSION,int(T)//300+40,{"bear_call":candidate()})[1]
+
+
+def test_managed_budget_is_bounded(tmp_path):
+    from app.services import managed_study as m
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        for i in range(5):
+            terms=p.encode({"legs":[[f"book{i}",1],[f"leg{i}",-1]]})
+            db.execute("insert into trials values(?,?,?,?,?,?,NULL,NULL,NULL,NULL)",
+                       (str(DAY),"control",str(i),0,T,terms))
+    study_start(tmp_path)
+    assert m.report(tmp_path,DAY,DAY)["groups"]["all"]["arms"][0]["states"]=={"capacity":1}
+    with closing(p.ledger(tmp_path)) as db,db:
+        for i in range(11):
+            terms=p.encode({"legs":[[f"regular{i}",1],[f"active{i}",-1]]})
+            db.execute("insert into trials values(?,?,?,?,?,?,NULL,NULL,NULL,NULL)",
+                       (str(DAY),"QQQ",str(i),0,T,terms))
+        assert len(p.names_for(db,str(DAY),tmp_path))==32
+        assert len(p.names_for(db,str(DAY)))==22
+
+
+def test_managed_busy_and_remaining_arm(tmp_path):
+    from app.services import managed_study as m
+    study_start(tmp_path)
+    p.event(tmp_path,quotes(T+1,1.30),T+1,"stream")
+    x=dict(candidate(),oldest=T+300)
+    m.start(tmp_path,SESSION,int(T)//300+1,{"bear_call":x},
+            ({"bear_call":"include"},)*3,"flat",T+300,{})
+    arms=m.report(tmp_path,DAY,DAY)["groups"]["all"]["arms"]
+    assert arms[0]["states"]=={"open":1,"busy":1}
+    assert arms[1]["states"]=={"skip":1,"pending":1}

@@ -12,7 +12,7 @@ def desired(root,now):
     if not session or not (root/paper.FILE).exists():
         return ()
     with closing(paper.read(root/paper.FILE)) as db:
-        names=paper.names_for(db,str(session.session_date))
+        names=paper.names_for(db,str(session.session_date),root)
     if len(names)>32:
         return ()
     for name in names:

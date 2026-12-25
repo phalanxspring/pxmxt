@@ -24,8 +24,11 @@ FILE="automatic-paper-v1.sqlite"
 LOG=logging.getLogger(__name__)
 
 
-def ledger(root):
-    path=root/FILE
+STUDY="qqq-managed-v1.sqlite"
+
+
+def ledger(root,filename=FILE):
+    path=root/filename
     os.close(os.open(path,os.O_CREAT|os.O_WRONLY,0o600))
     db=sqlite3.connect(path,timeout=2)
     db.executescript("""
@@ -175,6 +178,13 @@ async def scan(root,symbol,session,slot):
                     "EV includes cost. Prior rows are strategy, closed trials, wins and mean net dollars. "
                     "Small samples are uncertain. Never authorize real trades." + (fill_history.GUIDE if history else ""))
                 payload=dict(ticker=symbol,metrics=metrics,prior=prior(db,day,symbol),execution_history=history)
+                regime="unknown"
+                if symbol=="QQQ":
+                    from app.services import managed_study
+                    regime,memory=await asyncio.to_thread(managed_study.retrieve,root,session,slot,best)
+                    if memory:
+                        payload["matched_prior"]=memory
+                        instruction+=managed_study.GUIDE
                 fields={k:ai.option(["include","skip"]) for k in best}
                 if symbol=="QQQ":
                     from app.services import flow_context,flow_stream
@@ -191,7 +201,10 @@ async def scan(root,symbol,session,slot):
         finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp())
         if context and answers:
             from app.services import flow_pairs
-            await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)
+            pair=await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)
+            if pair:
+                await asyncio.to_thread(managed_study.start,root,session,slot,best,(answers,*pair),
+                                        regime,time.time(),payload.get("matched_prior",{}))
 
 
 def fetch_books(names):
@@ -215,8 +228,17 @@ def active(db,day):
         UNION ALL SELECT terms FROM signals WHERE day=? AND state='pending'""",(day,day)).fetchall()
 
 
-def names_for(db,day):
-    return sorted({n for raw, in active(db,day) for n,_ in json.loads(raw)["legs"]})
+def names_for(db,day,root=None):
+    names={n for raw, in active(db,day) for n,_ in json.loads(raw)["legs"]}
+    if root and (root/STUDY).is_file():
+        try:
+            with closing(read(root/STUDY)) as study:
+                extra={n for raw, in active(study,day) for n,_ in json.loads(raw)["legs"]}
+            if len(names|extra)<=32:
+                names.update(extra)
+        except (OSError,sqlite3.Error,KeyError,TypeError,ValueError):
+            LOG.warning("Managed study quote selection unavailable")
+    return sorted(names)
 
 
 def books_for(x,raw,now,stream):
@@ -253,9 +275,15 @@ def event(root,raw,now,source):
         return
     day=str(session.session_date)
     end=session.market_close.timestamp()
+    apply_event(root,raw,now,source,day,end,FILE)
+    if (root/STUDY).is_file():
+        apply_event(root,raw,now,source,day,end,STUDY)
+
+
+def apply_event(root,raw,now,source,day,end,filename):
     stream=source=="stream"
     skew=.25 if stream else 2
-    with closing(ledger(root)) as db,db:
+    with closing(ledger(root,filename)) as db,db:
         db.execute("BEGIN IMMEDIATE")
         pending=db.execute("""SELECT rowid,symbol,style,slot,decided,terms FROM signals
             WHERE day=? AND state='pending'""",(day,)).fetchall()
@@ -308,18 +336,28 @@ def event(root,raw,now,source):
                 WHERE rowid=? AND reason IS NULL""",(encode(x),now,net,now if reason else None,reason,key))
 
 
+def expire(db,day,now,session):
+    with db:
+        db.execute("""UPDATE trials SET reason='unresolved' WHERE reason IS NULL
+            AND (day<? OR (day=? AND ?))""",(day,day,session is None))
+        db.execute("""UPDATE signals SET state='expired signal' WHERE state='pending'
+            AND (day<? OR decided<? OR ?)""",(day,now-15,session is None))
+
+
 def watch(root,now,fetch=fetch_books,clock=time.time):
     session=session_at(now)
     day=str(exchange_date(datetime.fromtimestamp(now,timezone.utc)))
     with closing(ledger(root)) as db:
-        with db:
-            db.execute("""UPDATE trials SET reason='unresolved' WHERE reason IS NULL
-                AND (day<? OR (day=? AND ?))""",(day,day,session is None))
-            db.execute("""UPDATE signals SET state='expired signal' WHERE state='pending'
-                AND (day<? OR decided<? OR ?)""",(day,now-15,session is None))
+        expire(db,day,now,session)
+        if (root/STUDY).is_file():
+            try:
+                with closing(ledger(root,STUDY)) as study:
+                    expire(study,day,now,session)
+            except (OSError,sqlite3.Error):
+                LOG.warning("Managed expiry unavailable")
         if not session:
             return
-        names=names_for(db,day)
+        names=names_for(db,day,root)
         if not names or len(names)>32:
             return
         with db:

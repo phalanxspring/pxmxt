@@ -164,7 +164,12 @@
       const params=new URL(url,'https://example.invalid').searchParams
       const arm=net=>({net,trades:1,skips:0,wins:1,losses:0,flat:0,rate:1,average:net,points:[['2026-12-15',1],['2026-12-16',net]]})
       const group={matched:1,primary:arm(13),control:arm(7),challenger:arm(12)}
-      return Response.json({execution_allowed:false,comparison:{start:params.get('start'),end:params.get('end'),
+      const managedExample={cases:3,matched:2,memory:0,regimes:{flat:3},arms:['primary','control','challenger'].map((k,i)=>({
+        ...arm(10+i),arm:k,rolling:10+i,drawdown:0,states:{closed:1},exits:{'profit target':1},missed:0,avoided:0})),
+        learning:{days:1,walk:{days:0,low:null},intervals:[]}}
+      const managed={groups:{all:managedExample,bear_call:managedExample},
+        latest:{day:'2026-12-16',models:{all:{status:'collecting',weights:{primary:.333}}}}}
+      return Response.json({execution_allowed:false,comparison:{managed,start:params.get('start'),end:params.get('end'),
         coverage:{scans:2,pending:0,unpriced:0,missing_control:0,missing_challenger:1,invalid:0},
         groups:params.get('start')===params.get('end')?{}:{all:group,bear_call:{...group,primary:arm(9)}}}})
     }
@@ -435,7 +440,14 @@
     strategy.value='bear_call'
     strategy.dispatchEvent(new Event('change'))
     check(comparison.querySelector('.plots').textContent.includes('$9.00'),'comparison filter')
+    const study=comparison.querySelector('.managedStudy')
+    study.open=true
+    for(let i=0;i<20 && !study.querySelector('svg');i++) await tick()
+    check(study.querySelectorAll('polyline').length===3 && study.textContent.includes('collecting') &&
+      study.textContent.includes('Walk-forward') && study.textContent.includes('Profit missed'),'managed portfolios')
     layout('orders')
+    study.open=false
+    await tick()
     comparison.querySelector('.pairShortcuts button').click()
     for(let i=0;i<15 && comparison.querySelector('svg');i++) await tick()
     check(comparison.textContent.includes('No fully priced') && locked(),'empty comparison')

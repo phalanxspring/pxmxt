@@ -418,9 +418,16 @@ def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pat
     from app.services import session_paper
     if start is not None or end is not None:
         from app.services.flow_pairs import comparison_period
+        from app.services import managed_study
+        import sqlite3
         if day or not start or not end or not 0<=(end-start).days<=365:
             raise HTTPException(422,"Select 1–366 days without a session filter.")
-        return JSONResponse(dict(execution_allowed=False,comparison=comparison_period(
-            session_paper.ROOT,start,end)),headers={"Cache-Control":"private, no-store"})
+        result=comparison_period(session_paper.ROOT,start,end)
+        try:
+            result["managed"]=managed_study.report(session_paper.ROOT,start,end)
+        except (sqlite3.Error,OSError,ValueError,ArithmeticError,KeyError,TypeError):
+            result["managed_unavailable"]=True
+        return JSONResponse(dict(execution_allowed=False,comparison=result),
+                            headers={"Cache-Control":"private, no-store"})
     return JSONResponse(dict(execution_allowed=False,report=session_paper.report(session_paper.ROOT,day)),
                         headers={"Cache-Control":"private, no-store"})

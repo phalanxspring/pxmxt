@@ -45,6 +45,7 @@ async def compare(root,slot,day,context,best,answers,instruction,payload,fields)
             if time.time()<(slot+1)*300:
                 with db:
                     db.execute("UPDATE pairs SET challenger=? WHERE slot=?",(encode(enriched),slot))
+                return control,enriched
 
 
 def observed(db,slot):
