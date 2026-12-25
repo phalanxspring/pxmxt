@@ -36,13 +36,21 @@ def test_screen():
     assert not screen("QQQ",SESSION,T,600,T,books(T-16))
 
 
-def open_case(root):
+def pending_case(root):
+    (root/"enabled").touch()
     with closing(p.ledger(root)) as db:
         for i in range(2):
             with db:
                 db.execute("insert into scans values(?,?,?,'started',NULL)",(str(DAY),"QQQ",i))
             p.finish(db,str(DAY),"QQQ",i,{"bear_call":candidate()},{"bear_call":"include"},T,END)
-        assert db.execute("select count(*) from trials").fetchone()[0]==1
+        assert db.execute("select count(*) from trials").fetchone()[0]==0
+        assert db.execute("select count(*) from signals").fetchone()[0]==1
+
+
+def open_case(root):
+    pending_case(root)
+    p.event(root,quotes(T+1,1.30),T+1,"stream")
+    assert len(p.report(root)["trades"])==1
 
 
 def quotes(t,ask):
@@ -60,6 +68,8 @@ def test_persistent_exits(tmp_path,ask,reason,net):
     p.watch(tmp_path,T+20,fetch,lambda:T+20)
     p.watch(tmp_path,T+21,fetch,lambda:T+21)
     assert calls==[[A,B]]
+    assert p.report(tmp_path)["trades"][0]["reason"]==reason+" pending"
+    p.event(tmp_path,quotes(T+22,ask),T+22,"stream")
     report=p.report(tmp_path)
     assert report["net"]==net and report["trades"][0]["reason"]==reason
     assert len(report["rows"])==16
@@ -76,6 +86,7 @@ def test_delayed_no_fill_and_close(tmp_path):
     p.watch(tmp_path,T+11,lambda names:pytest.fail("duplicate"),lambda:T+11)
     assert p.report(tmp_path)["trades"][0]["reason"]=="open"
     p.watch(tmp_path,END-899,lambda names:quotes(END-900,1.2),lambda:END-899)
+    p.event(tmp_path,quotes(END-898,1.2),END-898,"stream")
     assert p.report(tmp_path)["trades"][0]["reason"]=="session close"
 
 
@@ -127,4 +138,62 @@ def test_qwen_approval_persists_once(tmp_path,monkeypatch):
     for _ in range(2):
         asyncio.run(p.scan(tmp_path,"QQQ",SESSION,1))
     assert ask.await_count==1 and A not in str(ask.await_args)
-    assert p.report(tmp_path)["trades"][0]["reason"]=="open"
+    assert sum(row["pending"] for row in p.report(tmp_path)["rows"])==1
+
+
+def test_late_adverse_exit_and_replay(tmp_path):
+    open_case(tmp_path)
+    for t,ask in [(2,1.10),(2.1,1.10),(3,1.50),(4,1.10)]:
+        p.event(tmp_path,quotes(T+t,ask),T+t,"stream")
+    result=p.report(tmp_path)
+    assert result["net"]==-28.6
+    trade=result["trades"][0]
+    assert trade["reason"]=="profit target"
+    assert trade["execution"]["exit_drift"]==40
+    assert trade["execution"]["exit_delay"]==1
+
+
+def test_missing_and_skewed(tmp_path):
+    pending_case(tmp_path)
+    for t in (.1,1,2,3,4):
+        data=quotes(T+t,1.30)
+        if t==1:
+            del data[B]
+        if t==2:
+            data[B]["quote"]["quoteTime"]-=500
+        if t==3:
+            data[A]["quote"]["askSize"]=0
+        if t==4:
+            data[B]["realtime"]=False
+        p.event(tmp_path,data,T+t,"stream")
+        assert not p.report(tmp_path)["trades"]
+    p.event(tmp_path,quotes(T+16,1.30),T+16,"stream")
+    assert sum(x["missed"] for x in p.report(tmp_path)["rows"])==1
+
+
+def test_entry_recheck(tmp_path):
+    pending_case(tmp_path)
+    p.watch(tmp_path,T+1,lambda names:quotes(T+1,1.1),lambda:T+1)
+    assert not p.report(tmp_path)["trades"]
+    assert sum(x["missed"] for x in p.report(tmp_path)["rows"])==1
+    assert p.impact(1,1.2,1)==4
+    assert p.impact(1,1.2,5)==2
+
+
+def test_stream_adapter(tmp_path,monkeypatch):
+    from app.services import paper_stream as feed
+    pending_case(tmp_path)
+    monkeypatch.setattr(feed,"time",type("Clock",(),{"time":lambda:T+1}))
+    worker=feed.Feed(tmp_path)
+    stream=AsyncMock()
+    assert asyncio.run(worker.sync(stream,T))=="subscribed"
+    stream.level_one_option_subs.assert_awaited_once_with([A,B])
+    rows=[dict(key=name,BID_PRICE=bid,ASK_PRICE=ask,BID_SIZE=1,ASK_SIZE=1,
+               QUOTE_TIME_MILLIS=int((T+1)*1000)) for name,bid,ask in [(A,1.29,1.30),(B,1,1.01)]]
+    for flag in (None,True,False):
+        worker.receive({"content":[dict(q,delayed=flag) for q in rows]})
+    assert worker.queue.qsize()==1
+    p.event(tmp_path,worker.queue.get_nowait()[1],T+1,"stream")
+    assert p.report(tmp_path)["trades"][0]["execution"]["entry_source"]=="stream"
+    worker.receive({"content":[dict(q,delayed=False) for q in rows]})
+    assert worker.queue.empty()

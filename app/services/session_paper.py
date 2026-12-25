@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import time
 
-from app.analytics.session_paper import Contract,ROOTS,STYLES,screen
+from app.analytics.session_paper import Contract,ROOTS,STYLES,screen,impact,scenario
 from app.data.option_identity import parse_option_symbol
 from app.market_calendar import MarketCalendar,get_market_session
 from app.market_time import exchange_date
@@ -35,6 +35,9 @@ def ledger(root):
             entered REAL,terms TEXT,marked REAL,net REAL,closed REAL,reason TEXT,
             PRIMARY KEY(symbol,style,slot));
         CREATE UNIQUE INDEX IF NOT EXISTS one_active ON trials(symbol,style) WHERE reason IS NULL;
+        CREATE TABLE IF NOT EXISTS signals(day TEXT,symbol TEXT,style TEXT,slot INTEGER,
+            decided REAL,terms TEXT,state TEXT,PRIMARY KEY(symbol,style,slot));
+        CREATE UNIQUE INDEX IF NOT EXISTS waiting ON signals(symbol,style) WHERE state='pending';
         CREATE TABLE IF NOT EXISTS polls(id INTEGER PRIMARY KEY,last REAL);
     """)
     return db
@@ -118,11 +121,13 @@ def finish(db,day,symbol,slot,best,answers,now,end):
             if state=="include":
                 if now>=end-1200 or not 0<=now-x["oldest"]<=15:
                     state="expired signal"
-                elif db.execute("""INSERT OR IGNORE INTO trials(day,symbol,style,slot,entered,terms)
-                        VALUES(?,?,?,?,?,?)""",(day,symbol,style,slot,now,encode(x))).rowcount:
-                    state="entered"
+                elif db.execute("""INSERT OR IGNORE INTO signals
+                        SELECT ?,?,?,?,?,?,'pending' WHERE NOT EXISTS
+                        (SELECT 1 FROM trials WHERE symbol=? AND style=? AND reason IS NULL)""",
+                        (day,symbol,style,slot,now,encode(x),symbol,style)).rowcount:
+                    state="pending"
                 else:
-                    state="already open"
+                    state="already active"
             decisions[style]=state
         state="reviewed" if answers else "no model review" if best else "no eligible candidates"
         db.execute("UPDATE scans SET state=?,details=? WHERE symbol=? AND slot=?",
@@ -189,28 +194,102 @@ def fetch_books(names):
         return fetch(client,client.get_quotes,names)
 
 
-def update(db,positions,raw,now,end):
+def active(db,day):
+    return db.execute("""SELECT terms FROM trials WHERE day=? AND reason IS NULL
+        UNION ALL SELECT terms FROM signals WHERE day=? AND state='pending'""",(day,day)).fetchall()
+
+
+def names_for(db,day):
+    return sorted({n for raw, in active(db,day) for n,_ in json.loads(raw)["legs"]})
+
+
+def books_for(x,raw,now,stream):
     when=datetime.fromtimestamp(now,timezone.utc)
-    if now>=end:
+    books={}
+    for name,_ in x["legs"]:
+        q=quote(raw,name,when)
+        if not q or not q["fresh"] or now-q["at"]>(2 if stream else 5):
+            return {}
+        size=min(q["bid_size"] or 0,q["ask_size"] or 0)
+        if size<1:
+            return {}
+        books[name]=[q["at"],q["bid"],q["ask"],size]
+    return books
+
+
+def reprice(x,books,now,end):
+    sides={}
+    for (name,side),iv in zip(x["legs"],x["ivs"],strict=True):
+        t,b,a,size=books[name]
+        identity=parse_option_symbol(name)
+        if a-b>.075*(a+b):
+            return None
+        sides[side]=Contract(name,float(identity.strike),identity.option_type,b,a,iv,t,size)
+    try:
+        return scenario(x["strategy"],sides.get(1),sides.get(-1),x["spot"],end-now)
+    except (ArithmeticError,ValueError):
+        return None
+
+
+def event(root,raw,now,source):
+    session=session_at(now)
+    if not session:
         return
-    with db:
-        for rowid,entered,terms in positions:
+    day=str(session.session_date)
+    end=session.market_close.timestamp()
+    stream=source=="stream"
+    skew=.25 if stream else 2
+    with closing(ledger(root)) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        pending=db.execute("""SELECT rowid,symbol,style,slot,decided,terms FROM signals
+            WHERE day=? AND state='pending'""",(day,)).fetchall()
+        for key,symbol,style,slot,decided,terms in pending:
             x=json.loads(terms)
-            legs=x["legs"]
-            books={}
-            for name,_ in legs:
-                q=quote(raw,name,when)
-                if (q and q["fresh"] and now-q["at"]<=15 and (q["bid_size"] or 0)>=1
-                        and (q["ask_size"] or 0)>=1):
-                    books[name]=[q["at"],q["bid"],q["ask"]]
-            close=cross(legs,books,False,entered)
-            if close is None:
+            state="expired signal"
+            if (now<end-1200 and now-x["oldest"]<=15 and not (root/"pause-auto-paper").exists()
+                    and not (root/"pause-ai").exists() and (root/"enabled").is_file()):
+                books=books_for(x,raw,now,stream)
+                cash=cross(x["legs"],books,True,decided+.25,skew)
+                if cash is None:
+                    continue
+                y=reprice(x,books,now,end)
+                state="failed recheck"
+                if y:
+                    y.update(entry_source=source,entry_delay=round(now-decided,3),
+                             entry_drift=round(x["cash"]-cash,2),entry_books=books)
+                    state="entered" if db.execute("""INSERT OR IGNORE INTO trials
+                        (day,symbol,style,slot,entered,terms) VALUES(?,?,?,?,?,?)""",
+                        (day,symbol,style,slot,now,encode(y))).rowcount else "already active"
+            db.execute("UPDATE signals SET state=? WHERE rowid=?",(state,key))
+        positions=db.execute("""SELECT rowid,entered,terms,marked FROM trials
+            WHERE day=? AND reason IS NULL""",(day,)).fetchall()
+        for key,entered,terms,marked in positions:
+            x=json.loads(terms)
+            if now<entered or marked and now<=marked:
                 continue
+            books=books_for(x,raw,now,stream)
+            after=x["trigger"]+.25 if "trigger" in x else entered
+            close=cross(x["legs"],books,False,after,skew)
+            if close is None or any(v[0]<x.get("times",{}).get(n,0) for n,v in books.items()):
+                continue
+            times={n:v[0] for n,v in books.items()}
+            if times==x.get("times"):
+                continue
+            x["times"]=times
+            opening=x.setdefault("opening_cost",x["cost"]/2)
+            x["cost"]=round(opening+sum(.65+impact(b,a,size) for _,b,a,size in books.values()),2)
             net=round(x["cash"]+close-x["cost"],2)
-            reason=("session close" if now>=end-900 else "protective stop" if net<=-x["stop"]
-                    else "profit target" if net>=x["target"] else None)
-            db.execute("""UPDATE trials SET marked=?,net=?,closed=?,reason=?
-                WHERE rowid=? AND reason IS NULL""",(now,net,now if reason else None,reason,rowid))
+            reason=x.get("exit_signal")
+            if reason:
+                x.update(exit_source=source,exit_delay=round(now-x["trigger"],3),
+                         exit_drift=round(x["trigger_net"]-net,2),exit_books=books)
+            else:
+                trigger=("session close" if now>=end-900 else "protective stop" if net<=-x["stop"]
+                         else "profit target" if net>=x["target"] else None)
+                if trigger:
+                    x.update(trigger=now,exit_signal=trigger,trigger_net=net)
+            db.execute("""UPDATE trials SET terms=?,marked=?,net=?,closed=?,reason=?
+                WHERE rowid=? AND reason IS NULL""",(encode(x),now,net,now if reason else None,reason,key))
 
 
 def watch(root,now,fetch=fetch_books,clock=time.time):
@@ -220,19 +299,19 @@ def watch(root,now,fetch=fetch_books,clock=time.time):
         with db:
             db.execute("""UPDATE trials SET reason='unresolved' WHERE reason IS NULL
                 AND (day<? OR (day=? AND ?))""",(day,day,session is None))
+            db.execute("""UPDATE signals SET state='expired signal' WHERE state='pending'
+                AND (day<? OR decided<? OR ?)""",(day,now-15,session is None))
         if not session:
             return
-        positions=db.execute("SELECT rowid,entered,terms FROM trials WHERE day=? AND reason IS NULL",
-                             (day,)).fetchall()
-        if not positions:
+        names=names_for(db,day)
+        if not names or len(names)>32:
             return
         with db:
             if not db.execute("""INSERT INTO polls VALUES(1,?) ON CONFLICT(id)
                 DO UPDATE SET last=excluded.last WHERE last<=excluded.last-15""",(now,)).rowcount:
                 return
-        names=sorted({n for _,_,raw in positions for n,_ in json.loads(raw)["legs"]})
-        raw=fetch(names)
-        update(db,positions,raw,clock(),session.market_close.timestamp())
+    raw=fetch(names)
+    event(root,raw,clock(),"poll")
 
 
 async def worker(root,symbol):
@@ -283,22 +362,28 @@ def report(root,requested=None):
             for style in STYLES:
                 trades=db.execute("""SELECT entered,terms,marked,net,closed,reason FROM trials
                     WHERE symbol=? AND style=? AND day=? ORDER BY entered DESC""",(symbol,style,day)).fetchall()
+                signals=db.execute("""SELECT state FROM signals WHERE symbol=? AND style=?
+                    AND day=? ORDER BY slot DESC""",(symbol,style,day)).fetchall()
                 closed=[r[3] for r in trades if r[4] is not None]
                 wins=sum(x>0 for x in closed)
                 result["net"]+=sum(closed)
                 result["rows"].append(dict(symbol=symbol,strategy=style,
+                    pending=signals.count(("pending",)),
+                    missed=sum(s in ("expired signal","failed recheck") for s, in signals),
                     eligible=sum(style in d for d in decisions),entries=len(trades),
                     wins=wins,losses=sum(x<0 for x in closed),flat=closed.count(0),
                     rate=wins/len(closed) if closed else None,net=round(sum(closed),2),
                     active=sum(r[5] is None for r in trades),unresolved=sum(r[5]=="unresolved" for r in trades),
-                    last=next((d[style] for d in decisions if style in d),"observation only"
+                    last=next((signals[0][0] if d[style]=="pending" and signals else d[style] for d in decisions if style in d),"observation only"
                                if style=="short_call" else "no match")))
                 for entered,raw,marked,net,exit_at,reason in trades:
                     x=json.loads(raw)
                     result["trades"].append(dict(symbol=symbol,strategy=style,entered=entered,
                         legs=x["legs"],cash=x["cash"],fees=x["cost"],pop=x["pop"],ev=x["ev"],
                         stop=x["stop"],target=x["target"],marked=marked,net=net,closed=exit_at,
-                        reason=reason or "open"))
+                        execution={k:x.get(k) for k in ("entry_source","entry_delay","entry_drift",
+                            "exit_source","exit_delay","exit_drift")},
+                        reason=reason or (x["exit_signal"]+" pending" if "exit_signal" in x else "open")))
         result["trades"].sort(key=lambda x:-x["entered"])
         result["net"]=round(result["net"],2)
         return result

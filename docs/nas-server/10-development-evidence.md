@@ -524,3 +524,7 @@ Base 8217059. See ~/Downloads/L821-execution for the logs. Focused suite passed 
 
 ## Automatic paper session experiment
 Base bf873fb. Evidence in ~/Downloads/session-paper. Nineteen focused tests, Firefox mock session report at widths 320/768/1280 and isolated regression 19,212 passed, 25 subtests, two warnings, 138.17 seconds. One local Qwen3 14B integration replay using archived QQQ metrics and temporary storage entered one simulated candidate in 0.62 seconds. This is not a production entry. Scheduled market-hours behavior and NDX quotes need live verification. See document 20 for constraints and assumptions. No brokerage execution.
+
+## L.821–1040 event-driven paper increment, 2026-12-25
+
+Base f43ebbc. Isolated pytest first found a missing optional handler on the existing socket fixture (1 failed, 19215 passed). Guarded registration, retained independent polling. Socket and paper suite 24 passed. Full rerun 19216 passed, 25 subtests passed, 2 warnings, exit 0. Firefox passed 320/768/1280 with teardown diagnostics. JS syntax and whitespace checked. Logs under ~/Downloads/L821-events. No regular-session provider test or profitability claim. Simulation assumptions and limitations in document 20.

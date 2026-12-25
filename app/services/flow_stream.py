@@ -133,6 +133,8 @@ async def record_seconds(root,monitor,batch):
 
 
 async def listen(root):
+    from app.services.paper_stream import Feed
+    consumer=None
     recorder=None
     pending=[]
     global _latest
@@ -143,6 +145,10 @@ async def listen(root):
     try:
         monitor = Monitor()
         stream = StreamClient(await asyncio.to_thread(option_depth._preferences))
+        feed=Feed(root)
+        if callable(getattr(stream,"add_level_one_option_handler",None)):
+            stream.add_level_one_option_handler(feed.receive)
+            consumer=asyncio.create_task(feed.consume())
         stream.add_nasdaq_book_handler(monitor.receive)
         stream.add_options_book_handler(monitor.receive)
         stream.add_options_book_handler(monitor.options.receive)
@@ -164,6 +170,8 @@ async def listen(root):
                 tick = now+2
                 if not enabled(root,now):
                     break
+                if consumer:
+                    monitor.services["paper"]=await feed.sync(stream,now)
                 at,names = _selection
                 monitor.research_names = names if 0<=now-at<360 else ()
                 desired = set(monitor.research_names)
@@ -188,6 +196,9 @@ async def listen(root):
             except asyncio.TimeoutError:
                 pass
     finally:
+        if consumer:
+            consumer.cancel()
+            await asyncio.gather(consumer,return_exceptions=True)
         if recorder:
             recorder.cancel()
             await asyncio.gather(recorder,return_exceptions=True)

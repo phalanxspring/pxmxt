@@ -33,12 +33,17 @@ class Contract:
                 and (self.ask-self.bid)<=.075*(self.ask+self.bid))
 
 
+def impact(bid,ask,size):
+    """Uncalibrated dollars per side, beyond crossing displayed prices."""
+    return round(max(1,(ask-bid)*10*(2 if size==1 else 1)),2)
+
+
 def scenario(style,buy,sell,spot,seconds):
     """One common lognormal terminal distribution per candidate, zero carry."""
     legs=[(q,sign) for q,sign in ((buy,1),(sell,-1)) if q]
     if style=="short_call" or len(legs)==2 and abs(buy.at-sell.at)>2:
         return None
-    costs=COST*len(legs)
+    costs=round(sum(1.30+2*impact(q.bid,q.ask,q.size) for q,_ in legs),2)
     cash=round(100*((sell.bid if sell else 0)-(buy.ask if buy else 0)),2)
     right=legs[0][0].right
     if buy and sell:
@@ -70,7 +75,7 @@ def scenario(style,buy,sell,spot,seconds):
         volatility=sigma,risk_free_rate=0,dividend_yield=0) for q,sign in legs)
     if not math.isfinite(ev) or ev < -risk-.001 or gain is not None and ev>gain+.001:
         return None
-    return dict(strategy=style,legs=[[q.name,s] for q,s in legs],cash=cash,cost=costs,
+    return dict(spot=spot,ivs=[q.iv for q,_ in legs],strategy=style,legs=[[q.name,s] for q,s in legs],cash=cash,cost=costs,
                 risk=round(risk,2),gain=None if gain is None else round(gain,2),
                 pop=round(pop,5),ev=round(ev,2),target=round(.30*(gain if gain is not None else risk),2),
                 stop=round(.25*risk,2),oldest=min(q.at for q,_ in legs))

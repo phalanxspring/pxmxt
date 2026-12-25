@@ -414,3 +414,5 @@ Discovery now offers a pinned Calculations & Qwen dialog. See discovery-inspecti
 The first execution research increment follows 8217059. QQQ scheduled forecasts have their own after-hours research ledger and one-second sample worker on the existing subscriptions. Historical Replay presents matched exit costs and daily reviews separately from actual fills. See document 19 for scope, unresolved /NQ data availability and remaining validation. No promotion into live ranking or brokerage execution.
 
 Automatic paper comparison is tracked in [document 20](20-automatic-paper.md). The isolated study uses scheduled QQQ and NDX PM data and owner-only reports. /NQ remains excluded pending contract and quote verification. Manual paper holdings and live execution remain separate.
+
+The automatic paper experiment now separates inclusion, entry, exit trigger and exit fill. See document 20 for data limits and assumptions. Keep low maintenance and the live execution lock. First regular-session verification must distinguish zero eligible signals from missing stream coverage.

@@ -2165,9 +2165,15 @@
         add(body,'h3',r.day+' · Realized paper P/L '+money(r.net))
         add(body,'p','One contract per independent portfolio. Closed results include estimated fees and slippage. Open and unresolved positions are excluded. Win rate counts all closed trials, including break-even.')
         table(['Ticker','Scans','Last scan','Data gaps'],r.scans,body)
-        table(['Ticker','Strategy','Eligible','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
-          r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.entries,x.active,x.unresolved,
+        table(['Ticker','Strategy','Eligible','Pending','Expired / rejected','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
+          r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.pending??0,x.missed??0,x.entries,x.active,x.unresolved,
             [x.wins,x.losses,x.flat].join(' / '),percent(x.rate),money(x.net),x.last]),body)
+        add(body,'h3','Simulated fills')
+        add(body,'p','A trigger waits for a later quote. Positive drift means dollars lost to movement or higher costs. Entry drift compares gross prices. Exit drift compares net P/L. Costs include estimated fees and a spread and size allowance.')
+        const fill=(e,k)=>e?.[k+'_source']?e[k+'_source']+' · '+e[k+'_delay']+'s · '+money(e[k+'_drift']):'—'
+        table(['Ticker','Strategy','Entered','Entry feed / delay / drift','Exit feed / delay / drift','Round-trip costs'],
+          r.trades.map(x=>[x.symbol,label(x.strategy),stamp(new Date(x.entered*1000).toISOString()),
+            fill(x.execution,'entry'),fill(x.execution,'exit'),money(x.fees)]),body)
         add(body,'h3','Simulated positions · Latest first')
         table(['Ticker','Strategy','Contracts','Entered','Entry cash','Net POP','EV','Target / stop','Last quote','Closed','Status','Net at last quote'],
           r.trades.map(x=>[x.symbol,label(x.strategy),x.legs.map(([name,side])=>(side>0?'Buy ':'Sell ')+name).join(' / '),

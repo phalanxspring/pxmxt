@@ -589,3 +589,5 @@ L.361–580 follow-up adds boosted and extreme-value tests plus daily profitabil
 
 ## L.821–1040
 The first L.821–1040 research increment is tracked in [Execution research](19-execution-research.md). Prioritize QQQ and /NQ credit spreads, low maintenance and Qwen 14B. Keep execution locked. Remaining gates include verified futures-option data, live sampling coverage, measured execution delay and prospective comparisons across independent sessions.
+
+The event-driven increment adds bounded pending and open option subscriptions, delayed fills, cost rechecks and execution drift in the paper report. Next measure live subscription coverage, expired signals, fallback dependence, trigger-to-fill gaps and sensitivity across sessions. Verified /NQ option books and empirical calibration remain outstanding.
