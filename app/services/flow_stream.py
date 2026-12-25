@@ -4,6 +4,7 @@ from collections import defaultdict, deque
 from contextlib import closing
 from datetime import datetime, timezone
 import shutil
+import logging
 import time
 
 from app.analytics.qqq_flow import depth, positive, sweep
@@ -113,7 +114,27 @@ def enabled(root,now):
             and shutil.disk_usage(root).free>RESERVE)
 
 
+async def record_seconds(root,monitor,batch):
+    from app.services import execution_evidence as evidence
+    previous=None
+    while True:
+        now=time.time()
+        try:
+            if int(now)!=previous and enabled(root,now):
+                previous=int(now)
+                batch.append(evidence.capture(monitor,now))
+                if len(batch)>=10:
+                    ready=batch.copy()
+                    batch.clear()
+                    await asyncio.to_thread(evidence.flush,root,ready,now)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Second archive unavailable (%s)",type(exc).__name__)
+        await asyncio.sleep(max(.05,1-time.time()%1))
+
+
 async def listen(root):
+    recorder=None
+    pending=[]
     global _latest
     from schwab.streaming import StreamClient
     if not option_depth._slot.acquire(blocking=False):
@@ -135,6 +156,7 @@ async def listen(root):
             except Exception:
                 monitor.services[key] = "unavailable"
         option_depth.shared = monitor.options
+        recorder=asyncio.create_task(record_seconds(root,monitor,pending))
         tick = saved = 0
         while True:
             now = time.time()
@@ -166,6 +188,15 @@ async def listen(root):
             except asyncio.TimeoutError:
                 pass
     finally:
+        if recorder:
+            recorder.cancel()
+            await asyncio.gather(recorder,return_exceptions=True)
+            if pending:
+                from app.services import execution_evidence
+                try:
+                    await asyncio.to_thread(execution_evidence.flush,root,pending,time.time())
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Final archive unavailable (%s)",type(exc).__name__)
         option_depth.shared = None
         _latest = {}
         try:

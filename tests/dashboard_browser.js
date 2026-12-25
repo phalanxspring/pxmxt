@@ -83,6 +83,8 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      execution:{days:4,end:'2026-12-24',forecasts:100,quoted:87,exits:[[5,12,.5,-1,-10]],pending:3,
+        validation:{paired:3,skipped:3,eligible:4,days:1,baseline:-4,challenger:0},review:{concern:'dependence'}},
       flow:{enabled:true,configured:false,errors:{},complete:2,pending:1,latest:{at:1700000000,metrics:{trades:50,quotes:100,coverage:.8,delta:-10,unknown:40,vpin:null,acceleration:0,absorption:null}}},
       lab:{day:'2026-12-23',pending:1,clocks:{'10:30':{count:40,brier:.2,baseline:.19,nonlinear:.21,coverage:.9,drift:.01,outside:2,bins:[[40,.3,.4]]}}},
       entry:{daily:{days:3,policies:{archive:{trades:3,wins:2,net:-50,stressed:-56,drawdown:100,delta:0,interval:null}}},
@@ -289,6 +291,7 @@
     }
     await tick()
     check(!get('desk').hidden && !get('token').value,'login')
+    for (let i=0;i<15 && get('usageValue').textContent!=='1/2 active · 3 queued';i++) await tick()
     check(!get('inferenceUsage').hidden && get('usageValue').textContent==='1/2 active · 3 queued','usage')
     check(document.activeElement === get('title'),'sign-in focus')
     nav('Layout')
@@ -995,7 +998,7 @@
     compare.onchange()
     check(exits.textContent.includes('25 min') && !exits.textContent.includes('$8.00'),'strict target view')
     check(get('results').textContent.includes('2 Qwen reviews pending') && get('results').textContent.includes('Next QQQ'),'futures replay')
-    check(get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
+    check(get('results').textContent.includes('87 two-sided entries') && get('results').textContent.includes('0.0100') && get('results').textContent.includes('Simulated exits') && locked(),'historical replay')
     const economic=get('results').querySelector('details.panel')
     economic.open=true
     check(get('results').textContent.includes('Premarket') && get('results').textContent.includes('Fresh /NQ') && economic.textContent.includes('Study Breadth') && locked(),'economic shadow')

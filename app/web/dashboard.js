@@ -560,6 +560,18 @@
         x.bins.map(([n,p,y])=>[clock,n,percent(p),percent(y)])),panel)
       add(panel,'p',l.review?'Qwen calibration concern · '+label(l.review.calibration)+' · Objection · '+label(l.review.skeptic):'Qwen audit pending · Quantitative results available independently')
     }
+    if (d.execution) {
+      const x=d.execution,v=x.validation
+      add(results,'h2','QQQ · Execution evidence')
+      note(x.days+' sessions through '+x.end+' · '+x.forecasts+' scheduled forecasts · '+x.quoted+' two-sided entries · Research only')
+      table(['Exit','Matched','Positive','Mean net','Worst'],x.exits.map(([m,n,p,avg,w])=>
+        [m+' min',n,percent(p),money(avg),money(w)]))
+      note('Crosses displayed bid/ask with round-trip commission and 1¢ per share per leg each way. Missing exits excluded. Overlapping opportunities are dependent.')
+      if (v) note('15-minute comparison · '+v.paired+' matched of '+v.eligible+' eligible scans across '+v.days+' test days · First ranked '+money(v.baseline)+' vs prior-session screen '+money(v.challenger)+' per decision, equal day weights. Screen skipped '+v.skipped+' of '+v.paired+' matched decisions at $0 each.')
+      if (x.calibration?.matched) note('Expiration probability check · '+x.calibration.matched+' matched cases · Brier loss, lower is better · Live '+x.calibration.live.toFixed(4)+' vs smoothed '+x.calibration.stable.toFixed(4))
+      note(x.last?'Last stream sample '+stamp(new Date(x.last*1000).toISOString())+' · '+x.recovered+' of '+x.fast_matches+' matched book paths observed break-even or better within one minute. Partial book coverage.':'Awaiting regular-session stream samples.')
+      note('Qwen · '+(x.review?'Latest concern · '+label(x.review.concern):'Latest review pending')+' · '+x.pending+' sessions queued')
+    }
     if (d.entry) {
       const e=d.entry
       add(results,'h2','QQQ · Entry profitability')

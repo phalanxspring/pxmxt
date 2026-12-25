@@ -586,3 +586,6 @@ L.361–580 follow-up adds boosted and extreme-value tests plus daily profitabil
 
 ## L.581–820 · QQQ event research
 [Coverage and limitations](qqq-order-flow.md) document bounded Schwab collection, delayed Alpaca reconstruction, cost diagnostics, Qwen and validation.
+
+## L.821–1040
+The first L.821–1040 research increment is tracked in [Execution research](19-execution-research.md). Prioritize QQQ and /NQ credit spreads, low maintenance and Qwen 14B. Keep execution locked. Remaining gates include verified futures-option data, live sampling coverage, measured execution delay and prospective comparisons across independent sessions.

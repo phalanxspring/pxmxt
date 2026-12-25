@@ -244,3 +244,5 @@ Alpaca authentication and both boundary dates verified. Completion of all schedu
 Confirm overnight Schwab API availability per symbol and futures root after the scheduled holiday closure. Keep stale or missing quotes excluded regardless of platform overnight trading eligibility.
 
 Verify historical candle availability during authenticated Discovery. Live scan bars are sampled and cannot reproduce every intraminute high or low. P/L scenarios omit closing costs and slippage.
+
+Execution evidence needs observed regular-session update coverage and latency, more independent trading sessions, and a verified futures-option instrument source. Existing /NQ futures prices cannot substitute for bid/ask quotes on both spread legs. The paper research module must stay isolated from any account or order paths.
