@@ -7,10 +7,17 @@
   const get = id => document.getElementById(id)
   const nav = name => {
     if (name==='Health') return get('health').click()
+    const tab=Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name)
+    if (!tab) {
+      const tools=get('workspaceTool')
+      if (![...tools.options].some(o=>o.value===name))
+        nav(['Risk','Trade outcomes','Paper orders','Fills'].includes(name)?'Holdings':'Discovery')
+      tools.value=name
+      check(tools.value===name,'available tool '+name)
+      tools.dispatchEvent(new Event('change'))
+      return
+    }
     if (get('menu').getBoundingClientRect().width) get('menu').click()
-    const tab = Array.from(document.querySelectorAll('nav button')).find(b=>b.textContent===name)
-    const group=tab.closest('details')
-    if (group) group.open=true
     check(tab.getBoundingClientRect().width>0,'nav '+name)
     tab.click()
   }
@@ -28,8 +35,8 @@
   function pushFrame(index,symbol,pop,contract='C110') {
     const stamp = new Date().toISOString()
     const snapshot = {symbol,underlying_price:100,chain_as_of:stamp,evaluated_at:stamp,
-      profile:'balanced',candidate_count:1,eligible_count:1,opportunities:[
-        {strategy:'long_call',contract_symbol:contract,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
+      profile:'balanced',applied_policy:{research_mode:false},candidate_count:1,eligible_count:1,opportunities:[
+        {strategy:'long_call',contract_symbol:contract,maximum_loss:120,maximum_profit:48,expected_net_pnl:12,quantity:1,multiplier:100,strike:110,quote_timestamp:stamp,entry_price:pop,commission_cost:.65,net_probability_of_profit:pop,expiration:'2026-12-18'}]}
     const stability=symbol==='QQQ' && contract==='C110' ? {live:pop,stable:pop-.01,score:80,
       calibrated:null,days:0,windows:{30:pop},above:0,half:30,
       points:[[Date.now()/1000-30,pop-.02],[Date.now()/1000,pop]]} : undefined
@@ -320,7 +327,7 @@
     check(locked() && form.querySelector('details summary').textContent==='Advanced Filters','paper locked')
     press('Live Trading')
     check(get('liveMode').getAttribute('aria-pressed')==='true' && !get('liveNotice').hidden &&
-      locked() && get('sidebar').querySelector('.paperOnly').hidden,'live controls')
+      locked() && !get('workspaceTool').querySelector('option[value="Paper orders"]'),'live controls')
     press('Place order')
     const credit=document.querySelector('dialog')
     check(!credit.querySelector('.paperAction'),'live excludes paper action')
@@ -559,9 +566,20 @@
       get('results').textContent.includes('61.00%'),'offscreen picks reranked once')
     check(streams.length===1 && streams[0].url.includes('/live/standalone/QQQ?') && streams[0].url.includes('max_dte=0') &&
       form.elements.symbol.value.toUpperCase()==='QQQ' && form.elements.max_dte.value==='0','restore QQQ today')
+    const map=document.querySelector('.priceMap')
+    check(!map.hidden && map.querySelector('path') && map.querySelector('.mapNode'),'background price samples')
+    check(map.textContent.includes('Wait'),'nonqualifying latest scan')
+    map.querySelector('.mapNode').click()
+    check(map.textContent.includes('C100') && map.textContent.includes('READ ONLY'),'snapshot details')
+    const mapBox=map.querySelector('.mapAnalysis')
+    mapBox.scrollTop=55
+    const mapOffset=mapBox.scrollTop
     pushFrame(0,'QQQ',.52)
     await tick()
     get('results').querySelector('.rowToggle').click()
+    check(mapBox.scrollTop===mapOffset && mapBox.textContent.includes('C100'),'chart detail retained')
+    mapBox.querySelector('button').click()
+    check(mapBox.textContent.includes('Wait'),'return to current decision')
     const activeInspector=()=>get('results').querySelector('.rankDetail:not([hidden])')
     const selectedPanel=()=>get('pickBoard').querySelector('details[data-pick][open] .probabilityView')
     activeInspector().querySelector('.entryWindow').open=true
@@ -692,11 +710,21 @@
     streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(expiredFrame)+'\n\n'))
     await tick()
     check(!get('results').querySelector('.rankRegion') && pinned().textContent.includes('Stale'),'expired results removed')
-    check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved')
+    check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved '+pickTop+' to '+pinned().getBoundingClientRect().top+' scroll '+window.scrollY+' from '+oldY)
     pushFrame(0,'QQQ',.73,'C110')
     await tick()
     check(pinned().open && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2 &&
       get('results').querySelector('.rankRegion'),'recovered pick moved')
+    check(mapBox.isConnected===false,'expired detail disconnected')
+    const latestDecision=()=>map.querySelector('.mapAnalysis')
+    check(latestDecision().textContent.includes('Waiting for Qwen'),'hold until matching review')
+    review('0.73','qwen')
+    await tick()
+    check(latestDecision().textContent.includes('Review first') &&
+      latestDecision().textContent.includes('Qwen agrees') &&
+      latestDecision().textContent.includes('Max loss'),'positive recommendation with evidence')
+    latestDecision().querySelector('button').click()
+    check(activeInspector()?.textContent.includes('C110'),'inspect current match')
     const now = new Date().toISOString(), prior = new Date(Date.now()-172800000).toISOString()
     const quotes = ['2026-12-14','2026-12-18'].map((expiration,i)=>({
       expiration,contract:'TEST'+i,bid:1,ask:2,at:prior}))
@@ -709,6 +737,7 @@
     streams[0].stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(stale)+'\n\n'))
     await tick()
     const desk = get('results')
+    check(map.textContent.includes('View only') && !map.querySelector('.mapAnalysis button'),'no stale recommendation')
     check(desk.textContent.includes('Dec 14, 2026') && desk.textContent.includes('9:30 AM ET') &&
       desk.querySelector('.liveReview') && !desk.textContent.includes('Preview paper order'),'preview safety')
     review('0.48','qwen')

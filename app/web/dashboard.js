@@ -109,29 +109,53 @@
   new ResizeObserver(entries=>{
     document.body.style.setProperty('--bar-height',entries[0].target.offsetHeight+'px')
   }).observe(document.querySelector('header'))
+  const toolsByArea={
+    Discovery:{
+      Scan:['Discovery','Discoveries','Decision Desk','Closing Forecast'],
+      Context:['Market Intelligence','News Intelligence','Historical Replay'],
+      Qwen:['AI Research','Qwen Decision History'],
+      Testing:['Strategy Backtesting','Model Performance','Model Lab','Operations']
+    },
+    Holdings:{
+      Portfolio:['Holdings','Risk','Trade outcomes'],
+      Paper:['Paper orders','Fills']
+    }
+  }
+  const toolPicker=add($('desk'),'select')
+  toolPicker.id='workspaceTool'
+  $('title').parentElement.after(toolPicker)
+  toolPicker.onchange=()=>show(toolPicker.value)
+  function setTools(view) {
+    const area=Object.keys(toolsByArea).find(a=>Object.values(toolsByArea[a]).flat().includes(view))
+    toolPicker.replaceChildren()
+    toolPicker.hidden=!area
+    if (!area) return view
+    toolPicker.setAttribute('aria-label',area+' tools')
+    for (const [group,views] of Object.entries(toolsByArea[area])) {
+      if (group==='Paper' && liveView) continue
+      const choices=add(toolPicker,'optgroup')
+      choices.label=group
+      for (const name of views) {
+        const option=add(choices,'option',name===area?(area==='Discovery'?'Live scan':'Positions'):name)
+        option.value=name
+      }
+    }
+    toolPicker.value=view
+    return area
+  }
   function buildNavigation() {
-    const ns = 'http://www.w3.org/2000/svg'
-    for (const [group,items] of Object.entries(groups)) {
-      let section = add($('sidebar'),'div',null,'workspaceTabs')
-      if (group!=='Workspace') {
-        section.className='navGroup'
-        const menu=add(section,'details')
-        add(menu,'summary',group)
-        menu.ontoggle=()=>{if (menu.open) closeMenus(menu)}
-        section=add(menu,'div',null,'navOptions')
-      }
-      for (const view of items) {
-        const tab = button(section,view,()=>show(view))
-        if (view==='Discovery') tab.id='discoveryTab'
-        if (view==='Paper orders' || view==='Fills') tab.classList.add('paperOnly')
-        const icon = document.createElementNS(ns,'svg')
-        icon.setAttribute('viewBox','0 0 24 24')
-        icon.setAttribute('aria-hidden','true')
-        const path = document.createElementNS(ns,'path')
-        path.setAttribute('d',paths[view])
-        icon.append(path)
-        tab.prepend(icon)
-      }
+    const ns='http://www.w3.org/2000/svg'
+    const section=add($('sidebar'),'div',null,'workspaceTabs')
+    for (const view of ['Discovery','Holdings','Notifications']) {
+      const tab=button(section,view,()=>show(view))
+      if (view==='Discovery') tab.id='discoveryTab'
+      const icon=document.createElementNS(ns,'svg')
+      icon.setAttribute('viewBox','0 0 24 24')
+      icon.setAttribute('aria-hidden','true')
+      const path=document.createElementNS(ns,'path')
+      path.setAttribute('d',paths[view])
+      icon.append(path)
+      tab.prepend(icon)
     }
   }
   function menu(open) {
@@ -331,7 +355,9 @@
   function drawWatch() {
     if (!watchReport || !['Holdings','Notifications'].includes(active)) return
     const sections=(wideDesk.matches?'':'.holdingList,')+'.noticeList,.watchAdvice,.holdingPlots section,.ticketNumbers,details:not([data-group])'
+    const advice=scrollPosition(watchBox.querySelector('.watchAdvice'))
     keepReading(watchBox,sections,paintWatch)
+    watchBox.querySelector('.watchAdvice')?.scrollTo(...advice)
   }
   function paintWatch() {
     clearTimeout(watchDeadline)
@@ -755,6 +781,7 @@
     if (liveView===live) return
     closeTicket()
     liveView = live
+    setTools(active)
     if (active==='Holdings') paperHoldings()
     $('liveMode').setAttribute('aria-pressed',String(live))
     $('paperMode').setAttribute('aria-pressed',String(!live))
@@ -1263,6 +1290,178 @@
       submit.disabled=!!reason||pending||done||liveView
     }
   }
+  // Bounded, display-only history. Never retain raw frames, ticket references or order controls.
+  const priceMap=add($('desk'),'section',null,'priceMap')
+  priceMap.hidden=true
+  priceMap.setAttribute('aria-label','Discovery price and opportunities')
+  results.before(priceMap)
+  const marketTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
+    hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})
+  function sampleScan(run,frame) {
+    const data=frame.snapshot
+    if (run.intelligence || !Number.isFinite(data.underlying_price) || data.underlying_price<=0) return
+    const time=Date.parse(data.evaluated_at)
+    const points=run.points??=[]
+    const prev=points.at(-1)
+    if (!Number.isFinite(time) || prev && time<=prev.time) return
+    const preview=!!frame.session_preview
+    if (prev && prev.preview!==preview) {points.length=0;run.selectedPoint=null}
+    const rows=[]
+    data.opportunities.forEach((item,i)=>{
+      const l=item.opportunity||item, info=frame.details?.[i], w=info?.entry_window
+      const loss=l.economics?.net_max_loss??l.maximum_loss
+      const profit=l.economics?.net_max_profit??l.maximum_profit
+      const pop=l.net_probability_of_profit, ev=l.expected_net_pnl
+      const policy=data.applied_policy
+      if (!Number.isFinite(pop) || pop<run.minPop || !Number.isFinite(loss) || loss<=0 ||
+          loss>run.maxLoss || w?.meets===false) return
+      const ratio=Number.isFinite(profit)?profit/loss:null
+      if (ratio==null ? l.strategy!=='long_call' : ratio<Number(run.floor)/100) return
+      const risk=info?.guard?.reversal || info?.guard?.drop || info?.stability?.drop
+      const reason=preview?'Stale quotes':policy?.research_mode?'Research only':
+        !policy?'Scan policy unavailable':!Number.isFinite(ev)?'Expected P/L unavailable':
+        ev<=0?'Nonpositive expected P/L':risk?'Adverse reversal or falling POP':
+        !w?.meets || !Number.isFinite(ratio)?'Entry window unverified':null
+      const legs=item.opportunity?[l.short_quote,l.long_quote].map((q,j)=>
+        (j?'Long ':'Short ')+q.contract.contract_symbol+' · '+money(q.bid)+' / '+money(q.ask)):[l.contract_symbol+' · Entry '+money(l.entry_price)]
+      rows.push({key:opportunityKey(item),rank:i+1,loss,profit,pop,ev,ratio,reason,legs,
+        name:label(l.strategy)+' · '+(item.opportunity?[l.short_quote.contract.strike,l.long_quote.contract.strike].join(' / '):l.strike),
+        expiry:l.expiration,stable:info?.stability?.stable,difficulty:info?.management?.difficulty,
+        fit:fit(info,run.style),worthless:l.worthless_probability})
+    })
+    rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||a.rank-b.rank)
+    const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
+    points.push({time,price:data.underlying_price,preview,rows,
+      observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
+      changed:rows.some(r=>!previous.has(r.key)),pending:run.qwen&&frame.analyzing})
+    if (points.length>360) points.shift()
+  }
+  function mapDecision(run,point,box) {
+    const review=point.review
+    const choice=point.rows.find(r=>!r.reason)
+    const blocked=point.preview?'Stale quotes · View only':!choice?
+      point.rows[0]?.reason||'No match for your filters':review?.withheld?'Risk review withheld':
+      point.pending&&!review?'Waiting for Qwen':null
+    add(box,'small','CURRENT SCAN · '+run.style.toUpperCase())
+    add(box,'h3',blocked?'Wait':'Review first','mapVerdict')
+    if (blocked) add(box,'p',blocked,'amber')
+    if (choice) {
+      add(box,'strong',choice.name+' · '+choice.expiry)
+      add(box,'p','Net POP '+percent(choice.pop)+' · Expected P/L '+money(choice.ev)+
+        ' · Max loss '+money(choice.loss))
+      add(box,'p','Reward / risk '+percent(choice.ratio)+' vs '+run.floor+'% minimum'+
+        (choice.difficulty==null?'':' · Difficulty '+choice.difficulty+'/100'))
+      const alt=point.rows.find(r=>r!==choice&&!r.reason)
+      add(box,'p',alt && choice.fit>alt.fit?'Better fit than #'+alt.rank+' on execution difficulty and modeled return.':
+        'First passing row in the scan order. Requires positive modeled P/L and no detected rapid POP drop or reversal.')
+      if (!blocked) button(box,'Inspect #'+choice.rank,()=>inspectCurrent(choice))
+    }
+    if (review?.source==='qwen' && !review.withheld) {
+      const rank=review.ranks[0], row=point.rows.find(r=>r.rank===rank)
+      add(box,'p',choice?.rank===rank?'Qwen agrees with #'+rank:
+        'Qwen favors #'+rank+' · '+(row?.reason||(!row?'Outside your filters':'Different from the scan order')))
+    } else if (!blocked) add(box,'small','Rules only · No Qwen endorsement')
+    add(box,'small','Modeled estimates · Live orders disabled')
+  }
+  function inspectCurrent(row) {
+    const detail=Array.from(results.querySelectorAll('.rankDetail')).find(d=>d.dataset.key===row.key)
+    if (!detail || !feed || Date.now()>=feed.deadline) return
+    if (detail.hidden) detail.line.querySelector('.rowToggle').click()
+    detail.scrollIntoView({block:'nearest'})
+  }
+  function mapHistory(run,box) {
+    const point=run.selectedPoint
+    button(box,'Back to latest',()=>{run.selectedPoint=null;paintMap(run)})
+    add(box,'small','READ ONLY · '+marketTime.format(point.time)+' ET · '+money(point.price))
+    const select=add(box,'select')
+    select.setAttribute('aria-label','Opportunities at selected time')
+    for (const row of point.rows) add(select,'option','#'+row.rank+' · '+row.name).value=row.key
+    const body=add(box,'div')
+    const describe=()=>{
+      const r=point.rows.find(r=>r.key===select.value)
+      if (!r) return
+      run.selectedKey=r.key
+      body.replaceChildren()
+      add(body,'strong',r.expiry+' · Net POP '+percent(r.pop))
+      for (const leg of r.legs) add(body,'p',leg)
+      add(body,'p','Expected P/L '+money(r.ev)+' · Max profit '+(r.profit==null?'Unlimited':money(r.profit))+' · Max loss '+money(r.loss))
+      add(body,'p','Stable POP '+percent(r.stable)+' · Worthless '+percent(r.worthless))
+      add(body,'p',r.reason||'Passed the scan checks at this time')
+      if (point.review?.source==='qwen'&&!point.review.withheld)
+        add(body,'small','Qwen favored #'+point.review.ranks[0]+' at this scan')
+      if (!point.preview && run.points.at(-1).rows.some(x=>x.key===r.key))
+        button(body,'Inspect latest quote',()=>inspectCurrent(r))
+    }
+    select.onchange=describe
+    if (point.rows.some(r=>r.key===run.selectedKey)) select.value=run.selectedKey
+    describe()
+  }
+  function paintMap(run) {
+    if (!run || feed!==run || run.intelligence) return
+    priceMap.hidden=false
+    const points=run.points||[], last=points.at(-1)
+    if (!last) {
+      priceMap.textContent='Waiting for the first '+run.symbol+' price…'
+      return
+    }
+    let plot=priceMap.querySelector('.mapPlot')
+    if (!plot) {
+      priceMap.replaceChildren()
+      plot=add(priceMap,'div',null,'mapPlot')
+      add(priceMap,'aside',null,'mapAnalysis').tabIndex=0
+    }
+    const box=priceMap.querySelector('.mapAnalysis')
+    if (!run.selectedPoint || box.point!==run.selectedPoint) {
+      const y=box.point===run.selectedPoint?box.scrollTop:0
+      box.replaceChildren()
+      box.point=run.selectedPoint
+      if (run.selectedPoint) mapHistory(run,box)
+      else mapDecision(run,last,box)
+      box.scrollTop=y
+    }
+    const focus=document.activeElement?.dataset.sample
+    plot.replaceChildren()
+    const title=add(plot,'div',null,'mapHeader')
+    add(title,'strong',run.symbol+'  '+money(last.price))
+    add(title,'span',last.preview?'STALE · VIEW ONLY':'Price at scan · ET')
+    const graph=add(plot,'div',null,'mapGraph')
+    const prices=points.map(p=>p.price), high=Math.max(...prices), low=Math.min(...prices)
+    const pad=Math.max(.02,(high-low)*.12)
+    const x=p=>points.length===1?50:100*(p.time-points[0].time)/(last.time-points[0].time)
+    const y=p=>100*(high+pad-p.price)/(high-low+pad*2)
+    for(let j=0;j<5;j++) {
+      const line=add(graph,'div',null,'mapGrid')
+      line.style.top=j*25+'%'
+      add(line,'span',money(high+pad-j*(high-low+pad*2)/4))
+    }
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 100 100')
+    svg.setAttribute('preserveAspectRatio','none')
+    svg.setAttribute('aria-hidden','true')
+    const path=document.createElementNS(svg.namespaceURI,'path')
+    path.setAttribute('d',points.map((p,i)=>(!i||p.time-points[i-1].time>30000?'M':'L')+x(p)+' '+y(p)).join(' '))
+    svg.append(path)
+    graph.append(svg)
+    const dot=add(graph,'span',null,'mapSpot')
+    dot.style.left=x(last)+'%'
+    dot.style.top=y(last)+'%'
+    for (const p of points) {
+      if (!p.rows.length || !(p.changed || p===last || p===run.selectedPoint)) continue
+      const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;paintMap(run)})
+      node.className='mapNode'
+      node.dataset.sample=p.time
+      node.style.left=x(p)+'%'
+      node.style.top=y(p)+'%'
+      node.title=marketTime.format(p.time)+' ET · '+money(p.price)+' · '+p.rows.length+' matches'
+      node.setAttribute('aria-label',node.title)
+      node.setAttribute('aria-pressed',String(p===run.selectedPoint))
+      if (node.dataset.sample===focus) node.focus({preventScroll:true})
+    }
+    const axis=add(plot,'div',null,'mapAxis')
+    if (points.length>1) add(axis,'span',marketTime.format(points[0].time))
+    add(axis,'span',marketTime.format(last.time))
+    add(plot,'small','● New matches and latest scan · '+last.rows.length+' matches now · Quote '+stamp(last.observed))
+  }
   const picks=add($('desk'),'section')
   picks.id='pickBoard'
   results.after(picks)
@@ -1510,6 +1709,8 @@
     }
   }
   function stopFeed() {
+    priceMap.hidden=true
+    priceMap.replaceChildren()
     results.style.minHeight=''
     clearTimeout(debounce)
     resumeVisible = false
@@ -1757,6 +1958,11 @@
       drawPicks(run,null,{data,index,info:current.details?.[index],preview:current.preview})
     }
     run.lastReview=frame
+    const point=run.points?.at(-1)
+    if (point && point.time===Date.parse(data.evaluated_at)) {
+      point.review={source:review.source,withheld:review.withheld,ranks:review.ranks}
+      paintMap(run)
+    }
     if (run===background) return
     const rows = review.ranks.map(rank=>all[rank-1])
     const source = review.source==='qwen' ? 'Qwen3 14B' :
@@ -1942,14 +2148,16 @@
       if (!next) return
       const match=Array.from(next.querySelectorAll(selector)).find(el=>el.dataset[field]===key)
       // When order is unchanged keep the exact scroll offset despite wrapping badges.
-      if (match && (rowIndex==null || match.line?.rowIndex!==rowIndex)) next.scrollTop+=match.getBoundingClientRect().top-next.getBoundingClientRect().top-offset
+      if (match && (rowIndex==null || match.line?.rowIndex!==rowIndex)) next.scrollTop+=match.getBoundingClientRect().top-(field==='pick'?bounds.top:next.getBoundingClientRect().top)-offset
     }
   }
   function refreshView(run, update) {
     if (run!==feed) return update()
     if (run.intelligence) return refreshIntelligence(run,update)
     const x=window.scrollX, y=window.scrollY
-    const boardTop=picks.hidden?null:picks.getBoundingClientRect().top
+    // Keep layout space while child panels are replaced, including at the bottom of the page.
+    const reserved=results.getBoundingClientRect().height
+    results.style.minHeight=reserved+'px'
     const pick=readingAnchor(picks,'details[data-pick][open]','pick')
     const rank=readingAnchor(results.querySelector('.rankRegion'),'.rankDetail:not([hidden])','key')
     const dialog=ticket?.dialog
@@ -1960,13 +2168,12 @@
         rank?.(results.querySelector('.rankRegion'))
         pick?.(picks)
         if (dialog?.isConnected) dialog.scrollTo(...ticketScroll)
-        const delta=pick && !picks.hidden && boardTop!=null ?
-          picks.getBoundingClientRect().top+window.scrollY-boardTop-y : 0
-        window.scrollTo(x,y+delta)
+        if (window.scrollX!==x || Math.abs(window.scrollY-y)>=1) window.scrollTo(x,y)
       }
     }
   }
   function clearExpiredResults() {
+    if (!priceMap.hidden) priceMap.textContent='Wait · Price feed interrupted or expired'
     rememberInspector(feed)
     // Drop expired prices and controls immediately, keeping space until replacement.
     if (results.querySelector('.rankRegion') || feed?.intelligence && results.childElementCount)
@@ -1982,6 +2189,7 @@
     run.retrying=false
     run.deadline=Date.now()+remaining
     trackWindows(run,frame)
+    if (remaining>0) sampleScan(run,frame)
     run.lastReview=null
     run.review=null
     if (!(remaining>0)) run.latest=null
@@ -1999,7 +2207,6 @@
       ticketUnavailable('Quote expired')
       return message('Waiting for fresh quotes. Check your device clock if this persists.',true)
     }
-    results.style.minHeight=''
     rememberInspector(run)
     const previous = new Map(Array.from(results.querySelectorAll('div[data-key]'),row=>[row.dataset.key,row]))
     const opened = new Set(Array.from(previous.values()).filter(row=>!row.hidden).map(row=>row.dataset.key))
@@ -2023,6 +2230,7 @@
     run.ticketRefs=new Map(data.opportunities.map((x,i)=>[opportunityKey(x),frame.ticket_refs?.[i]]))
     drawPicks(run,frame)
     discovery(data,preview,frame.details)
+    paintMap(run)
     if (shadowOpen && results.querySelector('.shadowStudy')) results.querySelector('.shadowStudy').open=true
     if (guideOpen) results.querySelector('.rankIntro details').open=true
     if (ticket) {
@@ -4332,7 +4540,7 @@
       url.searchParams.set(name,name==='minimum_probability_of_profit'?(value/100).toFixed(4):String(value))
     }
     saved.session=state
-    background={symbol:prior.symbol,style:prior.style,floor:prior.floor,url:url.pathname+url.search,qwen:prior.qwen,
+    background={minPop:Number(url.searchParams.get("minimum_probability_of_profit")),maxLoss:Number(url.searchParams.get("maximum_loss")),symbol:prior.symbol,style:prior.style,floor:prior.floor,url:url.pathname+url.search,qwen:prior.qwen,
       picks:prior.picks,pin:prior.pin,sort:prior.sort,expiration:prior.expiration}
     stalePicks(background)
     readFeed(background)
@@ -4429,8 +4637,9 @@
     $('health').setAttribute('aria-current',String(view==='System health'))
     $('title').textContent = view
     $('title').focus()
+    const area=setTools(view)
     for (const tab of document.querySelectorAll('nav button'))
-      tab.setAttribute('aria-current',String(tab.textContent === view))
+      tab.setAttribute('aria-current',String(tab.textContent === area))
     filters.replaceChildren()
     if (view!=='Discovery') checkSchedule()
     if (view==='Historical Replay') {
@@ -4655,7 +4864,9 @@
   function startDiscovery(symbol,suffix) {
     $('stopLive').disabled = false
     message('Connecting to live discovery for '+symbol+'…')
-    feed = {symbol,floor:filters.elements.entry_floor?.value||'20',style:filters.elements.management?.value||managementStyles[0],qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
+    feed = {symbol,minPop:Number(filters.elements.minimum_probability_of_profit.value)/100,
+      maxLoss:Number(filters.elements.maximum_loss.value),floor:filters.elements.entry_floor?.value||'20',style:filters.elements.management?.value||managementStyles[0],qwen:$('qwenLive').checked,url:'/api/v1/opportunities/live/'+suffix}
+    paintMap(feed)
     readFeed(feed)
   }
   filters.onsubmit = event => {

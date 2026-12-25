@@ -660,3 +660,43 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 #manualSchwab a{display:inline-block;padding:12px 14px;border:1px solid var(--bright);color:var(--bright);font-weight:700}
 #manualSchwab input{font-size:16px;min-width:0}
 #manualSchwab button,.connections article button{margin:6px 6px 0 0;max-width:100%;white-space:normal}
+
+/* The price tape and analysis occupy fixed tracks regardless of incoming content. */
+.priceMap:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,29%);height:clamp(350px,45svh,520px);background:#080607;border:1px solid #5a252c;margin:12px 0;overflow:hidden;overflow-anchor:none;container-type:inline-size}
+.mapPlot,.mapAnalysis{min-width:0;min-height:0;padding:18px;overflow-wrap:anywhere}
+.mapPlot{display:grid;grid-template-rows:auto 1fr auto 36px;background:linear-gradient(180deg,#15080a,#080607)}
+.mapHeader,.mapAxis{display:flex;justify-content:space-between;align-items:center;gap:8px;font:12px var(--mono);color:#eab8b8}
+.mapHeader strong{font:700 22px var(--mono);color:#ff676b}
+.mapGraph{position:relative;margin:24px 16px 15px 80px;min-height:0}
+.mapGrid{position:absolute;inset-inline:0;border-top:1px solid #432328}
+.mapGrid span{position:absolute;right:calc(100% + 8px);transform:translateY(-50%);font:12px var(--mono);color:#e3b5b6}
+.mapGraph svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mapGraph path{fill:none;stroke:#ff525c;stroke-width:2;vector-effect:non-scaling-stroke}
+.mapSpot,.priceMap button.mapNode{position:absolute;transform:translate(-50%,-50%);border-radius:50%;padding:0;margin:0;min-height:0;min-width:0}
+.mapSpot{background:#ff5057;width:8px;height:8px}
+.priceMap button.mapNode{width:26px;height:26px;border:0;background:transparent;display:grid;place-items:center}
+.mapNode:after{content:'';width:10px;height:10px;border-radius:50%;border:2px solid #ff646a;background:#14060a}
+.mapNode:hover:after,.mapNode:focus-visible:after,.mapNode[aria-pressed=true]:after{background:#ff686c;box-shadow:0 0 0 4px #ff494944}
+.mapAxis{margin:0 0 10px 55px}
+.mapAxis span:only-child{margin:auto}
+.mapPlot small,.mapAnalysis small{display:block;color:#edb3b6;font:12px/1.45 var(--mono);letter-spacing:0}
+.mapAnalysis{border-left:1px solid #5a252c;overflow:auto;scrollbar-gutter:stable;overflow-anchor:none}
+.mapAnalysis h3{margin:6px 0;color:#ff646a;font-size:24px}
+.mapAnalysis p{margin:8px 0;font-size:14px;line-height:1.45}
+.mapAnalysis button,.mapAnalysis select{max-width:100%;margin:6px 0}
+.mapAnalysis select{width:100%}
+@media(max-width:1080px){
+ .priceMap:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-rows:320px 225px;height:547px}
+ .mapAnalysis{border:0;border-top:1px solid #5a252c}
+ .mapPlot,.mapAnalysis{padding:12px}
+ .mapHeader strong{font-size:17px}
+ .mapGraph{margin-left:71px}
+ .mapPlot{grid-template-rows:auto 1fr auto 52px}
+}
+#workspaceTool{margin:0 auto 0 8px;max-width:100%;width:clamp(175px,20vw,248px);min-height:40px;color:#ff8585;border-color:#763339}
+@media(max-width:700px){#workspaceTool{margin:0;width:100%;order:3}}
+#pickBoard:not([hidden]){height:clamp(180px,35svh,410px)}
+#pickBoard,.rankRegion,.tradeInspector,.sessionQuotes .panel,#results .liveReview{overscroll-behavior-y:auto}
+.watchAdvice{max-height:clamp(210px,36svh,440px);overflow:auto;overflow-anchor:none}
+#desk:has(.priceMap:not([hidden])) #status{display:block;height:52px;overflow:auto;margin:10px 0;padding:6px 12px;font:13px/1.5 var(--mono);overflow-anchor:none}
+@media(max-width:600px){#desk:has(.priceMap:not([hidden])) #status{height:72px}}
