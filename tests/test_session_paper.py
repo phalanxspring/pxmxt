@@ -197,3 +197,61 @@ def test_stream_adapter(tmp_path,monkeypatch):
     assert p.report(tmp_path)["trades"][0]["execution"]["entry_source"]=="stream"
     worker.receive({"content":[dict(q,delayed=False) for q in rows]})
     assert worker.queue.empty()
+
+
+def seed_history(root):
+    with closing(p.ledger(root)) as db,db:
+        for i,d in enumerate((11,11,14,14,15,16,17)):
+            day=f"2026-12-{d}"
+            terms=dict(legs=[[A,-1],[B,1]],entry_source="poll",exit_source="stream",
+                       entry_delay=3 if i==0 else .5,exit_delay=1,entry_drift=2,exit_drift=-1,cost=6.60)
+            db.execute("insert into scans values(?,?,?,'reviewed',NULL)",(day,"QQQ",i))
+            db.execute("insert into trials values(?,?,?,?,?,?,?,?,?,?)",
+                       (day,"QQQ","bear_call",i,1,p.encode(terms),2,-2 if i==0 else 3,2,"profit target"))
+
+
+def test_history_cutoff_and_costs(tmp_path):
+    seed_history(tmp_path)
+    with closing(p.ledger(tmp_path)) as db:
+        profiles=p.fill_history.profiles
+        assert not profiles(db,"NDX",str(DAY))
+        assert not profiles(db,"QQQ","2026-12-15")
+        x=profiles(db,"QQQ",str(DAY))["bear_call"]
+        assert (x["trades"],x["sessions"],x["mean_net"],x["mean_gross"])==(5,3,2,8.6)
+        assert x["mean_slippage"]==4 and x["wins_erased"]==1
+        assert x["slow"]==dict(count=1,mean_net=-2)
+        assert x["median_entry_ms"]==500 and x["median_exit_ms"]==1000
+        db.execute("update trials set closed=NULL,reason='unresolved' where slot=0")
+        assert not profiles(db,"QQQ",str(DAY))
+
+
+def test_history_discovery_prompt(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from app.services import live_analysis as live
+    seed_history(tmp_path)
+    rows=[SimpleNamespace(rank=i,strategy="bear_call",contracts=(A,B),net_pop=.7,
+                          expected_net_pnl=3,maximum_loss=40) for i in (1,2)]
+    data=p.fill_history.discovery(tmp_path/p.FILE,"QQQ",SESSION.market_open,
+                                  [{"expiry":str(DAY)},{"expiry":"2026-12-17"}],rows)
+    assert data["bear_call"]["ranks"]==[1]
+    mock=AsyncMock(return_value=p.encode(dict(preferred_rank=1,compare_rank=2,
+                    focus="expected_net_pnl",emphasis="none",notes=["NN","NN"])))
+    monkeypatch.setattr(live,"_completion",mock)
+    asyncio.run(live._choose(rows,{},"local",False,dict(execution_history=data)))
+    messages=mock.await_args.args[1]["messages"]
+    assert "Never subtract again" in messages[0]["content"]
+    assert "mean_slippage" in messages[1]["content"] and A not in str(messages)
+
+
+def test_history_auto_prompt(tmp_path,monkeypatch):
+    seed_history(tmp_path)
+    monkeypatch.setattr(p,"time",type("Clock",(),{"time":lambda:T+80}))
+    monkeypatch.setattr(p,"snapshot",lambda *_:(600,T+80,books(T+80)))
+    ask=AsyncMock(return_value={"bear_call":"skip"})
+    monkeypatch.setattr(p.ai,"ask",ask)
+    asyncio.run(p.scan(tmp_path,"QQQ",SESSION,99))
+    assert ask.await_args.args[2]["execution_history"]["bear_call"]["wins_erased"]==1
+    assert "Never subtract again" in ask.await_args.args[1]
+    with closing(p.ledger(tmp_path)) as db:
+        assert not db.execute("select 1 from signals where slot=99").fetchall()
+        assert "skip" in db.execute("select details from scans where slot=99").fetchone()[0]

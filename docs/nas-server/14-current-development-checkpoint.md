@@ -416,3 +416,5 @@ The first execution research increment follows 8217059. QQQ scheduled forecasts 
 Automatic paper comparison is tracked in [document 20](20-automatic-paper.md). The isolated study uses scheduled QQQ and NDX PM data and owner-only reports. /NQ remains excluded pending contract and quote verification. Manual paper holdings and live execution remain separate.
 
 The automatic paper experiment now separates inclusion, entry, exit trigger and exit fill. See document 20 for data limits and assumptions. Keep low maintenance and the live execution lock. First regular-session verification must distinguish zero eligible signals from missing stream coverage.
+
+Qwen live Discovery comparisons and automatic paper reviews now use prior same-day execution evidence under the coverage gates in document 20. Verify actual model inputs after qualifying sessions accumulate. Keep the low-maintenance default and live execution lock.

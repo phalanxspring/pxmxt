@@ -3799,6 +3799,10 @@
             ' · Displayed imbalance '+(pressure==null?'—':pressure+'%')+' · Depth bid/ask '+(depth?.join(' / ')??'—')+
             ' · Signed buys/sells '+(flow?.join(' / ')??'—'))
         }
+        const fills=Object.values(inputs.execution_history||{}).find(x=>x.ranks.includes(index+1))
+        if (fills) add(source,'p','Prior paper fills · '+fills.trades+' over '+fills.sessions+' sessions · Median entry / exit '+
+          fills.median_entry_ms+' / '+fills.median_exit_ms+' ms · Average modeled slippage '+money(fills.mean_slippage)+
+          ' · Average gross / net '+money(fills.mean_gross)+' / '+money(fills.mean_net)+' · Wins erased by costs '+fills.wins_erased)
         const entry=inputs.entry_profit?.[index]
         if (entry) add(source,'p','Cost screen · '+(entry[3]||'Clear')+' · Prior nonprofit rate '+percent(entry[4]))
         add(source,'p','Context fields · '+(Array.isArray(inputs)?'Rows only':Object.keys(inputs).filter(k=>k!=='rows').map(label).join(', ')))

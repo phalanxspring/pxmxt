@@ -528,3 +528,7 @@ Base bf873fb. Evidence in ~/Downloads/session-paper. Nineteen focused tests, Fir
 ## L.821–1040 event-driven paper increment, 2026-12-25
 
 Base f43ebbc. Isolated pytest first found a missing optional handler on the existing socket fixture (1 failed, 19215 passed). Guarded registration, retained independent polling. Socket and paper suite 24 passed. Full rerun 19216 passed, 25 subtests passed, 2 warnings, exit 0. Firefox passed 320/768/1280 with teardown diagnostics. JS syntax and whitespace checked. Logs under ~/Downloads/L821-events. No regular-session provider test or profitability claim. Simulation assumptions and limitations in document 20.
+
+## 2026-12-25 Qwen paper execution history
+
+Base 6cef785. Initial targeted run had one incomplete test fixture (missing cash when rendering a synthetic report). Checked the recorded decision directly instead. Focused rerun 16 passed. Full isolated suite 19219 passed, 25 subtests passed, 2 warnings. Firefox passed 320/768/1280. JS syntax and diff checks passed. See ~/Downloads/L821-history. Mocked model transport verifies both prompt paths. No measured production sample yet. No claims of improved profitability.

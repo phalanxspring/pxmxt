@@ -175,6 +175,12 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                             except (OSError,ValueError,KeyError,TypeError,AttributeError):
                                 pass
                         context = discovery_context.enrich(details,candidates,books,trades,[])
+                        if preview is None and ticket_owner and symbol in ("QQQ","NDX") and params.quantity==1:
+                            from app.services import fill_history, session_paper
+                            fills=await asyncio.to_thread(fill_history.discovery,
+                                session_paper.ROOT/session_paper.FILE,symbol,result.evaluated_at,details,candidates)
+                            if fills:
+                                context["execution_history"]=fills
                         if preview is None and symbol=="QQQ":
                             entries = [entry_study.brief(d) for d in details]
                             if len(entries)==len(candidates) and any(entries):

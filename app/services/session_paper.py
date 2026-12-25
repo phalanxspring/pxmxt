@@ -13,7 +13,7 @@ from app.analytics.session_paper import Contract,ROOTS,STYLES,screen,impact,scen
 from app.data.option_identity import parse_option_symbol
 from app.market_calendar import MarketCalendar,get_market_session
 from app.market_time import exchange_date
-from app.services import ai_research as ai, history_options
+from app.services import ai_research as ai, history_options, fill_history
 from app.services.execution_evidence import cross
 from app.services.exit_study import read
 from app.services.position_watch import quote
@@ -164,12 +164,16 @@ async def scan(root,symbol,session,slot):
             metrics={k:{m:x[m] for m in ("risk","gain","pop","ev","cost","stop","target")}
                      for k,x in best.items()}
             try:
+                history=fill_history.profiles(db,symbol,day)
+                history={k:history[k] for k in best if k in history}
+                for k,profile in history.items():
+                    best[k]["execution_history"]=profile
                 answers=await ai.ask("comparison",
                     "Classify independent low-maintenance 0DTE simulation candidates only. "
                     "Include for study or skip for risk. POP is modeled expiry probability. "
                     "EV includes cost. Prior rows are strategy, closed trials, wins and mean net dollars. "
-                    "Small samples are uncertain. Never authorize real trades.",
-                    dict(ticker=symbol,metrics=metrics,prior=prior(db,day,symbol)),
+                    "Small samples are uncertain. Never authorize real trades." + (fill_history.GUIDE if history else ""),
+                    dict(ticker=symbol,metrics=metrics,prior=prior(db,day,symbol),execution_history=history),
                     {k:ai.option(["include","skip"]) for k in best})
             except Exception:
                 pass

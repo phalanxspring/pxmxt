@@ -84,6 +84,9 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and context.get("execution_history"):
+        from app.services.fill_history import GUIDE
+        extra += GUIDE
     if context and "entry_profit" in context:
         extra += ("Entry_profit by original rank=[reward/risk, expected dollars after opening costs, "
                   "max loss dollars after costs, veto reason, prior nonprofit rate, historical dollar "
