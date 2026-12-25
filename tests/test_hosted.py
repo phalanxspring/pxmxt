@@ -110,3 +110,19 @@ def test_paper_session_boundary(public,monkeypatch):
     response=public.get(path)
     assert response.json()==dict(execution_allowed=False,report={"entries":0})
     assert "no-store" in response.headers["cache-control"]
+
+
+def test_comparison_range_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path="/dashboard/paper-session?start=2026-01-01"
+    assert public.get(path+"&end=2026-12-31").status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    for suffix in ("","&end=2025-12-31","&end=2027-01-02","&end=bad","&end=2026-02-01&day=2026-01-01"):
+        assert public.get(path+suffix).status_code==422
+    response=public.get(path+"&end=2026-12-31")
+    assert "no-store" in response.headers["cache-control"]
+    assert response.json()["execution_allowed"] is False
+    assert response.json()["comparison"]["groups"]=={}

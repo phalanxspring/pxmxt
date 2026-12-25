@@ -75,3 +75,33 @@ def test_missing_books_and_skew():
     for closing in [{},opening,dict(opening,a=(20,1,1.01,1))]:
         assert pairs.score({STYLE:dict(legs=LEGS,decision="include")},
                            {STYLE:"skip"},opening,closing,0,{})=={}
+
+
+def test_comparison_range(tmp_path):
+    from datetime import date
+    import json
+    start=date(2026,12,14)
+    end=date(2026,12,15)
+    assert not pairs.comparison_period(tmp_path,start,end)["groups"]
+    with closing(pairs.store(tmp_path)) as db,db:
+        for slot,(day,net,c,p,s) in enumerate([
+            (start,10,False,True,True),(start,-4,True,True,False),(end,0,True,True,True),
+            (end,100,True,True,None),(end,50,False,False,False),
+            (date(2026,12,16),200,True,False,True)]):
+            style="bull_put" if slot==4 else STYLE
+            choice=lambda v:"include" if v else "skip"
+            db.execute("INSERT INTO pairs VALUES(?,?,?,?,?,?,?)",
+                (slot,str(day),"{}",json.dumps({style:dict(decision=choice(p))}),
+                 json.dumps({style:choice(c)}),json.dumps({style:[net,c,p,s]}),
+                 json.dumps({style:choice(s)}) if s is not None else None))
+    r=pairs.comparison_period(tmp_path,start,end)
+    assert r["coverage"]["missing_challenger"]==1 and r["coverage"]["scans"]==5
+    g=r["groups"]["all"]
+    assert g["matched"]==4 and g["primary"]["rate"]==1/3
+    assert g["primary"]["points"]==[["2026-12-14",6],["2026-12-15",6]]
+    assert g["control"]["net"]==-4 and g["challenger"]["net"]==10
+    assert g["challenger"]["rate"]==.5 and g["control"]["skips"]==2
+    assert r["groups"]["bull_put"]["primary"]["rate"] is None
+    assert r["groups"]["bull_put"]["primary"]["net"]==0
+    one=pairs.comparison_period(tmp_path,start,start)["groups"]["all"]
+    assert [v for _,v in one["primary"]["points"]]==[10,6]

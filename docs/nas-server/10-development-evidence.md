@@ -536,3 +536,7 @@ Base 6cef785. Initial targeted run had one incomplete test fixture (missing cash
 ## L.1041–1120 QQQ order-flow increment, 2026-12-25
 
 Base 22701de. Isolated regression 19224 passed, 25 subtests passed, 2 warnings, exit 0. Focused suite 32 passed. Firefox 320/768/1280 passed. JavaScript and Git whitespace checks passed. See ~/Downloads/L1041 for logs and read-only calibration results. Diagnostic runtime about 62 ms. No forward-session observations or broker requests used. Direction model underperformed the baseline. Document 21 records limits.
+
+## 2026-12-25 Matched QQQ comparison dashboard
+
+Base b73fa0c. Full isolated regression 19226 passed, 25 subtests passed, two warnings, exit 0. Focused API and calculation suite 16 passed. Firefox comparison checks passed at 320, 768 and 1280 pixels. Both JS syntax checks and Git diff check passed. Synthetic 252-session aggregation reconciled 157248 candidate outcomes in 0.659 seconds. Evidence under ~/Downloads/QQQ-comparison. Hosted ledger not yet populated. Forward data verification pending.

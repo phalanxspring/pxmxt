@@ -1006,6 +1006,7 @@
   function disconnect() {
     stopBackground()
     tabState.clear()
+    for (const k of Object.keys(comparisonRange)) delete comparisonRange[k]
     delete paperPeriod.start
     delete paperPeriod.end
     active=null
@@ -2145,6 +2146,107 @@
     }
     setTimeout(poll,5000)
   }
+  const comparisonRange={}
+  function comparisonReport() {
+    const box=add(results,'details',null,'autoSession pairComparison')
+    add(box,'summary','QQQ · Primary vs control vs challenger')
+    const form=add(box,'form',null,'periodControls')
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
+    const since=n=>new Date(Date.parse(today)-(n-1)*86400000).toISOString().slice(0,10)
+    const date=(name,value)=>Object.assign(add(add(form,'label',name),'input'),{type:'date',required:true,max:today,value})
+    const start=date('From · ET',comparisonRange.start||since(30))
+    const end=date('Through · ET',comparisonRange.end||today)
+    const refresh=add(form,'button','Update','primary')
+    const shortcuts=add(box,'div',null,'pairShortcuts')
+    for (const n of [1,7,30,90]) button(shortcuts,n===1?'Today':n+' days',()=>{
+      start.value=since(n)
+      end.value=today
+      form.requestSubmit()
+    })
+    const status=add(box,'small')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    const arms=[
+      ['primary','Primary','#ffb6ad','none',''],
+      ['control','Control','#ff444d','8 4','up'],
+      ['challenger','Challenger','#de7176','2 5','down']
+    ]
+    function render(r) {
+      const y=body.scrollTop,offsets=Array.from(body.querySelectorAll('.panel'),scrollPosition)
+      body.replaceChildren()
+      const c=r.coverage
+      status.textContent=r.start+' – '+r.end+' ET · '+c.scans+' scans · '+(r.groups.all?.matched||0)+' matched candidates'
+      add(body,'p',c.pending+' pending · '+c.unpriced+' unpriced · '+c.missing_control+' missing control · '+
+        c.missing_challenger+' missing challenger · '+c.invalid+' invalid')
+      if (!r.groups.all) return add(body,'p','No fully priced three-way matches in this period. Try a wider range.')
+      const styles=Object.keys(r.groups).filter(k=>k!=='all').sort()
+      const control=add(body,'div',null,'pairFilter')
+      add(control,'h3','Cumulative net P/L')
+      const select=add(control,'select')
+      select.setAttribute('aria-label','Comparison strategy')
+      add(select,'option','All strategies').value='all'
+      for (const k of styles) add(select,'option',label(k)).value=k
+      if (Object.hasOwn(r.groups,comparisonRange.style)) select.value=comparisonRange.style
+      const plot=add(body,'div',null,'plots')
+      const stats=add(body,'div')
+      function draw() {
+        const group=r.groups[select.value]
+        plot.replaceChildren()
+        stats.replaceChildren()
+        const series=arms.map(([key,name,color,dash,style])=>({name,color,dash,style,
+          points:group[key].points.map(([date,value])=>[Date.parse(date),value])}))
+        const times=series[0].points
+        chart(plot,series,times[0][0],times.at(-1)[0])
+        add(plot,'small',r.start===r.end?'By scan time · UTC':'By Eastern session date · Matched days only')
+        table(['Approach','Net P/L','Win rate','Trades','Skipped','W / L / Flat','Avg / trade','Vs control'],
+          arms.map(([key,name])=>{
+            const a=group[key]
+            return [name,money(a.net),percent(a.rate),a.trades,a.skips,[a.wins,a.losses,a.flat].join(' / '),
+              money(a.average),key==='control'?'—':money((Math.round(a.net*100)-Math.round(group.control.net*100))/100)]
+          }),stats)
+      }
+      select.onchange=()=>{comparisonRange.style=select.value;draw()}
+      draw()
+      add(body,'h3','Profitability by strategy')
+      table(['Strategy','Matched',...arms.map(a=>a[1]+' · Net / win rate / trades')],
+        styles.map(k=>[label(k),r.groups[k].matched,...arms.map(([key])=>{
+          const a=r.groups[k][key]
+          return money(a.net)+' / '+percent(a.rate)+' / '+a.trades
+        })]),body)
+      add(body,'p','Primary uses flow reliability cautions. Control omits them. Challenger tests direction in isolation.')
+      add(body,'small','Independent simulations using the next two five-minute snapshots, after estimated costs. Skips add $0 and are excluded from win rates. Flat trades count. Separate from managed paper P/L.')
+      body.querySelectorAll('.panel').forEach((el,i)=>{if(offsets[i]) el.scrollTo(...offsets[i])})
+      body.scrollTop=y
+    }
+    let seq=0
+    form.onsubmit=async e=>{
+      e.preventDefault()
+      const id=++seq,login=token,range={start:start.value,end:end.value}
+      const days=(Date.parse(range.end)-Date.parse(range.start))/86400000
+      if (!(days>=0 && days<=365)) {
+        refresh.disabled=false
+        body.replaceChildren()
+        status.textContent='Select 1–366 calendar days in chronological order.'
+        return
+      }
+      refresh.disabled=true
+      status.textContent='Loading matched decisions…'
+      try {
+        const data=await privateRead('paper-session?'+new URLSearchParams(range),null,AbortSignal.timeout(12000))
+        if (id!==seq || !box.isConnected || login!==token) return
+        Object.assign(comparisonRange,range)
+        render(data.comparison)
+      } catch(e) {
+        if (id!==seq || !box.isConnected || login!==token) return
+        if (e===401) return disconnect()
+        body.replaceChildren()
+        status.textContent='Comparison unavailable. Try again.'
+      } finally {
+        if (id===seq) refresh.disabled=false
+      }
+    }
+    box.ontoggle=()=>{if(box.open) form.requestSubmit()}
+  }
   function sessionReport() {
     const box=add(results,'details',null,'autoSession')
     add(box,'summary','Automatic paper trading · Daily P/L')
@@ -2208,7 +2310,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();periodReturns()}
+      if (!fills) {sessionReport();comparisonReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

@@ -597,3 +597,5 @@ Execution history is now advisory context for eligible Discovery comparisons and
 ## L.1041–1120
 
 [QQQ order-flow comparisons](21-qqq-flow-comparison.md) covers the eight work areas. Reliability guidance is advisory. Direction estimates remain isolated pending stronger evidence. Forward tests of live inputs, strategy P/L and calibration remain open.
+
+The QQQ comparison dashboard adds matched three-way period reporting alongside the existing pairwise historical diagnostic. Validate the first naturally priced three-way session against the closing reconciliation.

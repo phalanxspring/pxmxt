@@ -760,3 +760,12 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .autoSession select,.autoSession button{margin:12px 8px 8px 0}
 .sessionBody{max-height:62vh;overflow:auto;overscroll-behavior:contain}
 .sessionBody .panel{max-height:38vh;overflow:auto}
+.pairComparison .periodControls{margin-top:14px}
+.pairComparison .periodControls button{margin:0}
+.pairComparison .pairShortcuts button{margin:10px 6px 12px 0}
+.pairComparison .pairFilter{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pairComparison select{max-width:100%;min-width:0}
+.pairComparison .plots{min-width:0;overflow:auto}
+.pairComparison .plots svg{min-width:300px}
+.pairComparison .sessionBody{overflow-anchor:none}
+.pairComparison .panel{margin-bottom:12px}

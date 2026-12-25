@@ -122,3 +122,71 @@ def report(root):
             changes=sum(a!=b for _,_,b,a,_ in values),baseline=round(base,2),enriched=round(enriched,2),
             delta=round(enriched-base,2)))
     return dict(scans=len(rows),pending=pending,missing=missing,no_control=blind,groups=results)
+
+
+def comparison_period(root,start,end):
+    """Matched-only comparison. Sum in cents, group by Eastern date or intraday scan."""
+    from datetime import datetime,timezone
+    import math
+    from app.analytics.session_paper import STYLES
+
+    coverage=dict(scans=0,missing_control=0,missing_challenger=0,pending=0,unpriced=0,invalid=0)
+    result=dict(start=start.isoformat(),end=end.isoformat(),coverage=coverage,groups={})
+    if not (root/FILE).is_file():
+        return result
+    groups=defaultdict(lambda:defaultdict(list))
+    with closing(read(root/FILE)) as db:
+        rows=db.execute("""SELECT day,slot,candidates,baseline,challenger,scored FROM pairs
+            WHERE day BETWEEN ? AND ? ORDER BY day,slot""",(result["start"],result["end"]))
+        for day,slot,candidates,baseline,challenger,scored in rows:
+            coverage["scans"]+=1
+            key=(datetime.fromtimestamp(slot*300,timezone.utc).isoformat() if start==end else day)
+            control=json.loads(baseline or "{}")
+            shadow=json.loads(challenger or "{}")
+            scores=json.loads(scored or "{}")
+            for style,item in json.loads(candidates).items():
+                if style not in STYLES or item.get("decision") not in ("include","skip"):
+                    coverage["invalid"]+=1
+                    continue
+                if control.get(style) not in ("include","skip"):
+                    coverage["missing_control"]+=1
+                    continue
+                if shadow.get(style) not in ("include","skip"):
+                    coverage["missing_challenger"]+=1
+                    continue
+                if not scored:
+                    coverage["pending"]+=1
+                    continue
+                if style not in scores:
+                    coverage["unpriced"]+=1
+                    continue
+                row=scores[style]
+                verdicts=[control[style]=="include",item["decision"]=="include",shadow[style]=="include"]
+                if (not isinstance(row,list) or len(row)!=4 or type(row[0]) not in (int,float)
+                        or not math.isfinite(row[0]) or any(type(v) is not bool for v in row[1:])
+                        or row[1:]!=verdicts):
+                    coverage["invalid"]+=1
+                    continue
+                for group in ("all",style):
+                    groups[group][key].append((round(row[0]*100),row[2],row[1],row[3]))
+    for style,buckets in groups.items():
+        summary=dict(matched=sum(map(len,buckets.values())))
+        for i,arm in enumerate(("primary","control","challenger"),1):
+            total=wins=losses=flat=0
+            points=[]
+            for key,events in buckets.items():
+                for event in events:
+                    if not event[i]:
+                        continue
+                    cents=event[0]
+                    total+=cents
+                    wins+=cents>0
+                    losses+=cents<0
+                    flat+=cents==0
+                points.append([key,total/100])
+            n=wins+losses+flat
+            summary[arm]=dict(trades=n,skips=summary["matched"]-n,wins=wins,losses=losses,
+                              flat=flat,rate=wins/n if n else None,net=total/100,
+                              average=round(total/100/n,2) if n else None,points=points)
+        result["groups"][style]=summary
+    return result

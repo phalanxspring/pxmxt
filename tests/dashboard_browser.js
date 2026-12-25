@@ -160,6 +160,14 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/paper-session?start=')) {
+      const params=new URL(url,'https://example.invalid').searchParams
+      const arm=net=>({net,trades:1,skips:0,wins:1,losses:0,flat:0,rate:1,average:net,points:[['2026-12-15',1],['2026-12-16',net]]})
+      const group={matched:1,primary:arm(13),control:arm(7),challenger:arm(12)}
+      return Response.json({execution_allowed:false,comparison:{start:params.get('start'),end:params.get('end'),
+        coverage:{scans:2,pending:0,unpriced:0,missing_control:0,missing_challenger:1,invalid:0},
+        groups:params.get('start')===params.get('end')?{}:{all:group,bear_call:{...group,primary:arm(9)}}}})
+    }
     if (url.startsWith('/dashboard/paper-session')) return Response.json({execution_allowed:false,report:{
       days:['2026-12-16'],day:'2026-12-16',enabled:true,qwen:true,net:11.4,scans:[['QQQ',5,'reviewed',0]],
       rows:[{symbol:'QQQ',strategy:'bear_call',eligible:4,entries:1,active:0,unresolved:0,wins:1,losses:0,flat:0,net:11.4,rate:1,last:'entered'}],
@@ -418,7 +426,19 @@
     paperDay.open=true
     for (let i=0;i<15 && !paperDay.textContent.includes('$11.40');i++) await tick()
     check(paperDay.textContent.includes('Realized paper P/L $11.40') && paperDay.textContent.includes('100.00%') && locked(),'automatic paper daily results')
+    const comparison=get('results').querySelector('.pairComparison')
+    comparison.open=true
+    for(let i=0;i<20 && !comparison.querySelector('svg');i++) await tick()
+    check(comparison.querySelectorAll('polyline').length===3 && comparison.textContent.includes('$13.00') &&
+      comparison.textContent.includes('1 missing challenger') && comparison.textContent.includes('100.00%'),'comparison results '+comparison.textContent.slice(0,200))
+    const strategy=comparison.querySelector('select')
+    strategy.value='bear_call'
+    strategy.dispatchEvent(new Event('change'))
+    check(comparison.querySelector('.plots').textContent.includes('$9.00'),'comparison filter')
     layout('orders')
+    comparison.querySelector('.pairShortcuts button').click()
+    for(let i=0;i<15 && comparison.querySelector('svg');i++) await tick()
+    check(comparison.textContent.includes('No fully priced') && locked(),'empty comparison')
     nav('Fills')
     await tick()
     check(last.includes('fills_only=true'),'fills filter')

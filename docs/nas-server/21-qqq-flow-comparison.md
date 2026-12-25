@@ -25,3 +25,11 @@ Score each candidate independently in the next two scheduled five-minute snapsho
 Historical Replay → QQQ order flow shows the comparison and a rolling walk-forward diagnostic. On each date, compute smoothed next-bar up frequency (up count + 1 divided by count + 2) from matched earlier days, compared with all earlier windows using the same smoothing. Brier score is mean squared probability error. Lower is better. This test concerns equity direction, not option profit. Recompute as archives change. No automatic promotion or retraining.
 
 On December 25, 2026, 736 of 760 windows had matching bars. Five March dates and two shortened sessions lacked bars in the local QQQ history. Among 544 qualifying predictions on 159 dates, the pattern model scored 0.25768 versus 0.25270 for the baseline. Directional estimates remain isolated. Verify live availability, model responses and strategy outcomes prospectively before considering changes.
+
+## Paper orders comparison dashboard
+
+Expand QQQ · Primary vs control vs challenger under Paper orders. Select Today, 7, 30 or 90 calendar days or enter inclusive Eastern dates spanning at most 366 days. The default is 30 days. Update reloads local results without a brokerage request. One session selected by a single calendar day shows cumulative net dollars by scan time in UTC. Longer ranges use matched Eastern session dates. The chart and approach totals can be filtered to one strategy. The lower table compares all matched strategies.
+
+This view requires all three recorded decisions and a valid common price outcome. It excludes and counts missing control, missing challenger, pending, unpriced or inconsistent cases in that order for valid candidates. As a result totals may differ from the historical research panel's pairwise samples. Each line starts its accumulation at zero for the chosen range. A skip adds zero and does not count as a trade. A flat included trade counts in the win-rate denominator. Rates and per-trade averages are absent when the denominator is zero. Cumulative lines use the same simulation net amounts as the ledger, summed in cents. Gross movement, drift or costs are never reapplied.
+
+The paired owner GET /dashboard/paper-session with start and end returns aggregates only. Existing daily requests remain unchanged. No writes, order actions or new subscriptions are involved.

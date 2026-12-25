@@ -420,3 +420,5 @@ The automatic paper experiment now separates inclusion, entry, exit trigger and 
 Qwen live Discovery comparisons and automatic paper reviews now use prior same-day execution evidence under the coverage gates in document 20. Verify actual model inputs after qualifying sessions accumulate. Keep the low-maintenance default and live execution lock.
 
 L.1041–1120 adds QQQ flow-quality context, controlled paper comparisons and historical calibration. See document 21 for definitions and prospective checks. Prioritize low maintenance with Qwen 14B. Keep live execution disabled.
+
+Paper orders includes the three-way QQQ comparison chart, period and strategy filters, matched net results, win rates and coverage gaps. See document 21 for denominator and pricing rules.

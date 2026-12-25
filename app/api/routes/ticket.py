@@ -1,5 +1,6 @@
 """Narrow, authenticated account and projection boundary for the hosted ticket."""
 import os
+from datetime import date
 from threading import BoundedSemaphore
 from typing import Literal
 
@@ -412,7 +413,14 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 
 
 @router.get("/paper-session")
-def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$")):
+def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
+                  start: date | None = None, end: date | None = None):
     from app.services import session_paper
+    if start is not None or end is not None:
+        from app.services.flow_pairs import comparison_period
+        if day or not start or not end or not 0<=(end-start).days<=365:
+            raise HTTPException(422,"Select 1–366 days without a session filter.")
+        return JSONResponse(dict(execution_allowed=False,comparison=comparison_period(
+            session_paper.ROOT,start,end)),headers={"Cache-Control":"private, no-store"})
     return JSONResponse(dict(execution_allowed=False,report=session_paper.report(session_paper.ROOT,day)),
                         headers={"Cache-Control":"private, no-store"})
