@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
+from app.services import paper_worker
 from app.api.dependencies import get_opportunity_discovery_factory
 from app.api.routes.opportunities import _discovery_slot, _validated
 from app.api.routes.research import Database, Owner
@@ -98,7 +99,7 @@ def preview(ticket: Ticket, owner: Owner, session: Database, factory: Factory):
     return create_preview(ticket,owner,session,factory)
 
 
-def create_preview(ticket,owner,session,factory,limit_cents=None, day=False, market_order=False):
+def create_preview(ticket,owner,session,factory,limit_cents=None, day=False, market_order=False, work_until_close=False):
     if market_order and (day or limit_cents is not None):
         raise HTTPException(422,"Conflicting paper terms")
     quote = price(ticket, factory, research=day or market_order)
@@ -123,12 +124,13 @@ def create_preview(ticket,owner,session,factory,limit_cents=None, day=False, mar
         payload["order_type"] = "market"
     if limit_cents is not None:
         payload["limit_cents"] = limit_cents
-    if day:
+    if day or (market_order and work_until_close):
         market = get_market_session(MarketCalendar.NYSE, exchange_date(at))
         if not market or not market.market_open <= at < market.market_close:
             raise HTTPException(409, "Market closed")
-        payload.update(day=True, day_end=market.market_close.isoformat(),
-                       limit_credit=str(limit), limit_loss=float(maximum))
+        payload.update(day=True, day_end=market.market_close.isoformat())
+        if day:
+            payload.update(limit_credit=str(limit), limit_loss=float(maximum))
     record(session, owner, "paper_preview", key, at, payload)
     session.commit()
     return payload
@@ -147,7 +149,7 @@ def confirm(order_id,owner,session,factory,*,research):
         return prior.payload
     working = session.scalar(snapshots(owner, "paper_working", key, now).limit(1))
     if working:
-        return working_view(working.payload, now)
+        return working_view(working.payload, now, owner)
     row = session.scalar(snapshots(owner, "paper_preview", key, now).limit(1))
     if row is None:
         raise HTTPException(404, "No paper preview")
@@ -203,8 +205,11 @@ def confirm(order_id,owner,session,factory,*,research):
     return receipt
 
 
-def working_view(payload, now):
-    return dict(payload, state="expired") if now >= datetime.fromisoformat(payload["day_end"]) else payload
+def working_view(payload, now, owner=None):
+    if now >= datetime.fromisoformat(payload["day_end"]):
+        return dict(payload, state="expired")
+    reason = paper_worker.reason(owner,payload["id"])
+    return dict(payload, waiting_reason=reason) if reason else payload
 
 
 def outstanding(owner):
@@ -229,15 +234,27 @@ def revisit(owner, session, key, factory, cancel=False):
     state, fresh = "cancelled", None
     if now >= end:
         return working_view(payload, now)
+    def wait(reason):
+        paper_worker.checked(owner,key,reason)
+        return working_view(payload,clock(),owner)
+
     if not cancel:
         try:
             fresh = price(Ticket.model_validate(payload["ticket"]), factory, research=bool(payload.get("research_only")))
-        except HTTPException:
-            return working_view(payload, clock())
-        if (any(fresh[k] != payload["quote"][k] for k in ("long_strike", "short_strike"))
-                or Decimal(fresh["net_credit"]) < Decimal(payload["limit_credit"])
-                or fresh["max_loss"] > payload["limit_loss"] + 1e-8):
-            return working_view(payload, clock())
+        except HTTPException as exc:
+            if exc.status_code==409 and isinstance(exc.detail,str):
+                return wait(exc.detail)
+            return wait(paper_worker.ERROR)
+        except Exception:
+            return wait(paper_worker.ERROR)
+        if any(fresh[k] != payload["quote"][k] for k in ("long_strike", "short_strike")):
+            return wait("Contract identity changed")
+        if not 0 < fresh["max_loss"] <= OpportunityDiscoveryRequest().maximum_loss:
+            return wait("Paper policy: excessive_maximum_loss")
+        if payload.get("order_type") != "market":
+            if (Decimal(fresh["net_credit"]) < Decimal(payload["limit_credit"])
+                    or fresh["max_loss"] > payload["limit_loss"] + 1e-8):
+                return wait("Outside limit")
         state = "simulated_fill"
     at = clock()
     if at >= end:
@@ -258,7 +275,7 @@ def revisit(owner, session, key, factory, cancel=False):
 def working_orders(owner: Owner, session: Database, offset: int = Query(0, ge=0, le=1000000)):
     now = clock()
     rows = session.scalars(outstanding(owner).order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
-    return [working_view(row.payload, now) for row in rows]
+    return [working_view(row.payload, now, owner) for row in rows]
 
 
 def outcome_id(owner, series, now):
@@ -295,7 +312,7 @@ def orders(owner: Owner, session: Database, fills_only: bool = False,
     if fills_only:
         query = query.where(ResearchSnapshot.payload["state"].as_string().in_(("simulated_fill", "manual_fill")))
     rows = session.execute(query.order_by(ResearchSnapshot.id.desc()).offset(offset).limit(20))
-    return [working_view(row.payload, now) if row.kind == "paper_working" else
+    return [working_view(row.payload, now, owner) if row.kind == "paper_working" else
             dict(row.payload, outcome=result) if result else row.payload
             for row, result in rows]
 
@@ -317,12 +334,24 @@ def match_scanned_chain(owner, chain):
     with SessionLocal() as db:
         orders = db.scalars(outstanding(owner).where(
             ResearchSnapshot.payload["ticket"]["symbol"].as_string() == chain.underlying_symbol,
-            ResearchSnapshot.payload["day_end"].as_string() > clock().isoformat()
+            ResearchSnapshot.payload["day_end"].as_string() > clock().isoformat(),
+            ResearchSnapshot.payload["ticket"]["expiration"].as_string().in_(
+                {q.contract.expiration.isoformat() for q in chain.contracts}),
         ).order_by(ResearchSnapshot.id).limit(8)).all()
+        contracts = {q.contract.contract_symbol for q in chain.contracts}
         keys = [r.series for r in orders if
+                {r.payload["ticket"][side] for side in ("long_contract","short_contract")} <= contracts and
                 datetime.fromisoformat(r.payload["processed_at"]) < chain.as_of]
         db.rollback()
         for key in keys:
             receipt = revisit(owner, db, key, lambda: OpportunityDiscoveryService(Snapshot()))
             if receipt["state"] == "simulated_fill":
                 break  # Never reuse the same displayed liquidity for another order in this pass.
+
+
+@router.get("/returns")
+def running_returns(owner: Owner, session: Database, start: date, end: date):
+    from app.services.paper_returns import report
+    if end < start or (end-start).days > 365:
+        raise HTTPException(422, "Choose up to 366 calendar days")
+    return report(session,owner,start,end,clock())

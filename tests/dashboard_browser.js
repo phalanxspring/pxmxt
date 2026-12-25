@@ -40,7 +40,7 @@
     const stability=symbol==='QQQ' && contract==='C110' ? {live:pop,stable:pop-.01,score:80,
       calibrated:null,days:0,windows:{30:pop},above:0,half:30,
       points:[[Date.now()/1000-30,pop-.02],[Date.now()/1000,pop]]} : undefined
-    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,ticket_refs:['fresh'],details:[{stability,entry_window:stability?{ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
+    const frame = new TextEncoder().encode('data: '+JSON.stringify({status:200,snapshot,index_futures:{'/NQ':{contract:'/NQH27',at:Date.now()/1000,mid:20000,pct_1m:.1,contracts_per_min_1m:240}},ticket_refs:['fresh'],details:[{stability,entry_window:stability?{ratio:.23,meets:true,floor:.2,distance:1,seconds:600,capped:false}:null,expiry:'2026-12-18',plot:{years:0.25,rate:0,dividend:0,entry:52,mark:50,observed:stamp,curves:[]},legs:[{iv:.2,bid_price:pop-.1,ask_price:pop,bid:5,ask:1,worthless:.45,
       greeks:{delta:.5,gamma:.1,theta_day:-.01,vega_point:.03}}],totals:{call:[10,50],put:[20,90]}}],valid_for:20,snapshot_id:String(pop),analyzing:true})+'\n\n')
     streams[index].stream.enqueue(frame.slice(0,12))
     streams[index].stream.enqueue(frame.slice(12))
@@ -72,7 +72,7 @@
       const body=JSON.parse(options.body)
       if (body.action==='confirm_paper_research' && body.id==='sim') return Response.json({state:'simulated_fill',research_only:true,fill_credit:'1.90'})
       if (body.order_type==='market') {
-        check(!('limit_cents' in body) && !('day' in body),'paper market excludes limit')
+        check(body.work_until_close===true && !('limit_cents' in body) && !('day' in body),'paper market excludes limit')
         if (!window.checkedPaperRisk) {
           window.checkedPaperRisk=true
           return Response.json({detail:'Paper policy: excessive_maximum_loss'},{status:409})
@@ -206,6 +206,13 @@
     if (failure && url.startsWith('/api/v1/opportunities/')) return failure
     if (url.endsWith('/quotes/QQQ')) return Response.json({symbol:'QQQ',source:'schwab',
       quote_timestamp:'2020-01-01T00:00:00Z',bid:100,ask:101,last:100})
+    if (url.includes('/paper/returns?')) {
+      const values=new URL(url,location.href).searchParams
+      check(values.has('start') && values.has('end'),'period query')
+      return Response.json({simulated:17.4,manual:-30,unresolved:1,
+        metrics:{simulated:{wins:1,losses:0,flat:0,count:1,average:17.4},manual:{wins:0,losses:1,flat:0,count:1,average:-30}},
+        days:[{day:'2026-12-18',simulated:17.4,manual:-30,simulated_total:17.4,manual_total:-30}]})
+    }
     if (url.includes('/paper/working?')) return Response.json([{id:'pending',ticket:{symbol:'SPY',strategy:'bull_put',quantity:1,
       long_contract:'P90',short_contract:'P95'},state:'working',limit_credit:'2',day_end:'2026-12-15T21:00:00Z'}])
     if (url.includes('/paper/orders?')) return Response.json([{state:'simulated_fill',fill_credit:'1.90',
@@ -376,6 +383,10 @@
     check(!streams[0].signal.aborted,'scan continues during order history')
     await tick()
     check(get('results').textContent.includes('P90 / P95'),'history')
+    const report=get('results').querySelector('.periodReturns')
+    for(let i=0;i<20 && report.textContent.includes('Loading');i++) await tick()
+    check(report.textContent.includes('$17.40') && report.textContent.includes('-$30.00') &&
+      report.textContent.includes('1 unresolved') && report.querySelectorAll('input[type=date]').length===2,'separate period returns '+report.textContent.slice(0,180))
     layout('orders')
     nav('Fills')
     await tick()
@@ -717,6 +728,7 @@
       get('results').querySelector('.rankRegion'),'recovered pick moved')
     check(mapBox.isConnected===false,'expired detail disconnected')
     const latestDecision=()=>map.querySelector('.mapAnalysis')
+    check(latestDecision().textContent.includes('240 contracts/min'),'futures activity')
     check(latestDecision().textContent.includes('Waiting for Qwen'),'hold until matching review')
     review('0.73','qwen')
     await tick()

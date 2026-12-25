@@ -319,12 +319,13 @@ class PaperPreview(paper.Ticket):
 
 
 class PaperMarket(paper.Ticket):
+    work_until_close: bool = Field(default=False,strict=True)
     order_type: Literal["market"]
 
 
 class PaperAction(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["confirm_paper_fill","confirm_paper_research","mark","recheck","cancel_day"]
+    action: Literal["confirm_paper_fill","confirm_paper_research","mark","recheck","cancel_day","status"]
     id: UUID
 
 
@@ -337,11 +338,18 @@ def paper_action(request: Request, body: PaperPreview | PaperMarket | PaperActio
             or request.headers.get("content-type")!="application/json"):
         raise HTTPException(403)
     if isinstance(body,PaperMarket):
-        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"order_type"}))
-        return paper.create_preview(ticket,owner,session,factory,market_order=True)
+        ticket = paper.Ticket.model_validate(body.model_dump(exclude={"order_type","work_until_close"}))
+        return paper.create_preview(ticket,owner,session,factory,market_order=True,work_until_close=body.work_until_close)
     if isinstance(body,PaperPreview):
         ticket = paper.Ticket.model_validate(body.model_dump(exclude={"limit_cents","day"}))
         return paper.create_preview(ticket,owner,session,factory,limit_cents=body.limit_cents,day=body.day)
+    if body.action=="status":
+        now=paper.clock()
+        for kind in ("paper_order","paper_working"):
+            row=session.scalar(paper.snapshots(owner,kind,str(body.id),now).limit(1))
+            if row:
+                return row.payload if kind=="paper_order" else paper.working_view(row.payload,now,owner)
+        raise HTTPException(404)
     if body.action in ("recheck","cancel_day"):
         return paper.revisit(owner,session,str(body.id),factory,cancel=body.action=="cancel_day")
     if body.action=="confirm_paper_research":

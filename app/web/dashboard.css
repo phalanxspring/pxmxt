@@ -700,3 +700,9 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .watchAdvice{max-height:clamp(210px,36svh,440px);overflow:auto;overflow-anchor:none}
 #desk:has(.priceMap:not([hidden])) #status{display:block;height:52px;overflow:auto;margin:10px 0;padding:6px 12px;font:13px/1.5 var(--mono);overflow-anchor:none}
 @media(max-width:600px){#desk:has(.priceMap:not([hidden])) #status{height:72px}}
+.periodReturns{padding:14px;border:1px solid #673038;margin:10px 0;background:#0c090a}
+.periodControls{display:flex;gap:12px;flex-wrap:wrap;align-items:end}
+.periodControls label,.periodControls input{min-width:0;max-width:100%}
+.periodReturns .panel{max-height:35svh;overflow:auto;overflow-anchor:none}
+.periodReturns .stats{grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr))}
+.periodReturns .stats span{font-size:13px}

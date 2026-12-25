@@ -144,6 +144,9 @@ def build(db,root,sample,slot,now):
     if chain.underlying_symbol!="QQQ" or not 0<=(now-at).total_seconds()<=180:
         raise ValueError("Invalid observation")
     context = evidence.history(root,sample,slot)
+    for key in ("index_futures","session_risk"):
+        if sample.get(key):
+            context[key] = sample[key]
     context["breadth"],_ = evidence.peers(root,slot,now.timestamp())
     curve = evidence.carry(root,at)
     context["expanded"] = evidence.expanded(root,at)
@@ -242,6 +245,7 @@ def committee_inputs(body):
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
         entry["failures"] = len(entry["failures"])
     return dict(rows=inputs,**({"news":body["context"]["public_news"]} if "public_news" in body["context"] else {}),
+                **{key:body["context"][key] for key in ("index_futures","session_risk") if key in body["context"]},
                 regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
 
@@ -254,6 +258,9 @@ async def review_inputs(evidence_only, *, retrospective=False):
     inputs = evidence_only["rows"]
     ids = [0]+[r["rank"] for r in inputs if not r["failures"]]
     prefix = "Retrospective replay. Use only the supplied frozen evidence. " if retrospective else ""
+    if "index_futures" in evidence_only or "session_risk" in evidence_only:
+        from app.services.index_futures import GUIDE
+        prefix += GUIDE
     analyst = await ai.ask("backfill" if retrospective else "desk_analyst",prefix+
         "News bias is positive for bullish headlines, conflict or event window warrants caution. Checks show strike cushion, adverse dollars/min, reversal, rapid POP drop, retention and failure rate. Null is unknown. Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))

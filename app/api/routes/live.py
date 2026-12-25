@@ -70,6 +70,9 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
             try:
                 # The existing scan semaphore is held only during a single provider read and ranking.
                 preview_service = None
+                if ticket_owner and include_context and symbol=="QQQ":
+                    from app.services import index_futures
+                    index_futures.request()
 
                 def preview_factory():
                     nonlocal preview_service
@@ -194,6 +197,19 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     frame["details"] = details
                 except Exception:
                     context = None
+            if ticket_owner and include_context and symbol=="QQQ" and preview is None:
+                from app.services import session_risk
+                try:
+                    risk = await asyncio.wait_for(asyncio.to_thread(
+                        session_risk.describe,result.evaluated_at,result.underlying_price),.2)
+                except Exception:
+                    risk = None
+                futures = index_futures.context(time.time())
+                for key,value in (("index_futures",futures),("session_risk",risk)):
+                    if value:
+                        frame[key] = value
+                        if context is not None:
+                            context[key] = value
             if include_context and time.time() >= expires:
                 yield _event({"status":401})
                 return
@@ -214,6 +230,10 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                     if context is not None and min(refresh,deadline-time.time())>2:
                         news = await discovery_news.headlines(symbol,result.evaluated_at)
                         context["headlines"] = [x["title"] for x in news]
+                    if context and "index_futures" in context:
+                        quotes = context["index_futures"]
+                        if any(time.time()-quotes[r]["at"]>15 for r in ("/NQ","/ES") if r in quotes):
+                            context.pop("index_futures")
                     budget = min(6.5 if context else 4.5, deadline-time.time())
                     if refresh > 0:
                         budget = min(budget, refresh-(loop.time()-started))

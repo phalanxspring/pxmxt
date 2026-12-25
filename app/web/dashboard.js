@@ -865,6 +865,8 @@
   function disconnect() {
     stopBackground()
     tabState.clear()
+    delete paperPeriod.start
+    delete paperPeriod.end
     active=null
     useQwen=true
     clearWatch()
@@ -1115,9 +1117,9 @@
         const t=row.ticket
         const card=add(parent,'div',null,'aiReport')
         add(card,'strong',t.symbol+' · '+label(t.strategy)+' × '+t.quantity+' · '+label(row.state))
-        add(card,'p',t.long_contract+' / '+t.short_contract+' · Limit '+premium(row.limit_credit)+' · Ends '+stamp(row.day_end))
+        add(card,'p',t.long_contract+' / '+t.short_contract+(row.order_type==='market'?' · Market':' · Limit '+premium(row.limit_credit))+' · Ends '+stamp(row.day_end))
         if (row.state!=='working') continue
-        const status=add(card,'p','Rechecks on fresh live Discovery scans for this ticker or when you check below.')
+        const status=add(card,'p',waitReason(row)+' Rechecks automatically during market hours.')
         for (const [title,action] of [['Check price now','recheck'],['Cancel paper order','cancel_day']]) {
           button(card,title,async()=>{
             if (liveView || version!==paperGeneration) return
@@ -1127,7 +1129,7 @@
               const next=await privateRead('paper',{id:row.id,action},AbortSignal.timeout(30000))
               if (version!==paperGeneration) return
               if (next.state!=='working') return paperHoldings()
-              status.textContent='Still working · No eligible fresh fill at the limit.'
+              status.textContent=waitReason(next)
             } catch(e) {
               if (e===401) return disconnect()
               status.textContent='Check Paper orders for current status.'
@@ -1208,10 +1210,32 @@
       ['Research confirmation mismatch','Review the warning and request a new paper preview.'],
       ['Contract identity changed','Contract terms changed. Reopen the spread.']
     ])
+    if (code>=500) return 'INTERNAL ERROR - NO FILL · Market data unavailable. Check System Health.'
     if (code===409) return messages.get(error.detail)||'Fresh quotes did not pass the paper checks.'
     return ({403:'Paper access requires the paired login.',422:'Check ticket terms and quantity.',
       429:'Scanner busy. Retry after the next refresh.',503:'Market data unavailable. Check System Health.'})[code]||
       'Unable to retrieve a paper preview. Check the connection and retry.'
+  }
+  function pollPaperReceipt(t,id,status) {
+    clearTimeout(t.paperTimer)
+    t.paperTimer=setTimeout(async()=>{
+      if (ticket!==t || liveView || !token) return
+      try {
+        const r=await privateRead('paper',{id,action:'status'},AbortSignal.timeout(8000))
+        if (ticket!==t || liveView) return
+        if (r.state==='simulated_fill') {
+          status.textContent='Paper fill saved · '+premium(r.fill_credit)
+          return
+        }
+        if (r.state!=='working') {status.textContent=label(r.state);return}
+        status.textContent='Working until '+stamp(r.day_end)+' · '+waitReason(r)
+      } catch(e) {
+        if (ticket!==t) return
+        if (e===401) return disconnect()
+        status.textContent='Status unavailable. Check Paper orders before retrying.'
+      }
+      pollPaperReceipt(t,id,status)
+    },5000)
   }
   function paperControls(t,order) {
     if (liveView) return
@@ -1231,7 +1255,7 @@
       const body=confirming?{action:preview.research_only?'confirm_paper_research':'confirm_paper_fill',id:preview.id}:{
         symbol:t.symbol,strategy:t.leg.strategy,expiration:t.leg.expiration,quantity:t.count.valueAsNumber,
         long_contract:t.quotes[0].name,short_contract:t.quotes[1].name,
-        ...(kind.value==='market'?{order_type:'market'}:{day:true,limit_cents:Math.round(t.limit.valueAsNumber*100)})}
+        ...(kind.value==='market'?{order_type:'market',work_until_close:true}:{day:true,limit_cents:Math.round(t.limit.valueAsNumber*100)})}
       pending=submit.disabled=kind.disabled=true
       status.textContent=confirming?'Recording simulation…':'Checking fresh prices…'
       try {
@@ -1240,7 +1264,8 @@
         if (confirming) {
           done=true
           clearTimeout(expiry)
-          status.textContent=(r.research_only?'Research simulation · ':'')+(r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):r.state==='working'?'Working until '+stamp(r.day_end)+' · Check Holdings.':label(r.state))
+          status.textContent=(r.research_only?'Research simulation · ':'')+(r.state==='simulated_fill'?'Paper fill saved · '+premium(r.fill_credit):r.state==='working'?'Working until '+stamp(r.day_end)+' · '+waitReason(r):label(r.state))
+          if (r.state==='working') pollPaperReceipt(t,r.id,status)
           if (['simulated_fill','working'].includes(r.state)) button(box,'View paper holdings',()=>show('Holdings'))
           return
         }
@@ -1285,8 +1310,8 @@
         !t.count.validity.valid||t.count.valueAsNumber>10?'Use 1–10 whole spreads.':
         kind.value==='limit'&&(!t.valid||t.tif.value!=='Day')?'Use a valid limit and Day duration.':''
       hint.textContent=done?'':reason||(kind.value==='market'?
-        'Simulation only · Ignores draft limit and duration. Buys at ask, sells at bid on confirmation. Price can worsen. $500 total risk cap, $0.65 per leg per contract.':
-        'Simulation only · Day limit · Rechecks during live scans or manually in Holdings · $0.65 per leg per contract · Preview first')
+        'Simulation only · Ignores draft limit and duration. Buys at ask, sells at bid on confirmation. May remain working until cancelled or today’s close, even after sign-out. Price can worsen. $500 total risk cap, $0.65 per leg per contract.':
+        'Simulation only · Day limit · Rechecks automatically until filled, cancelled or today’s close, including after sign-out · $0.65 per leg per contract · Preview first')
       submit.disabled=!!reason||pending||done||liveView
     }
   }
@@ -1331,7 +1356,7 @@
     })
     rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||a.rank-b.rank)
     const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
-    points.push({time,price:data.underlying_price,preview,rows,
+    points.push({time,price:data.underlying_price,preview,rows,futures:frame.index_futures,risk:frame.session_risk,
       observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
       changed:rows.some(r=>!previous.has(r.key)),pending:run.qwen&&frame.analyzing})
     if (points.length>360) points.shift()
@@ -1361,6 +1386,31 @@
       add(box,'p',choice?.rank===rank?'Qwen agrees with #'+rank:
         'Qwen favors #'+rank+' · '+(row?.reason||(!row?'Outside your filters':'Different from the scan order')))
     } else if (!blocked) add(box,'small','Rules only · No Qwen endorsement')
+    if (run.symbol==='QQQ' && !point.preview) {
+      add(box,'strong','Futures · Sampled at scan time')
+      for (const root of ['/NQ','/ES']) {
+        const f=point.futures?.[root]
+        if (!f) {add(box,'p',root+' · No verified fresh quote');continue}
+        const stats=[f.contract+' · Mid '+f.mid+' · '+new Date(f.at*1000).toISOString().slice(11,19)+' UTC']
+        for (const w of ['1m','5m','15m']) {
+          const change=f['pct_'+w], pace=f['contracts_per_min_'+w], ratio=f['pace_ratio_'+w]
+          if (change!=null) stats.push(w+' '+change+'%'+(pace==null?'':' · '+pace+' contracts/min')+
+            (ratio==null?'':' · '+ratio+'× previous pace'))
+        }
+        if (f.last_size!=null) stats.push('Last trade size '+f.last_size)
+        if (f.book_imbalance!=null) stats.push('Bid/ask imbalance '+Math.round(100*f.book_imbalance)+'%')
+        add(box,'p',stats.join(' · '))
+      }
+      if (point.futures?.relative_5m_pp!=null) add(box,'p','NQ minus ES · '+point.futures.relative_5m_pp+' pp over 5m')
+      const r=point.risk
+      if (r) {
+        add(box,'strong','QQQ session '+r.day_pct+'%'+(r.recent_pct==null?'':' · Last '+r.recent_minutes+'m '+r.recent_pct+'%'))
+        add(box,'p',r.peers+' similar sessions at this time'+(r.sparse?' · Small sample':''))
+        if (r.peers) add(box,'p','Moved 0.5% or more from here · Touched / closed beyond · Down '+
+          r.down_touch+' / '+r.down_close+' · Up '+r.up_touch+' / '+r.up_close+' · Reversed day direction by close '+r.flip)
+      }
+      add(box,'small','Advisory only · Volume is unsigned. Displayed sizes are not trades.')
+    }
     add(box,'small','Modeled estimates · Live orders disabled')
   }
   function inspectCurrent(row) {
@@ -1643,17 +1693,103 @@
       if (r.outcome) add(group,'p','Reported closed '+stamp(r.outcome.reported_at)+' · Gross P/L before fees · Broker settlement unverified')
     }
   }
+  const paperPeriod={}
+  function periodReturns() {
+    const box=add(results,'section',null,'periodReturns')
+    add(box,'h2','Cumulative P/L by expiration')
+    const controls=add(box,'form',null,'periodControls')
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
+    const dateInput=(title,value)=>Object.assign(add(add(controls,'label',title),'input'),
+      {type:'date',required:true,value,max:today})
+    const start=dateInput('From · ET',paperPeriod.start||new Date(Date.parse(today)-29*86400000).toISOString().slice(0,10))
+    const end=dateInput('Through · ET',paperPeriod.end||today)
+    add(controls,'button','Update P/L','primary')
+    const output=add(box,'div')
+    let request=0
+    controls.onsubmit=async e=>{
+      e.preventDefault()
+      const version=++request
+      const range={start:start.value,end:end.value}
+      const days=(Date.parse(range.end)-Date.parse(range.start))/86400000
+      output.replaceChildren()
+      if (!(days>=0 && days<=365)) return add(output,'p','Select 1–366 calendar days.')
+      Object.assign(paperPeriod,range)
+      add(output,'p','Loading totals…')
+      try {
+        const response=await fetch(paperPath+'/returns?'+new URLSearchParams(range),{
+          headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',
+          redirect:'error',signal:AbortSignal.timeout(12000)})
+        if (!box.isConnected || request!==version) return
+        if (response.status===401) return disconnect()
+        if (!response.ok) throw Error()
+        const data=await response.json()
+        if (request!==version || !box.isConnected) return
+        output.replaceChildren()
+        const totals=add(output,'div',null,'stats')
+        for (const [name,key] of [['Modeled QQQ · after entry fees','simulated'],['Reported · before fees','manual']]) {
+          const cell=add(totals,'div')
+          add(cell,'small',name)
+          add(cell,'b',money(data[key]),data[key]>0?'gain':data[key]<0?'loss':'')
+          const m=data.metrics[key]
+          add(cell,'span',m.count?m.wins+' wins · '+m.losses+' losses · '+m.flat+' flat · Avg '+money(m.average):'No settled fills')
+        }
+        add(output,'p','All pages · '+data.unresolved+' unresolved or open · QQQ modeled at intrinsic value using the local close. No early assignment, exercise costs or exit slippage modeled.','ticketHint')
+        if (data.days.length) table(['Expiry ET','Modeled','Running','Reported','Running'],
+          data.days.map(d=>[d.day,money(d.simulated),money(d.simulated_total),money(d.manual),money(d.manual_total)]),output)
+      } catch {
+        if (version===request) output.textContent='P/L unavailable. No zero result assumed.'
+      }
+    }
+    controls.requestSubmit()
+  }
+  function waitReason(row) {
+    const why=row.waiting_reason
+    if (!why) return 'Waiting for an eligible fresh market quote.'
+    if (why==='INTERNAL ERROR - NO FILL') return why+' · Order still working. Retrying.'
+    if (why==='Outside limit') return 'Current executable price is outside your limit.'
+    return paperProblem({status:409,detail:why})
+  }
+  function followOrders(panel,rows) {
+    const queue=rows.map((row,i)=>({row,line:panel.querySelectorAll('tbody tr')[i]}))
+      .filter(x=>x.row.state==='working'&&x.line)
+    const poll=async()=>{
+      if (!panel.isConnected || liveView || !token || !queue.length) return
+      const job=queue.shift()
+      try {
+        const next=await privateRead('paper',{action:'status',id:job.row.id},AbortSignal.timeout(8000))
+        if (!panel.isConnected) return
+        job.line.cells[7].textContent=(next.research_only?'Research · ':'')+
+          (next.state==='working'?'Working · '+waitReason(next):label(next.state))
+        if (next.state==='working') queue.push(job)
+        else {
+          job.line.cells[0].textContent=stamp(next.processed_at)
+          job.line.cells[6].textContent=premium(next.fill_credit)
+        }
+      } catch(e) {
+        if (!panel.isConnected) return
+        if (e===401) return disconnect()
+        job.line.cells[7].textContent='Status unavailable · Checking again'
+        queue.push(job)
+      }
+      if (queue.length) setTimeout(poll,5000)
+    }
+    setTimeout(poll,5000)
+  }
   function orders(page=0,closed=false) {
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
+      if (!fills) periodReturns()
       if (fills) fillHistory(rows,closed)
-      else
+      else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
           r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
           r.state==='manual_fill'?'—':r.order_type==='market'?'Market':premium(r.limit_credit??r.quote.net_credit),premium(r.fill_credit),
-          r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):(r.research_only?'Research · ':'')+label(r.state)]))
+          r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):(r.research_only?'Research · ':'')+(r.state==='working'?'Working · '+waitReason(r):label(r.state))]))
+      const list=results.querySelector(':scope > .panel')
+      if (list && rows.some(r=>r.state==='working')) followOrders(list,rows)
+      }
       if (page) button(results,'Previous',()=>orders(page-1,closed))
       if (rows.length===20) button(results,'Next',()=>orders(page+1,closed))
     })
@@ -2400,6 +2536,7 @@
   }
   function closeTicket() {
     if (!ticket) return
+    clearTimeout(ticket.paperTimer)
     clearTimeout(ticket.fillTimer)
     ticket.dispose()
     const {dialog,key}=ticket

@@ -107,6 +107,9 @@ async def _choose(rows, prior, host, stale, context):
                   "preferred comparison: 0 abstain, 1 weak, 2 moderate, 3 strong. This is not win probability. "
                   "Use 0 when no positive net expectancy or insufficient evidence. Even if abstaining, "
                   "return comparison ranks for inspection. ")
+    if context and ("index_futures" in context or "session_risk" in context):
+        from app.services.index_futures import GUIDE
+        extra += GUIDE
     if context and "public_news" in context:
         extra += ("QQQ public_news is advisory. Bias is a decaying relative headline score, positive "
                   "bullish and negative bearish. Conflict means opposing reports. Window means a nearby "

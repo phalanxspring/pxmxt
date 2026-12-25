@@ -202,6 +202,19 @@ class Collector:
             finally:
                 research_volume.reset(token)
             data.update(extra)
+            if self.root == ROOT:
+                from app.services import index_futures, session_risk
+                at = datetime.fromisoformat(data["at"])
+                try:
+                    futures = index_futures.context(at.timestamp())
+                    risk = session_risk.describe(at,chain.underlying_price)
+                except Exception:
+                    # Optional context must never drop an otherwise valid chain.
+                    futures, risk = {}, None
+                if futures:
+                    data["index_futures"] = futures
+                if risk:
+                    data["session_risk"] = risk
             if int(datetime.fromisoformat(data["at"]).timestamp())//PERIOD != slot:
                 raise ValueError("Observation outside sampling slot")
             previous = db.execute("SELECT payload,slot FROM samples WHERE slot<? AND payload IS NOT NULL ORDER BY slot DESC LIMIT 1",(slot,)).fetchone()
@@ -215,6 +228,12 @@ class Collector:
             if previous and previous[1]==slot-1:
                 checks = errors(prior,chain,datetime.fromisoformat(data["at"]))
                 marks = followup(prior,chain,datetime.fromisoformat(data["at"]))
+            if marks and prior.get("index_futures"):
+                from app.services.index_futures import audit
+                try:
+                    data["futures_followup"] = audit(prior,marks)
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    pass
             from app.services.model_lab import accumulate
             data.update(accumulate(prior,datetime.fromisoformat(data["at"]),market,chain.underlying_price,checks))
             data.update(chain=chain.model_dump(mode="json"), prior_slot=slot-1, marks=marks)
