@@ -388,3 +388,6 @@ See [historical futures replay](qqq-futures-history.md) for the bounded implemen
 ## QQQ entry study
 
 [Entry costs and payout checks](qqq-entry-profit.md) use the existing historical worker and paired Discovery stream. Low maintenance is still the default and live execution remains disabled.
+
+## December 24, 2026 · L.361–580 initial implementation
+Base 08668ab. [QQQ shadow research](qqq-shadow-lab.md) adds local after-hours replay and dated Decision Desk diagnostics. Preserve low maintenance, disabled live orders and existing data boundaries.

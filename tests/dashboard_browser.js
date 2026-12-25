@@ -83,6 +83,7 @@
       return Response.json({id:'sim',ticket:body,research_only:body.order_type==='market',quote:{net_credit:'1.90',expected_net_pnl:-2.29},expires_at:new Date(Date.now()+30000).toISOString()})
     }
     if (url==='/dashboard/qqq-history') return Response.json({execution_allowed:false,report:{
+      lab:{day:'2026-12-23',pending:1,clocks:{'10:30':{count:40,brier:.2,baseline:.19,nonlinear:.21,coverage:.9,drift:.01,outside:2,bins:[[40,.3,.4]]}}},
       entry:{days:3,start:'2026-12-14',end:'2026-12-16',candidates:13,slots:5,qualified:0,invalid:0,unresolved:0,
         methods:{archive:{trades:5,skips:0,failed:2,mean:-7,per_slot:-7,worst:-90}}},
       retention:{start:'2026-12-14',end:'2026-12-18',attempts:4,invalid:0,groups:{'All verticals':{
@@ -160,7 +161,8 @@
         failures:['missing liquidity'],ev:10,half:4,size:2,relative:-3,raw:.72,gap:.1,pop:.72,es:90,
         scenarios:{Heston:{pop:.7,ev:12,var:80,es:90}},greeks:{charm:2},flow:[null]}
       return Response.json({state:'historical',decision:'No qualifying trade',study:{
-        at:new Date().toISOString(),spot:500,rows:[row],context:{phase:'mid'},terms:[],execution:{},skipped:0},
+        at:new Date().toISOString(),spot:500,rows:[row],context:{phase:'mid',lab:{clock:'10:30',forecast:{base:.3,probability:.4,nonlinear:.35,flip:.1,jump:.1},
+          cases:[{rank:1,status:'Wait',touch:.6,recovery:.2,mean:-3,es:50,efficiency:-.03,variance_gap:.00003,flags:['validation weak']}]}},terms:[],execution:{},skipped:0},
         outcomes:[],review:{rank:0,veto:1,concern:'tail',factor:'uncertain',comparison:0}})
     }
     if (url.startsWith('/dashboard/strike-forecast')) {
@@ -924,7 +926,7 @@
     nav('Decision Desk')
     await tick()
     check(desk.textContent.includes('No qualifying trade') && desk.textContent.includes('missing liquidity') &&
-      desk.textContent.includes('Heston') && desk.textContent.includes('charm'),'decision desk')
+      desk.textContent.includes('validation weak') && desk.textContent.includes('Heston') && desk.textContent.includes('charm'),'decision desk')
     desk.querySelector('details').open=true
     layout('Decision Desk')
     nav('Closing Forecast')
@@ -936,6 +938,9 @@
     await tick()
     check(get('results').textContent.includes('13 same-day verticals') &&
       get('results').textContent.includes('Avg / decision'),'entry replay')
+    const labPanel=get('results').querySelector('.qqqLab')
+    labPanel.open=true
+    check(labPanel.textContent.includes('0.1900') && labPanel.textContent.includes('40.00%'),'shadow calibration')
     const exits=get('results').querySelector('.exitPanel')
     check(exits.textContent.includes('$8.00'),'matched exits')
     const compare=exits.querySelector('[aria-label="Exit comparison"]')

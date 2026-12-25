@@ -491,3 +491,7 @@ From 16d87b6, six focused tests passed after correcting a mock deliverable symbo
 ## QQQ entry profitability
 
 From d226a44, 11 focused tests passed including the paired QQQ stream, historical isolation and a mocked Qwen veto. Corrected an initially incorrect reward threshold test input. Isolated full suite passed 19,144 tests and 25 subtests with two warnings. Firefox passed 320, 768 and 1280 px. Dependencies clean, Alembic head bf913c2a8e71 unchanged. Independent strike payoff and risk-width checks agreed for the local archive. Qwen was unreachable for real inference. Local evidence in ~/Downloads/QQQ-entry.
+
+## L.361–580 initial QQQ research · December 24, 2026
+
+Isolated full regression passed 19,149 tests and 25 subtests with two warnings in 136.63 seconds. The first focused run exposed a missing synthetic day field, corrected before regression. Node syntax and Firefox 320/768/1280 passed. pip check clean, Alembic single head bf913c2a8e71. Read-only historical replay in temporary storage tested 112 dates per clock. December 23 reconstruction with history through December 22 yielded two eligible snapshots and seven rows. Both payloads fit. Local Qwen endpoint timed out. Mocked timeout and retry passed. Evidence in ~/Downloads/L361-580. See [scope and metrics](qqq-shadow-lab.md).

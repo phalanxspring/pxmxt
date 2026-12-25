@@ -230,3 +230,6 @@ Entry-day gaps can hide target hits. Inspect the separate no-gap results, incomp
 ## Entry evidence
 
 The initial eight dates do not qualify any historical veto. Confirm Qwen's live use of the new fields when the local model and market are available. The research comparison does not represent independent or concurrently funded trades.
+
+## L.361–580
+Verify the pending Qwen audit after host recovery, first prospective full-session anchors and eventual settled paired outcomes. The reconstructed results do not justify promotion. Missing tape, dealer direction and advanced model experiments remain documented in [shadow research](qqq-shadow-lab.md).

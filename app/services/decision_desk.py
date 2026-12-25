@@ -224,6 +224,10 @@ def build(db,root,sample,slot,now):
                     mean=mean(v["managed"] for v in values),worst=min(v["downside"] for v in values)))
         except (ValueError,ArithmeticError):
             pass
+    from app.services import qqq_lab
+    lab = qqq_lab.attach(root,at,chain.underlying_price,rows,context)
+    if lab:
+        context["lab"] = lab
     context.pop("matches")
     return dict(at=sample["at"],day=day,spot=chain.underlying_price,context=context,rows=rows,
                 terms=term,execution=fills,exits=exits,skipped=len(sample["forecasts"])-len(rows),
@@ -244,10 +248,19 @@ def committee_inputs(body):
         if m and m["selected"]:
             entry["timing"] = [m["difficulty"],round(m["selected"]["capture"],3),round(m["selected"]["ev"],2)]
         entry["failures"] = len(entry["failures"])
-    return dict(rows=inputs,**({"news":body["context"]["public_news"]} if "public_news" in body["context"] else {}),
+    payload = dict(rows=inputs,**({"news":body["context"]["public_news"]} if "public_news" in body["context"] else {}),
                 **{key:body["context"][key] for key in ("index_futures","session_risk") if key in body["context"]},
                 regime=body["context"]["hmm"],
                          breadth=body["context"]["breadth"],expanded=body["context"]["expanded"])
+    lab = body["context"].get("lab")
+    if lab:
+        f = lab["forecast"]
+        audit = dict(adverse=[round(f[k],4) for k in ("base","probability","nonlinear")],
+                     watch=[[c["rank"],c["touch"],round(c["es"],2),len(c["flags"])]
+                            for c in lab["cases"]])
+        if len(encode(dict(payload,lab=audit))) <= 14000:
+            payload["lab"] = audit
+    return payload
 
 
 async def committee(body):
@@ -261,6 +274,11 @@ async def review_inputs(evidence_only, *, retrospective=False):
     if "index_futures" in evidence_only or "session_risk" in evidence_only:
         from app.services.index_futures import GUIDE
         prefix += GUIDE
+    if "lab" in evidence_only:
+        prefix += ("Shadow only. Adverse is half-percent counter-move frequency baseline, "
+                   "neighbors and logistic estimate. Watch lists rank, short touch frequency, "
+                   "90% loss ES dollars and caution count. Challenge weak evidence, never "
+                   "use this experimental panel to promote a candidate. ")
     analyst = await ai.ask("backfill" if retrospective else "desk_analyst",prefix+
         "News bias is positive for bullish headlines, conflict or event window warrants caution. Checks show strike cushion, adverse dollars/min, reversal, rapid POP drop, retention and failure rate. Null is unknown. Compare only zero-failure shadow cases. Prefer low maintenance. Stability gives stable POP, consistency /100, drawdown, pp/min, acceleration, share at .8 or higher, calibrated rate and rapid fall flag. Null is unknown. Respect live declines. Timing is difficulty, target capture and timed EV at 120 seconds, conditional on entry. Select zero if evidence is insufficient. Never recommend execution.",
         evidence_only,dict(rank=ai.option(ids),factor=ai.option(["payoff","liquidity","probability","uncertain"])))
@@ -353,6 +371,7 @@ def exposure(root,slot,body,watch,now,budget,chosen):
     total = {k:sum(l["units"]*l["greeks"].get(k,0) for l in holdings) for k in chosen["greeks"]}
     result = models.portfolio(body["spot"],holdings,trade,slot,budget,peers if peer_count else None,
                               chosen["commission"])
+    result["increment_per_risk"] = result["increment"]/chosen["risk"]
     result["peers"] = peer_count
     result["rolls"] = evidence.roll_options(holdings,body["rows"])
     result.update(alerts=alerts,greeks=total,until=until,rank=chosen["rank"])
@@ -382,6 +401,8 @@ def report(root,now,watch,budget,rank):
         current = (root/"enabled").is_file() and slot*PERIOD<=now<body["until"]
         result.update(state="shadow" if current else "historical",study=body,
                       review=json.loads(review) if review else None,validation=evidence.validation(db))
+        from app.services import qqq_lab
+        result["shadow_checks"] = qqq_lab.outcomes(db)
         result["outcomes"] = []
         for raw,d,price in db.execute("""SELECT body,day,close FROM studies WHERE close IS NOT NULL
                                         ORDER BY slot DESC LIMIT 15"""):

@@ -526,6 +526,18 @@
     if (!d) return note('Waiting for the after-hours worker.')
     const r=d.results, score=x=>x==null?'—':x.toFixed(4)
     note('Schwab · Regular sessions · '+d.mb.toFixed(2)+' MB locally · Refresh to update')
+    if (d.lab) {
+      const l=d.lab
+      const panel=add(results,'details',null,'qqqLab')
+      add(panel,'summary','QQQ · Reversal validation · Through '+l.day+' · '+l.pending+' pending Qwen audits')
+      add(panel,'p','Shadow only · A reversal here means a 0.5% move against the direction from the prior close. Lower Brier scores are better. Each clock tests overlapping dates.')
+      table(['Eastern','Sessions','Baseline','Similar days','Volatility model','90% band coverage','Recent Brier change','Outside range'],
+        Object.entries(l.clocks).map(([clock,x])=>[clock,x.count,score(x.baseline),score(x.brier),score(x.nonlinear),percent(x.coverage),score(x.drift),x.outside]),panel)
+      add(panel,'p','Coverage measures closing returns. Recent change compares the last 20 similar-day scores with earlier trials. Positive means worse.')
+      table(['Eastern','Cases','Estimated reversal','Observed'],Object.entries(l.clocks).flatMap(([clock,x])=>
+        x.bins.map(([n,p,y])=>[clock,n,percent(p),percent(y)])),panel)
+      add(panel,'p',l.review?'Qwen calibration concern · '+label(l.review.calibration)+' · Objection · '+label(l.review.skeptic):'Qwen audit pending · Quantitative results available independently')
+    }
     if (d.entry) {
       const e=d.entry
       add(results,'h2','QQQ · Entry profitability')
@@ -4106,6 +4118,20 @@
     }
     if (!b) return note('Waiting for the next qualified regular-session QQQ scan. Execution disabled.')
     const status=add(results,'p',null,'amber')
+    const history=data.shadow_checks
+    const lab=b.context?.lab||history?.latest?.panel
+    if (lab) {
+      const f=lab.forecast, g=lab.positioning
+      add(results,'h3','QQQ · Shadow risk review · '+lab.clock+' ET · '+stamp(b.context?.lab?b.at:history.latest.at))
+      note('0.5% counter-move · Baseline '+percent(f.base)+' · Similar days '+percent(f.probability)+' · Volatility model '+percent(f.nonlinear))
+      note('Rank numbers belong to this timestamp only. Shadow review does not change current rankings.')
+      note('30 similar sessions · Close across prior close '+percent(f.flip)+' · Five-minute jump ≥ 0.5% in log terms '+percent(f.jump)+' · /NQ minus /ES 5m '+(lab.relative??'—')+' pp')
+      if (g) note('Unsigned gamma concentration · '+percent(g.share)+' at '+money(g.peak)+' across candidate contracts. Dealer direction unknown.')
+      table(['Rank','Assessment','Short touch','Profit after touch','Mean net','Worst 10% loss','Net / risk','IV²T − forecast variance','Reasons'],
+        lab.cases.map(c=>[c.rank,c.status,percent(c.touch),percent(c.recovery),money(c.mean),money(c.es),percent(c.efficiency),c.variance_gap.toFixed(7),c.flags.join(' · ')||'Research only']))
+      note('Expiration scenarios at current strikes. Includes at least $0.65 commission plus $1 friction per leg. Short-strike touch is a monitoring proxy. No automatic action.')
+    }
+    if (history) note('Settled shadow comparisons · '+history.count+' eligible decisions over '+history.days+' days · '+history.skips+' skipped · Mean per decision before '+money(history.original)+' · After '+money(history.guarded)+' · Skips count as zero. Overlapping simulations only.')
     const p=data.portfolio
     const impact=add(results,'section')
     function expire() {
@@ -4122,6 +4148,7 @@
       add(impact,'h3','Portfolio stress · Original rank #'+p.rank+' · '+p.hours.toFixed(2)+' h')
       add(impact,'p','99% expected shortfall before '+money(p.before.es)+' · After '+money(p.after.es)+
         ' · Change '+money(p.increment)+' · Hypothetical quantities inside ES budget '+(p.within_budget.join(', ')||'none'))
+      if (p.increment_per_risk!=null) add(impact,'p','Change in portfolio expected shortfall per dollar at risk · '+percent(p.increment_per_risk))
       add(impact,'p','QQQ price and volatility shocks plus '+p.peers+' correlated peer holdings. Greeks cover QQQ. Excludes closing costs, buying power and assignment. Quantities are scenarios only.')
       if (p.alerts.length) add(impact,'p','Existing holding alerts · '+p.alerts.map(label).join(', '),'amber')
       if (p.rolls?.length) {
