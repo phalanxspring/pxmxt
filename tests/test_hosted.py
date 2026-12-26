@@ -141,3 +141,19 @@ def test_memory_status_boundary(public,monkeypatch,tmp_path):
     assert len(response.json()["integration"]["portfolios"])==3
     assert "no-store" in response.headers["cache-control"]
     assert public.get(path+"&day=2026-12-16").status_code==422
+
+
+def test_archive_access(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path='/dashboard/closing-reports'
+    assert public.get(path).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:'paired')
+    monkeypatch.setattr(session_paper,'ROOT',tmp_path)
+    response=public.get(path)
+    assert response.json()['execution_allowed'] is False
+    assert 'no-store' in response.headers['cache-control']
+    assert public.get(path+'?day=2026-12-25').status_code==404
+    assert public.get(path+'?day=invalid').status_code==422
+    assert public.post(path).status_code==405

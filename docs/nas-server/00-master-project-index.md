@@ -35,3 +35,7 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 - [20-automatic-paper.md](20-automatic-paper.md)
 - [21-qqq-flow-comparison.md](21-qqq-flow-comparison.md)
 - [22-managed-qqq-study.md](22-managed-qqq-study.md)
+
+## Session archive · 2026-12-26
+
+[Closing reports and Qwen performance](23-closing-reports.md) adds paired review trends and archived paper results. Prospective managed outcomes and next-session eligibility still need market-session evidence. Live execution remains disabled.

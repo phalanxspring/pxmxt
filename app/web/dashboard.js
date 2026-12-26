@@ -2147,6 +2147,103 @@
     setTimeout(poll,5000)
   }
   const comparisonRange={}
+  function closingReport() {
+    const box=add(results,'details',null,'autoSession closingArchive')
+    add(box,'summary','End-of-day reports · Qwen performance')
+    const bar=add(box,'div',null,'pairFilter')
+    const day=add(bar,'select')
+    day.setAttribute('aria-label','Trading session ET')
+    const period=add(bar,'select')
+    period.setAttribute('aria-label','Trend lookback')
+    for (const n of [5,20,60,120]) period.add(new Option(n+' sessions',String(n)))
+    period.value='20'
+    button(bar,'Refresh',()=>load(day.value))
+    const status=add(bar,'strong','')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    let archive,version=0
+    function render() {
+      body.replaceChildren()
+      const r=archive?.selected
+      if (!r) return
+      const q=r.recommendations
+      const heading=t=>add(body,'h3',t)
+      const line=t=>add(body,'p',t)
+      heading(r.day+' ET · '+(r.rebuilt?'Reconstructed from local records':'Closing snapshot'))
+      line('Saved '+stamp(r.saved*1000)+' UTC · '+q.reviews+' Qwen reviews · '+q.abstained+' abstentions · '+q.unmatched+' unpaired picks')
+      line(q.brief?[q.brief.theme,q.brief.regime,q.brief.model].filter(Boolean).join(' · '):'No closing brief recorded.')
+      heading('QQQ · Five-minute recommendation results')
+      line('Paired midpoint changes after modeled costs, in dollars per pick. These estimates exclude unmatched reviews and do not represent fills.')
+      if (q.groups.all) {
+        table(['Qwen strategy','Pairs','Positive','Qwen avg','Scanner #1 avg','Different picks','Better','Tied','Worse'],
+          Object.entries(q.groups).map(([key,s])=>[label(key),s.n,percent(s.positive/s.n),money(s.qwen/s.n),
+            money(s.first/s.n),s.changed,s.better,s.changed-s.better-s.worse,s.worse]),body)
+      } else line('No paired results for this session.')
+      const days=archive.trend.slice(-Number(period.value))
+      const paired=days.filter(d=>d.score?.n)
+      heading('Daily averages · '+paired.length+' of '+days.length+' sessions with pairs')
+      if (paired.length) {
+        const sum=(rows,k)=>rows.reduce((v,d)=>v+d.score[k],0)
+        const avg=rows=>(sum(rows,'qwen')-sum(rows,'first'))/sum(rows,'n')
+        const split=Math.floor(days.length/2)
+        const halves=[days.slice(0,split),days.slice(split)].map(rows=>rows.filter(d=>d.score?.n))
+        line('Qwen minus scanner #1 · '+money(avg(paired))+' per pick across '+sum(paired,'n')+' pairs')
+        if (halves.every(rows=>rows.length)) line(halves.map((rows,i)=>(i?'Later':'Earlier')+' half '+money(avg(rows))+' ('+sum(rows,'n')+' pairs)').join(' · '))
+        line('Lines connect observed days only. Sample size and market conditions vary. A higher average alone cannot establish improvement.')
+        chart(add(body,'div',null,'plots'),['qwen','first'].map((k,i)=>({
+          name:i?'Scanner #1':'Qwen',color:i?'#ff4949':'#ffccc9',dash:i?'6 4':'none',style:'',
+          points:paired.map(d=>[Date.parse(d.day),d.score[k]/d.score.n])
+        })),Date.parse(days[0].day),Date.parse(days.at(-1).day))
+      } else line('No matched reviews in this window.')
+      heading('Automatic paper trades · '+r.day)
+      const p=r.paper
+      if (p) {
+        const e=p.execution
+        line(e.closed+' closed · Net '+money(p.net)+' · Gross '+money(e.gross)+' · Fees '+money(e.commissions)+' · Modeled slippage '+money(e.slippage))
+        for (const side of ['entry','exit']) {
+          const times=e[side]
+          if (times) line(label(side)+' delay · median '+times[1]+' ms · p95 '+times[2]+' ms ('+times[0]+')')
+        }
+        if (p.rows.length) table(['Ticker','Strategy','Entries','Wins','Losses','Flat','Win rate','Net','Open','Unresolved','Missed'],
+          p.rows.map(x=>[x.symbol,label(x.strategy),x.entries,x.wins,x.losses,x.flat,percent(x.rate),money(x.net),x.active,x.unresolved,x.missed]),body)
+      } else line('No automatic paper scans recorded.')
+      for (const [name,groups] of [['Managed QQQ portfolios',r.managed],['Fixed-horizon QQQ comparisons',r.fixed?.groups]]) {
+        heading(name)
+        if (!groups?.all) {line('No comparisons recorded.');continue}
+        table(['Strategy','Portfolio','Trades','Win rate','Net'],Object.entries(groups).flatMap(([style,g])=>
+          (g.arms||['primary','control','challenger'].map(arm=>({arm,...g[arm]}))).map(a=>
+            [label(style),label(a.arm),a.trades,percent(a.rate),money(a.net)])),body)
+      }
+      heading('Qwen integration · Last observed responses through this close')
+      if (r.readiness) table(['Portfolio','Discovery UTC','Paper UTC','Trades needed','Sessions needed'],
+        r.readiness.portfolios.map(p=>[label(p.arm),...['discovery','paper'].map(k=>p.receipts[k]?stamp(p.receipts[k]*1000):'Unobserved'),
+          p.closest.need,p.closest.days_needed]),body)
+      else line('No historical integration snapshot available.')
+    }
+    async function load(date='') {
+      const id=++version,login=token
+      status.textContent='Loading…'
+      try {
+        const data=await privateRead('closing-reports'+(date?'?day='+encodeURIComponent(date):''),null,AbortSignal.timeout(10000))
+        if (!box.isConnected || login!==token || id!==version) return
+        archive=data.archive
+        day.replaceChildren(...archive.days.map(d=>new Option(d,d)))
+        day.value=archive.selected?.day||''
+        status.textContent=archive.selected?'':'No archived sessions yet'
+        render()
+        body.scrollTop=0
+      } catch(e) {
+        if (!box.isConnected || login!==token || id!==version) return
+        if (e===401) return disconnect()
+        archive=null
+        body.replaceChildren()
+        status.textContent='Archive unavailable · Refresh to retry'
+      }
+    }
+    day.onchange=()=>load(day.value)
+    period.onchange=render
+    box.ontoggle=()=>{if (box.open && !archive) load()}
+  }
   function integrationReport() {
     const box=add(results,'details',null,'autoSession qqqReadiness')
     add(box,'summary','QQQ · Qwen integration status')
@@ -2430,7 +2527,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();integrationReport();comparisonReport();periodReturns()}
+      if (!fills) {sessionReport();closingReport();integrationReport();comparisonReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

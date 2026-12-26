@@ -552,3 +552,7 @@ Base 1971a44. Isolated regression 19234 passed, 25 subtests passed, two warnings
 ## 2026-12-26 UTC · Six-point QQQ integration status
 
 Base 83b5c24. Full isolated suite 19237 passed, 25 subtests passed, two warnings, exit 0. Focused status/API suite 37 passed. Firefox passed at 320, 768 and 1280 pixels. Both JavaScript syntax and tracked whitespace checks passed. Evidence under ~/Downloads/QQQ-status. Local read-only readiness check for 2026-12-28 found no study ledger yet. Real response verification remains pending qualifying history.
+
+## Closing archive · 2026-12-26
+
+Base f8a863f. Isolated regression passed 19,240 tests and 25 subtests with two warnings, exit 0. Targeted suite passed 40. Firefox archive navigation, chart and missing results passed at 320, 768 and 1280 px. Separate managed fixture replay passed after relocating the test from /tmp where a disconnected FreeRDP mount prevented pytest collection. Evidence in ~/Downloads/QQQ-reports. Read-only local reconstruction found 334 reviews and 56 pairs. No prospective performance claim. See document 23.

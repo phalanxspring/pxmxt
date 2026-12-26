@@ -607,3 +607,7 @@ The QQQ comparison dashboard adds matched three-way period reporting alongside t
 Three-portfolio memory follow-up uses prior closed results as common advisory context. Validate per-arm coverage and rank mapping as samples build. Keep adaptive weights isolated.
 
 Monitor per-portfolio qualification and response status for both Qwen paths using the paired-owner dashboard. Continue independent verification of the actual impact on decisions.
+
+## Session archive · 2026-12-26
+
+[Closing reports and Qwen performance](23-closing-reports.md) adds paired review trends and archived paper results. Prospective managed outcomes and next-session eligibility still need market-session evidence. Live execution remains disabled.

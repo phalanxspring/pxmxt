@@ -160,6 +160,14 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/closing-reports')) {
+      const days=['2026-12-17','2026-12-16']
+      const day=url.includes('?day=')?url.split('=')[1]:days[0]
+      const score={n:2,qwen:10,first:4,positive:1,changed:1,better:1,worse:0}
+      return Response.json({execution_allowed:false,archive:{days,selected:{day,saved:1797550000,
+        recommendations:{reviews:2,abstained:0,unmatched:0,groups:day===days[0]?{all:score}:{}}},
+        trend:day===days[0]?[{day,score}]:[{day,score:null}]}})
+    }
     if (url==='/dashboard/paper-session?integration=true') {
       const ready={strategy:'bear_call',regime:'flat',signature:[0,7,2],trades:5,sessions:3,need:0,days_needed:0}
       return Response.json({execution_allowed:false,integration:{session:'2026-12-17',trades:5,days:3,window:40,
@@ -437,6 +445,17 @@
     paperDay.open=true
     for (let i=0;i<15 && !paperDay.textContent.includes('$11.40');i++) await tick()
     check(paperDay.textContent.includes('Realized paper P/L $11.40') && paperDay.textContent.includes('100.00%') && locked(),'automatic paper daily results')
+    const archive=get('results').querySelector('.closingArchive')
+    archive.open=true
+    for(let i=0;i<25 && !archive.querySelector('svg');i++) await tick()
+    check(archive.textContent.includes('$3.00 per pick') && archive.querySelector('svg') && locked(),'closing report trend')
+    layout('closing reports')
+    const sessionDate=archive.querySelector('select')
+    sessionDate.value='2026-12-16'
+    sessionDate.dispatchEvent(new Event('change'))
+    for(let i=0;i<25 && archive.querySelector('svg');i++) await tick()
+    check(archive.textContent.includes('No paired results') && !archive.querySelector('svg'),'prior closing report')
+    archive.open=false
     const readiness=get('results').querySelector('.qqqReadiness')
     readiness.open=true
     for(let i=0;i<20 && !readiness.querySelector('.memoryCell');i++) await tick()

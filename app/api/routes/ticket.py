@@ -442,3 +442,17 @@ def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pat
                             headers={"Cache-Control":"private, no-store"})
     return JSONResponse(dict(execution_allowed=False,report=session_paper.report(session_paper.ROOT,day)),
                         headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/closing-reports")
+def closing_reports(owner: str = Depends(paired), day: date | None = None):
+    import sqlite3
+    from app.services import closing_reports as archive,session_paper
+    try:
+        data=archive.report(session_paper.ROOT,day)
+    except (OSError,sqlite3.Error,TypeError,ValueError):
+        raise HTTPException(503,"Report archive unavailable.") from None
+    if day and not data["selected"]:
+        raise HTTPException(404,"Report unavailable for this date.")
+    return JSONResponse(dict(execution_allowed=False,archive=data),
+                        headers={"Cache-Control":"private, no-store"})

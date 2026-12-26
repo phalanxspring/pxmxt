@@ -428,3 +428,7 @@ L.1121–1250 adds isolated managed QQQ comparisons, prior-session cautionary me
 Managed QQQ comparison memory now matches all three portfolios independently in Discovery and automatic paper reviews. Document 22 describes eligibility and the distinct-slot count. Verify actual inference after sufficient completed sessions.
 
 Paper orders includes QQQ integration status with six response indicators and matching-group qualification deficits. See document 22. Actual response evidence requires completed prior sessions.
+
+## Session archive · 2026-12-26
+
+[Closing reports and Qwen performance](23-closing-reports.md) adds paired review trends and archived paper results. Prospective managed outcomes and next-session eligibility still need market-session evidence. Live execution remains disabled.

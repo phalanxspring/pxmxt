@@ -400,14 +400,15 @@ async def run(root=ROOT):
             group.create_task(worker(root,symbol))
 
 
-def report(root,requested=None):
+def report(root,requested=None,*,exact=False):
     available=(root/"enabled").is_file() and not (root/"pause-auto-paper").exists()
     result=dict(enabled=available,days=[],day=None,rows=[],trades=[],scans=[],net=0,
                 qwen=bool(os.getenv("DASHBOARD_QWEN_HOST")) and not (root/"pause-ai").exists())
     if not (root/FILE).exists():
         return result
     with closing(read(root/FILE)) as db:
-        days=[r[0] for r in db.execute("SELECT DISTINCT day FROM scans ORDER BY day DESC LIMIT 90")]
+        days=([requested] if db.execute("SELECT 1 FROM scans WHERE day=? LIMIT 1",(requested,)).fetchone()
+              else []) if exact else [r[0] for r in db.execute("SELECT DISTINCT day FROM scans ORDER BY day DESC LIMIT 90")]
         if not days:
             return result
         day=requested if requested in days else days[0]
