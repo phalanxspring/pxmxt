@@ -3957,6 +3957,16 @@
         if (history) add(source,'p','QQQ historical book matches · '+history.days+' days · '+history.classified+
           ' met coverage threshold · '+history.coverage_flags+' coverage flags in '+history.qwen_reviewed+
           ' Qwen reviews · Futures vs displayed book · '+history.futures_vs_book+' · Caution only')
+        const managed=inputs.matched_prior?.find(x=>x.ranks.includes(index+1))
+        if (managed) {
+          add(source,'strong','Managed QQQ history · '+label(managed.regime)+' · '+managed.distinct_slots+' distinct scans')
+          for (const key of ['primary','control','challenger']) {
+            const m=managed.portfolios[key]
+            add(source,'p',label(key)+' · '+(m?m.trades+' closes over '+m.days+' days · '+percent(m.wins/m.trades)+
+              ' wins · Mean net '+money(m.mean_net)+' · Worst '+money(m.worst):'Insufficient matching history'))
+          }
+          add(source,'small','Portfolios can share the same trade. Results include modeled costs.')
+        }
         const fills=Object.values(inputs.execution_history||{}).find(x=>x.ranks.includes(index+1))
         if (fills) add(source,'p','Prior paper fills · '+fills.trades+' over '+fills.sessions+' sessions · Median entry / exit '+
           fills.median_entry_ms+' / '+fills.median_exit_ms+' ms · Average modeled slippage '+money(fills.mean_slippage)+

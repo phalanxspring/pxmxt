@@ -339,7 +339,7 @@ def test_prior_memory_and_cutoff(tmp_path):
             db.execute("insert into trials values(?,?,?,?,?,?,?,?,?,?)",
                        (day,"primary","bear_call",i,1,"{}",2,10 if d<16 else 500,2,"profit target"))
     regime,memory=m.retrieve(tmp_path,SESSION,int(T)//300,{"bear_call":candidate()})
-    assert regime=="flat" and memory["bear_call"]["mean_net"]==10
+    assert regime=="flat" and memory["bear_call"]["portfolios"]["primary"]["mean_net"]==10
     assert not m.retrieve(tmp_path,SESSION,int(T)//300+40,{"bear_call":candidate()})[1]
 
 
@@ -371,3 +371,51 @@ def test_managed_busy_and_remaining_arm(tmp_path):
     arms=m.report(tmp_path,DAY,DAY)["groups"]["all"]["arms"]
     assert arms[0]["states"]=={"open":1,"busy":1}
     assert arms[1]["states"]=={"skip":1,"pending":1}
+
+
+def test_three_arm_memory_in_both_qwen_paths(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from app.services import managed_study as m,live_analysis as live
+    import sqlite3
+    study_start(tmp_path)
+    with closing(sqlite3.connect(tmp_path/m.HISTORY)) as db,db:
+        db.execute("create table sessions(symbol,day,close)")
+        db.execute("insert into sessions values('QQQ','2026-12-15',600)")
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        for i,d in enumerate((10,10,11,11,14,15,16,17)):
+            day=f"2026-12-{d}"
+            db.execute("insert into cases select ?,?,style,regime,signature,memory,states from cases where slot=?",
+                       (i,day,int(T)//300))
+            for arm,value in zip(m.ARMS,(10,-2,0)):
+                db.execute("insert into trials values(?,?,?,?,?,?,?,?,?,?)",
+                    (day,arm,"bear_call",i,1,"{}",2,value if i<5 else 500,2 if i!=5 else None,
+                     "session close" if i!=5 else "unresolved"))
+    x=candidate()
+    rows=[SimpleNamespace(rank=i,strategy="bear_call",contracts=(A,B),net_pop=x["pop"],
+            expected_net_pnl=x["ev"],maximum_loss=x["risk"] if i!=3 else 300) for i in (1,2,3,4)]
+    details=[dict(expiry=str(DAY) if i<4 else "2026-12-17") for i in (1,2,3,4)]
+    memory=m.discovery(tmp_path,SESSION.market_open,600,details,rows)
+    assert len(memory)==1 and memory[0]["ranks"]==[1,2]
+    assert memory[0]["distinct_slots"]==5
+    profiles=memory[0]["portfolios"]
+    assert [profiles[a]["mean_net"] for a in m.ARMS]==[10,-2,0]
+    assert profiles["control"]["losses"]==5 and profiles["challenger"]["wins"]==0
+    mock=AsyncMock(return_value=p.encode(dict(preferred_rank=2,compare_rank=1,
+                   focus="expected_net_pnl",emphasis="none",notes=["NN"]*4)))
+    monkeypatch.setattr(live,"_completion",mock)
+    asyncio.run(live._choose(rows,{},"local",False,dict(matched_prior=memory)))
+    messages=mock.await_args.args[1]["messages"]
+    assert m.GUIDE in messages[0]["content"] and A not in str(messages)
+    assert p.json.loads(messages[1]["content"])["matched_prior"]==memory
+    monkeypatch.setattr(p,"time",type("Clock",(),{"time":lambda:T+80}))
+    monkeypatch.setattr(p,"snapshot",lambda *_:(600,T+80,books(T+80)))
+    ask=AsyncMock(return_value={"bear_call":"skip"})
+    monkeypatch.setattr(p.ai,"ask",ask)
+    asyncio.run(p.scan(tmp_path,"QQQ",SESSION,int(T)//300))
+    assert ask.await_args.args[2]["matched_prior"]["bear_call"]["portfolios"]==profiles
+    assert m.GUIDE in ask.await_args.args[1]
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        db.execute("delete from trials where symbol='primary' or (symbol='control' and slot=0)")
+    sparse=m.discovery(tmp_path,SESSION.market_open,600,details,rows)
+    assert list(sparse[0]["portfolios"])==["challenger"]
+    assert not m.discovery(tmp_path,SESSION.market_close,600,details,rows)

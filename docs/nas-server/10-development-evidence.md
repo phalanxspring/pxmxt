@@ -544,3 +544,7 @@ Base b73fa0c. Full isolated regression 19226 passed, 25 subtests passed, two war
 ## 2026-12-25 L.1121–1250 managed QQQ research increment
 
 Base e723f83. Full isolated pytest 19233 passed, 25 subtests passed, 2 warnings, exit 0. Focused suite 40 passed. Firefox 320, 768 and 1280 passed. JavaScript syntax and diff checks passed. Local synthetic 120-session 14400-candidate replay confirmed no promotion under identical outcomes. Evidence in ~/Downloads/L1121. Regular-session quote coverage, live model throughput, observed portfolio performance and calibrated thresholds remain unverified.
+
+## 2026-12-26 UTC · Three-portfolio QQQ decision memory
+
+Base 1971a44. Isolated regression 19234 passed, 25 subtests passed, two warnings, exit 0. Focused suite 25 passed. Firefox 320/768/1280 passed. JavaScript syntax and diff checks passed. Synthetic cases verified per-arm qualification, missing portfolios, overlapping slots, date, regime and risk filters, rank links and both model payloads using mocked transport. No production sample yet. See ~/Downloads/QQQ-memory.

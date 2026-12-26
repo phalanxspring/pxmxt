@@ -181,6 +181,12 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                                 session_paper.ROOT/session_paper.FILE,symbol,result.evaluated_at,details,candidates)
                             if fills:
                                 context["execution_history"]=fills
+                            if symbol=="QQQ":
+                                from app.services import managed_study
+                                memory=await asyncio.to_thread(managed_study.discovery,session_paper.ROOT,
+                                    result.evaluated_at,result.underlying_price,details,candidates)
+                                if memory:
+                                    context["matched_prior"]=memory
                         if preview is None and symbol=="QQQ":
                             entries = [entry_study.brief(d) for d in details]
                             if len(entries)==len(candidates) and any(entries):

@@ -84,6 +84,9 @@ async def _choose(rows, prior, host, stale, context):
             "Use volume and OI for liquidity, pressure and flow for participation and news for event risk. "
             "Set emphasis to the most important available contextual factor in the choice, "
             "or none if evidence is weak. Do not alter modeled probabilities. ")
+    if context and context.get("matched_prior"):
+        from app.services.managed_study import GUIDE as managed_guide
+        extra += managed_guide
     if context and context.get("execution_history"):
         from app.services.fill_history import GUIDE
         extra += GUIDE

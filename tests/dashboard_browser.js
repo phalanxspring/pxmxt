@@ -881,7 +881,8 @@
       expiry:'2027-01-15T21:00:00Z',curves:[[0,10,20],[0,0,-10],[0,-15,-40]]}}))
     send(stale)
     send({status:200,snapshot_id:'full',analysis:{source:'qwen',count:25,ranks:[25,1],focus:'maximum_loss',
-      inputs:{headlines:['<img>'],rows:Array.from({length:25},(_,i)=>[i+1,'long_put',80-i,10+i,500-i*10,null]),
+      inputs:{headlines:['<img>'],matched_prior:[{ranks:[12],regime:'flat',distinct_slots:5,
+        portfolios:{control:{trades:5,days:3,wins:2,mean_net:-2,worst:-10}}}],rows:Array.from({length:25},(_,i)=>[i+1,'long_put',80-i,10+i,500-i*10,null]),
         legs:Array(25).fill([0,1]),contracts:[[1,100,80,501,50,[12,15],null]]},context_used:true,notes:Array(25).fill('PE'),emphasis:'volume',news:[{title:'Sample <img> headline',time:now}]}})
     await tick()
     const full = desk.querySelector('.liveReview').textContent
@@ -892,7 +893,8 @@
     const modelPair=document.querySelector('.mathDesk')
     check(modelPair.textContent.includes('Qwen #25 vs #1') && modelPair.textContent.includes('$240.00 less risk') &&
       modelPair.textContent.includes('+$130.00') && modelPair.textContent.includes('STALE') &&
-      modelPair.textContent.includes('Depth bid/ask 12 / 15') && modelPair.textContent.includes('<img>') && !modelPair.querySelector('img'),'audit selection vs preferred pair')
+      modelPair.textContent.includes('5 distinct scans') && modelPair.textContent.includes('Mean net -$2.00') &&
+      modelPair.textContent.includes('Insufficient matching history') && modelPair.textContent.includes('Depth bid/ask 12 / 15') && modelPair.textContent.includes('<img>') && !modelPair.querySelector('img'),'audit selection vs preferred pair')
     modelPair.querySelector('button').click()
     await tick()
     check(desk.querySelectorAll('.rowAssessment').length===25,'individual notes')

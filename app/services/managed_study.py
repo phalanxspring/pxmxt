@@ -1,6 +1,7 @@
 """Isolated synchronized QQQ paper arms. No broker or account interface."""
 from contextlib import closing
 import json
+import math
 import sqlite3
 
 from app.services import session_paper as paper, session_risk
@@ -8,9 +9,12 @@ from app.services.exit_study import read
 from app.services.qqq_history import encode, FILE as HISTORY
 
 ARMS=("primary","control","challenger")
-GUIDE=(" matched_prior summarizes prior primary managed paper outcomes only. Same QQQ "
-       "strategy, regime, session third, POP decile and risk band. Selected sample, "
-       "use downside as a caution only. Do not alter probabilities or add costs again. ")
+GUIDE=(" matched_prior compares Primary, Control and Challenger managed QQQ simulations "
+       "by strategy, regime, session third, modeled POP decile and risk band. Apply only "
+       "to listed ranks when present. Use net results, losses and downside to break close "
+       "ties or skip fragile entries. Missing portfolios are unknown. Samples are selected "
+       "and overlap across portfolios and other history. Do not add counts, treat agreement "
+       "as independent votes, infer causation, subtract costs again or modify POP, EV or risk gates. ")
 
 
 def signature(session,slot,x):
@@ -19,8 +23,36 @@ def signature(session,slot,x):
     return (phase,int(x["pop"]*10),int(x["risk"]//100))
 
 
+def profile(db,day,regime,style,key):
+    rows=db.execute("""SELECT arm,day,slot,net FROM (
+        SELECT t.symbol AS arm,c.day,c.slot,t.net,
+               row_number() OVER (PARTITION BY t.symbol ORDER BY c.slot DESC) AS seq
+        FROM cases c JOIN trials t ON t.slot=c.slot AND t.style=c.style AND t.day=c.day
+        WHERE c.day<? AND t.closed IS NOT NULL AND t.reason IN
+        ('profit target','protective stop','session close') AND t.net IS NOT NULL
+        AND c.regime=? AND c.style=? AND c.signature=?
+        AND t.symbol IN ('primary','control','challenger'))
+        WHERE seq<=40""",(str(day),regime,style,encode(key))).fetchall()
+    portfolios={}
+    slots=set()
+    for name in ARMS:
+        sample=[(d,s,v) for arm,d,s,v in rows if arm==name and math.isfinite(v)]
+        days=len({d for d,_,_ in sample})
+        if len(sample)<5 or days<3:
+            continue
+        slots.update(s for _,s,_ in sample)
+        values=[v for _,_,v in sample]
+        portfolios[name]=dict(days=days,trades=len(values),wins=sum(v>0 for v in values),
+                              losses=sum(v<0 for v in values),mean_net=round(sum(values)/len(values),2),
+                              worst=min(values))
+    if portfolios:
+        return dict(regime=regime,distinct_slots=len(slots),portfolios=portfolios)
+
+
 def retrieve(root,session,slot,best):
     day=session.session_date
+    if not best:
+        return "unknown",{}
     try:
         prior=session_risk.previous(day)
         with closing(read(root/HISTORY)) as db:
@@ -36,20 +68,34 @@ def retrieve(root,session,slot,best):
     if (root/paper.STUDY).is_file():
         try:
             with closing(read(root/paper.STUDY)) as db:
-                for style,x in best.items():
-                    rows=db.execute("""SELECT t.day,t.net FROM cases c JOIN trials t
-                        ON t.slot=c.slot AND t.style=c.style AND t.symbol='primary'
-                        WHERE c.day<? AND t.closed IS NOT NULL AND c.regime=? AND c.style=?
-                        AND c.signature=? ORDER BY c.slot DESC LIMIT 40""",
-                        (str(day),regime,style,encode(signature(session,slot,x)))).fetchall()
-                    days=len({d for d,_ in rows})
-                    if len(rows)>=5 and days>=3:
-                        memory[style]=dict(regime=regime,days=days,trades=len(rows),
-                            mean_net=round(sum(v for _,v in rows)/len(rows),2),
-                            losses=sum(v<0 for _,v in rows),worst=min(v for _,v in rows))
-        except (OSError,sqlite3.Error):
+                db.execute("BEGIN")
+                for index,x in best.items():
+                    item=profile(db,day,regime,x["strategy"],signature(session,slot,x))
+                    if item:
+                        memory[index]=item
+        except (OSError,sqlite3.Error,KeyError,TypeError,ValueError,ArithmeticError):
             return regime,{}
     return regime,memory
+
+
+def discovery(root,at,spot,details,rows):
+    if not (root/paper.STUDY).is_file():
+        return []
+    session=paper.session_at(at.timestamp())
+    if not session:
+        return []
+    slot=int(at.timestamp())//300
+    unique={}
+    ranks={}
+    for detail,row in zip(details,rows):
+        if str(detail.get("expiry"))!=str(session.session_date):
+            continue
+        x=dict(strategy=row.strategy,spot=spot,pop=row.net_pop,risk=row.maximum_loss)
+        key=(row.strategy,signature(session,slot,x))
+        ranks.setdefault(key,[]).append(row.rank)
+        unique[key]=x
+    _,history=retrieve(root,session,slot,unique)
+    return [dict(item,strategy=k[0],ranks=ranks[k]) for k,item in history.items()]
 
 
 def start(root,session,slot,best,answers,regime,now,memory):

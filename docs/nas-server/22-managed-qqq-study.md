@@ -16,7 +16,9 @@ For paired inference require a closed trade in at least one arm and only closes 
 
 ## L.1171–1210 · Regimes, weighting and memory
 
-Classify QQQ versus the previous session close with the existing flat, up, strong up, down and strong down bands. Use unknown when the close is absent. Retrieve up to 40 earlier primary study closes in the same strategy, regime, session third, modeled probability decile and $100 modeled risk band. Require five outcomes on three previous dates. Supply counts, average net, worst result and loss count equally to the three Qwen 14B paper reviews as cautionary context. Store matched aggregates with the candidate. No on-device retraining or account details. No propagation of shadow weights to Discovery or orders.
+Classify QQQ versus the previous session close with the existing flat, up, strong up, down and strong down bands. Use unknown when the close is absent. Retrieve up to 40 earlier closed outcomes per managed portfolio (Primary, Control and Challenger) in the same strategy, regime, session third, modeled probability decile and $100 modeled risk band. Require five closes over at least three previous dates independently per portfolio. Only profit target, protective stop and session close outcomes with finite net amounts qualify. Missing arms remain unknown. Count overlapping slots once across the eligible portfolios. Reports by arm are selected samples, not independent votes or a paired estimate of superiority.
+
+Provide the same matched_prior context to all three Qwen 14B paper reviews. Supply it to fresh paired-owner QQQ Discovery comparisons for single-unit same-day candidates during regular hours, linked to exact ranks. Show qualifying portfolio stats in the Calculations inspector. Use mean net, win and loss counts and worst result as advisory evidence for close rankings and include/skip decisions. No direct adjustment to modeled POP, EV, costs, protective exits or risk gates. Store matched aggregates with the candidate. No on-device retraining or account details. No propagation of shadow weights to Discovery or orders.
 
 ## L.1211–1240 · Counterfactuals and walk-forward evaluation
 
