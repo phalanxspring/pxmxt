@@ -2147,6 +2147,82 @@
     setTimeout(poll,5000)
   }
   const comparisonRange={}
+  function integrationReport() {
+    const box=add(results,'details',null,'autoSession qqqReadiness')
+    add(box,'summary','QQQ · Qwen integration status')
+    const bar=add(box,'div',null,'pairFilter')
+    const status=add(bar,'strong','')
+    status.setAttribute('role','status')
+    const refresh=button(bar,'Refresh',loadStatus)
+    const body=add(box,'div',null,'sessionBody')
+    let timer,version=0
+    function describe(g) {
+      if (!g.signature) return 'No matching closed trades yet'
+      const [phase,pop,risk]=g.signature
+      return [label(g.strategy),label(g.regime),['Opening third','Middle third','Final third'][phase],
+        (pop===10?'100':pop*10+'–'+(pop+1)*10)+'% POP',money(risk*100)+' to under '+money((risk+1)*100)+' risk'].join(' · ')
+    }
+    function render(r) {
+      const old=body.scrollTop
+      const expanded=body.querySelector('details')?.open
+      const offset=body.querySelector('.panel')
+      const pos=offset && scrollPosition(offset)
+      body.replaceChildren()
+      const count=r.portfolios.reduce((n,p)=>n+Number(!!p.receipts.discovery)+Number(!!p.receipts.paper),0)
+      status.textContent=count+' / 6 responses observed · Eligibility for '+r.session+' ET'
+      add(body,'p','Each portfolio needs '+r.trades+' matching closes over '+r.days+' prior sessions within its last '+r.window+' matching closes. Each new session needs a matching close.')
+      const cards=add(body,'div',null,'memoryCards')
+      const rows=[]
+      for (const p of r.portfolios) {
+        const card=add(cards,'section')
+        const g=p.closest
+        add(card,'h3',label(p.arm))
+        add(card,'strong',g.need?g.need+' more '+(g.need===1?'trade':'trades')+' · '+g.days_needed+' more '+(g.days_needed===1?'session':'sessions'):'Qualified for matching opportunities')
+        add(card,'p',g.trades+' closes · '+g.sessions+' sessions')
+        add(card,'small',describe(g))
+        for (const [key,title] of [['discovery','Discovery rankings'],['paper','Paper decisions']]) {
+          const cell=add(card,'div',null,'memoryCell')
+          add(cell,'b',title)
+          const when=p.receipts[key]
+          add(cell,'span',when?'Response observed':g.need?'Collecting history':'Awaiting Qwen response')
+          if (when) add(cell,'small',stamp(when*1000))
+        }
+        for (const item of p.groups) rows.push([label(p.arm),describe(item),item.trades,item.sessions,item.need,item.days_needed])
+      }
+      add(body,'p','Progress shows the closest qualifying group. Response times cover any qualifying group since tracking began. A response confirms Qwen received the history, but cannot prove it changed the decision.')
+      if (rows.length) {
+        const details=add(body,'details')
+        add(details,'summary','All matching groups · '+rows.length)
+        table(['Portfolio','Conditions','Closes','Sessions','Trades needed','Sessions needed'],rows,details)
+        details.open=!!expanded
+        if (pos) details.querySelector('.panel').scrollTo(...pos)
+      }
+      body.scrollTop=old
+    }
+    async function loadStatus() {
+      clearTimeout(timer)
+      const id=++version, login=token
+      refresh.disabled=true
+      if (!body.childElementCount) status.textContent='Checking managed history…'
+      try {
+        const data=await privateRead('paper-session?integration=true',null,AbortSignal.timeout(10000))
+        if (box.isConnected && token===login && id===version) render(data.integration)
+      } catch(e) {
+        if (id!==version || !box.isConnected || login!==token) return
+        if (e===401) return disconnect()
+        status.textContent='Status unavailable · Refresh to retry'
+        body.replaceChildren()
+      } finally {
+        if (id===version) {
+          refresh.disabled=false
+          if (box.open && box.isConnected) timer=setTimeout(()=>{
+            if (box.open && box.isConnected && token===login) loadStatus()
+          },60000)
+        }
+      }
+    }
+    box.ontoggle=()=>{clearTimeout(timer);if(box.open) loadStatus()}
+  }
   function comparisonReport() {
     const box=add(results,'details',null,'autoSession pairComparison')
     add(box,'summary','QQQ · Primary vs control vs challenger')
@@ -2354,7 +2430,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();comparisonReport();periodReturns()}
+      if (!fills) {sessionReport();integrationReport();comparisonReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

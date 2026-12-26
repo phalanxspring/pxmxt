@@ -31,3 +31,11 @@ Use adaptive weights in the saved shadow result only once there are at least 60 
 ## L.1241–1250 · Dashboard
 
 Paper orders → QQQ · Primary vs control vs challenger → Managed QQQ portfolios. Use the existing date range and the managed strategy selector. The managed graph and statistics use observed outcomes by portfolio. Matched comparisons have their own denominator. The latest frozen study on or before the end date can use dates preceding the selected range. It is labeled separately. The owner-only, no-store range endpoint returns aggregates only. Never pool results from this panel with other simulations.
+
+## QQQ integration status
+
+Open Paper orders → QQQ · Qwen integration status. The panel refreshes once per minute while open, separately from the selected comparison period. The paired-owner GET /dashboard/paper-session?integration=true is read-only and uncached. Before the exchange closes it reports eligibility for that session. After close and on nontrading days it uses the next exchange session.
+
+Readiness uses the same rolling query as Qwen. Count up to 40 finite closed outcomes separately per portfolio, strategy, regime, session third, modeled POP decile and $100 risk band. Unknown regimes cannot qualify. Show the group with the fewest additional trades needed, then fewest sessions and most completed trades. Expand all groups to see the others. The remaining trade count assumes matching closes distributed optimally across new trading dates, allowing for older dates rolling off. Trade and session requirements overlap. No history starts at five trades across three dates. Qualification of one group does not qualify unrelated candidates.
+
+The two cells per portfolio distinguish history collection, eligibility awaiting a model response, and observed response. Keep at most six most recent timestamps in memory_receipts inside the isolated managed ledger. Discovery counts a successful Qwen review with matched_prior. Paper counts a valid include or skip decision for a strategy with matched_prior in the operational QQQ paper review. Neither requires execution. Timestamps refer to any eligible group for that portfolio since tracking began. They establish delivery and a response, not a causal ranking change. Absence of a receipt is not proof of model failure.

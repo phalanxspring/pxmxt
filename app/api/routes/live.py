@@ -271,6 +271,11 @@ async def _events(connection, expires, scan, symbol, params, factory, with_analy
                 except Exception:
                     if rows:
                         review = live_analysis.summary(rows, previous, reason="unavailable")
+                if (ticket_owner and symbol=="QQQ" and not was_preview and context
+                        and context.get("matched_prior") and review and review.get("source")=="qwen"):
+                    from app.services import managed_status
+                    await asyncio.to_thread(managed_status.record,session_paper.ROOT,
+                                            "discovery",context["matched_prior"])
                 if symbol=="QQQ" and not was_preview and review and "support" not in review:
                     review["withheld"] = "Qwen risk review unavailable"
                 if context is not None and review:

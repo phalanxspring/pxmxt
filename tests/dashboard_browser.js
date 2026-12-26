@@ -160,6 +160,12 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/paper-session?integration=true') {
+      const ready={strategy:'bear_call',regime:'flat',signature:[0,7,2],trades:5,sessions:3,need:0,days_needed:0}
+      return Response.json({execution_allowed:false,integration:{session:'2026-12-17',trades:5,days:3,window:40,
+        portfolios:['primary','control','challenger'].map((arm,i)=>({arm,closest:i===2?
+          {trades:0,sessions:0,need:5,days_needed:3}:ready,groups:i===2?[]:[ready],receipts:i?{}:{paper:1700000000}}))}})
+    }
     if (url.startsWith('/dashboard/paper-session?start=')) {
       const params=new URL(url,'https://example.invalid').searchParams
       const arm=net=>({net,trades:1,skips:0,wins:1,losses:0,flat:0,rate:1,average:net,points:[['2026-12-15',1],['2026-12-16',net]]})
@@ -431,6 +437,14 @@
     paperDay.open=true
     for (let i=0;i<15 && !paperDay.textContent.includes('$11.40');i++) await tick()
     check(paperDay.textContent.includes('Realized paper P/L $11.40') && paperDay.textContent.includes('100.00%') && locked(),'automatic paper daily results')
+    const readiness=get('results').querySelector('.qqqReadiness')
+    readiness.open=true
+    for(let i=0;i<20 && !readiness.querySelector('.memoryCell');i++) await tick()
+    check(readiness.querySelectorAll('.memoryCell').length===6 && readiness.textContent.includes('1 / 6 responses observed') &&
+      readiness.textContent.includes('5 more trades · 3 more sessions') && readiness.textContent.includes('Awaiting Qwen response') &&
+      readiness.textContent.includes('Collecting history') && locked(),'managed memory readiness')
+    readiness.querySelector('details').open=true
+    layout('memory status')
     const comparison=get('results').querySelector('.pairComparison')
     comparison.open=true
     for(let i=0;i<20 && !comparison.querySelector('svg');i++) await tick()

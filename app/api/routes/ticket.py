@@ -414,8 +414,19 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 
 @router.get("/paper-session")
 def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
-                  start: date | None = None, end: date | None = None):
+                  start: date | None = None, end: date | None = None, integration: bool = False):
     from app.services import session_paper
+    if integration:
+        from app.services import managed_status
+        import sqlite3
+        if day or start or end:
+            raise HTTPException(422,"Integration status uses the current exchange calendar.")
+        try:
+            result=managed_status.status(session_paper.ROOT)
+        except (sqlite3.Error,OSError,ValueError,TypeError,ArithmeticError):
+            raise HTTPException(503,"Managed status unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False,integration=result),
+                            headers={"Cache-Control":"private, no-store"})
     if start is not None or end is not None:
         from app.services.flow_pairs import comparison_period
         from app.services import managed_study

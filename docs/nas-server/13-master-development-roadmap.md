@@ -605,3 +605,5 @@ The QQQ comparison dashboard adds matched three-way period reporting alongside t
 [Managed QQQ study](22-managed-qqq-study.md) covers the initial implementation across all 13 work areas. Validate synchronized entry availability, matched exit evidence, memory inputs and walk-forward performance prospectively. No live promotion.
 
 Three-portfolio memory follow-up uses prior closed results as common advisory context. Validate per-arm coverage and rank mapping as samples build. Keep adaptive weights isolated.
+
+Monitor per-portfolio qualification and response status for both Qwen paths using the paired-owner dashboard. Continue independent verification of the actual impact on decisions.

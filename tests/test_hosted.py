@@ -126,3 +126,18 @@ def test_comparison_range_boundary(public,monkeypatch,tmp_path):
     assert "no-store" in response.headers["cache-control"]
     assert response.json()["execution_allowed"] is False
     assert response.json()["comparison"]["groups"]=={}
+
+
+def test_memory_status_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path="/dashboard/paper-session?integration=true"
+    assert public.get(path).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    response=public.get(path)
+    assert response.json()["execution_allowed"] is False
+    assert len(response.json()["integration"]["portfolios"])==3
+    assert "no-store" in response.headers["cache-control"]
+    assert public.get(path+"&day=2026-12-16").status_code==422

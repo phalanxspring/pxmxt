@@ -199,6 +199,11 @@ async def scan(root,symbol,session,slot):
         if (root/"pause-auto-paper").exists() or (root/"pause-ai").exists():
             answers={}
         finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp())
+        if answers and symbol=="QQQ" and payload.get("matched_prior"):
+            from app.services import managed_status
+            await asyncio.to_thread(managed_status.record,root,"paper",
+                [item for style,item in payload["matched_prior"].items()
+                 if answers.get(style) in ("include","skip")])
         if context and answers:
             from app.services import flow_pairs
             pair=await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)

@@ -419,3 +419,41 @@ def test_three_arm_memory_in_both_qwen_paths(tmp_path,monkeypatch):
     sparse=m.discovery(tmp_path,SESSION.market_open,600,details,rows)
     assert list(sparse[0]["portfolios"])==["challenger"]
     assert not m.discovery(tmp_path,SESSION.market_close,600,details,rows)
+
+
+def test_memory_readiness_and_receipts(tmp_path):
+    from app.services import managed_status as status
+    from datetime import datetime,timezone
+    before=status.status(tmp_path,SESSION.market_open)
+    assert len(before["portfolios"])==3
+    assert all(r["closest"]["need"]==5 and r["closest"]["days_needed"]==3 for r in before["portfolios"])
+    study_start(tmp_path)
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        for i,d in enumerate((10,10,11,11,16)):
+            day=f"2026-12-{d}"
+            db.execute("insert into cases select ?,?,style,regime,signature,memory,states from cases where slot=?",
+                       (i,day,int(T)//300))
+            for arm in ("primary","control"):
+                db.execute("insert into trials values(?,?,?,?,?,?,?,?,?,?)",
+                           (day,arm,"bear_call",i,1,"{}",2,5,2,"session close" if arm=="primary" else "unresolved"))
+    result=status.status(tmp_path,SESSION.market_open)
+    assert result["portfolios"][0]["closest"]["need"]==1
+    assert result["portfolios"][0]["closest"]["days_needed"]==1
+    assert result["portfolios"][1]["closest"]["need"]==5
+    data=[dict(portfolios={"primary":{}})]
+    status.record(tmp_path,"paper",data,100)
+    status.record(tmp_path,"paper",data,90)
+    status.record(tmp_path,"discovery",data,200)
+    after=status.status(tmp_path,datetime.fromtimestamp(END+1,timezone.utc))
+    assert after["session"]=="2026-12-17"
+    assert after["portfolios"][0]["closest"]["need"]==0
+    assert after["portfolios"][0]["receipts"]==dict(paper=100,discovery=200)
+    assert not after["portfolios"][1]["receipts"]
+
+
+def test_readiness_rolling_and_session_floor():
+    from app.services.managed_status import progress
+    assert progress(["a"]*7)["need"]==2
+    assert progress(["a"]*39+["b"])["need"]==2
+    assert progress(["a","b","c"])["days_needed"]==0
+    assert progress(["a","b","c"])["need"]==2

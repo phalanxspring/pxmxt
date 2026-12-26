@@ -9,6 +9,7 @@ from app.services.exit_study import read
 from app.services.qqq_history import encode, FILE as HISTORY
 
 ARMS=("primary","control","challenger")
+MIN_TRADES,MIN_DAYS,WINDOW=5,3,40
 GUIDE=(" matched_prior compares Primary, Control and Challenger managed QQQ simulations "
        "by strategy, regime, session third, modeled POP decile and risk band. Apply only "
        "to listed ranks when present. Use net results, losses and downside to break close "
@@ -23,22 +24,27 @@ def signature(session,slot,x):
     return (phase,int(x["pop"]*10),int(x["risk"]//100))
 
 
-def profile(db,day,regime,style,key):
-    rows=db.execute("""SELECT arm,day,slot,net FROM (
-        SELECT t.symbol AS arm,c.day,c.slot,t.net,
-               row_number() OVER (PARTITION BY t.symbol ORDER BY c.slot DESC) AS seq
+def outcomes(db,day,match=None):
+    criteria=" AND c.regime=? AND c.style=? AND c.signature=?" if match else ""
+    return db.execute("""SELECT arm,day,slot,net,style,regime,signature FROM (
+        SELECT t.symbol AS arm,c.day,c.slot,t.net,c.style,c.regime,c.signature,
+               row_number() OVER (PARTITION BY t.symbol,c.style,c.regime,c.signature
+                                  ORDER BY c.slot DESC) AS seq
         FROM cases c JOIN trials t ON t.slot=c.slot AND t.style=c.style AND t.day=c.day
         WHERE c.day<? AND t.closed IS NOT NULL AND t.reason IN
         ('profit target','protective stop','session close') AND t.net IS NOT NULL
-        AND c.regime=? AND c.style=? AND c.signature=?
-        AND t.symbol IN ('primary','control','challenger'))
-        WHERE seq<=40""",(str(day),regime,style,encode(key))).fetchall()
+        AND t.symbol IN ('primary','control','challenger')""" + criteria +
+        ") WHERE seq<=? ORDER BY slot DESC",(str(day),*(match or ()),WINDOW))
+
+
+def profile(db,day,regime,style,key):
+    rows=list(outcomes(db,day,(regime,style,encode(key))))
     portfolios={}
     slots=set()
     for name in ARMS:
-        sample=[(d,s,v) for arm,d,s,v in rows if arm==name and math.isfinite(v)]
+        sample=[(d,s,v) for arm,d,s,v,*_ in rows if arm==name and math.isfinite(v)]
         days=len({d for d,_,_ in sample})
-        if len(sample)<5 or days<3:
+        if len(sample)<MIN_TRADES or days<MIN_DAYS:
             continue
         slots.update(s for _,s,_ in sample)
         values=[v for _,_,v in sample]

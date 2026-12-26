@@ -548,3 +548,7 @@ Base e723f83. Full isolated pytest 19233 passed, 25 subtests passed, 2 warnings,
 ## 2026-12-26 UTC · Three-portfolio QQQ decision memory
 
 Base 1971a44. Isolated regression 19234 passed, 25 subtests passed, two warnings, exit 0. Focused suite 25 passed. Firefox 320/768/1280 passed. JavaScript syntax and diff checks passed. Synthetic cases verified per-arm qualification, missing portfolios, overlapping slots, date, regime and risk filters, rank links and both model payloads using mocked transport. No production sample yet. See ~/Downloads/QQQ-memory.
+
+## 2026-12-26 UTC · Six-point QQQ integration status
+
+Base 83b5c24. Full isolated suite 19237 passed, 25 subtests passed, two warnings, exit 0. Focused status/API suite 37 passed. Firefox passed at 320, 768 and 1280 pixels. Both JavaScript syntax and tracked whitespace checks passed. Evidence under ~/Downloads/QQQ-status. Local read-only readiness check for 2026-12-28 found no study ledger yet. Real response verification remains pending qualifying history.
