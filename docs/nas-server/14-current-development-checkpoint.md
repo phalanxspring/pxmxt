@@ -432,3 +432,7 @@ Paper orders includes QQQ integration status with six response indicators and ma
 ## Session archive · 2026-12-26
 
 [Closing reports and Qwen performance](23-closing-reports.md) adds paired review trends and archived paper results. Prospective managed outcomes and next-session eligibility still need market-session evidence. Live execution remains disabled.
+
+## Qwen desktop power controls · 2026-12-26
+
+[Qwen power management](24-qwen-power.md) starts in Monitor only. Windows pairing, user activity veto, S3 and S4 recovery require physical verification. The earlier successful wake was from full shutdown per the operator. No live execution changes.

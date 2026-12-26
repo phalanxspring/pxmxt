@@ -1,0 +1,268 @@
+"""Local model power controller. No broker access, arbitrary commands or forced exits."""
+import asyncio
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+import hmac
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import tempfile
+import time
+
+from app.market_calendar import MarketCalendar, get_market_session
+from app.market_time import exchange_date
+
+HOME=Path.home()/".local/share/qwen-power"
+PC="192.168.0.167"
+NAS="192.168.0.5"
+DOWN=("sleep","hibernate","shutdown")
+MODES=("monitor","auto","keep")
+BLOCKS=("ready","unlocked","recent","sessions","workload","override","unknown","cooldown")
+
+
+def save(name,item):
+    with tempfile.NamedTemporaryFile(dir=HOME,mode="w",delete=False) as f:
+        json.dump(item,f,allow_nan=False)
+    os.replace(f.name,HOME/name)
+
+
+def load(name):
+    try:
+        return json.loads((HOME/name).read_text())
+    except (OSError,ValueError):
+        return {}
+
+
+def fresh(data,now,age=25):
+    return 0<=now-data.get("at",0)<age
+
+
+def counts(root):
+    from app.services import ai_backfill
+    from app.services.exit_study import read
+    result={}
+    for name,file,sql,args in [
+        ("backfill","backfill.sqlite","SELECT count(*) FROM jobs WHERE completed IS NULL AND scope IN ('qqq',?)",(ai_backfill.owner(),)),
+        ("flow","qqq-flow-v1.sqlite","SELECT count(*) FROM windows WHERE body IS NOT NULL AND review IS NULL",()),
+        ("news","news-v1.sqlite","SELECT count(*) FROM stories WHERE reviewed IS NULL",())]:
+        with closing(read(root/file)) as db:
+            result[name]=db.execute(sql,args).fetchone()[0]
+    return result
+
+
+async def heartbeat():
+    from app.services.model_scheduler import scheduler
+    from app.services.qqq_history import ROOT
+    update=0
+    while True:
+        try:
+            if HOME.is_dir():
+                if time.monotonic()>=update:
+                    queues=await asyncio.to_thread(counts,ROOT)
+                    update=time.monotonic()+15
+                stats=scheduler.status()
+                save("work",dict(at=time.time(),queues=queues,active=stats["active"]+stats["waiting"],
+                     last=scheduler.last_request,demand=scheduler.last_interactive,
+                     enabled=(ROOT/"enabled").exists() and not (ROOT/"pause-ai").exists()
+                     and bool(os.getenv("DASHBOARD_QWEN_HOST"))))
+        except Exception:
+            update=0  # An expired heartbeat inhibits power-down.
+        await asyncio.sleep(3)
+
+
+def market(now):
+    session=get_market_session(MarketCalendar.NYSE,exchange_date(now))
+    return bool(session and session.market_open-timedelta(minutes=75)<=now<
+                session.market_close+timedelta(minutes=45))
+
+
+def probe():
+    conn=HTTPConnection(PC,1234,timeout=2)
+    try:
+        conn.request("GET","/v1/models")
+        response=conn.getresponse()
+        if response.status==200:
+            models=json.loads(response.read(65536))["data"]
+            if any(m["id"]=="qwen/qwen3-14b" for m in models):
+                return "listed"
+        return "unlisted"
+    except Exception:
+        return "unreachable"
+    finally:
+        conn.close()
+
+
+def wake():
+    packet=b"\xff"*6+bytes.fromhex("2cf05d9e7ab9")*16
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
+        s.bind((NAS,0))
+        s.sendto(packet,("192.168.0.255",9))
+
+
+def policy(now,work,mode,window,online,agent,idle):
+    if mode=="keep":
+        return True,"Keep awake"
+    if not fresh(work,now) or not work.get("enabled"):
+        return False,"Workload unavailable"
+    pending=sum(work["queues"].values())
+    if window:
+        return True,"Market window"
+    if work["demand"] and now-work["demand"]<300:
+        return True,"Interactive request"
+    if pending>=10:
+        return True,"Backlog"
+    if pending or work["active"]:
+        return False,"Work pending"
+    if online!="listed":
+        return False,"Model unavailable"
+    if agent!="ready":
+        return False,"PC guard · "+agent
+    if now-max(idle,work["last"])<1800:
+        return False,"Idle grace period"
+    return False,"Eligible"
+
+
+class Controller:
+    def __init__(self):
+        self.mode=load("mode").get("mode","monitor")
+        self.idle=time.time()
+        self.agent="offline"
+        self.contact=0
+        self.online="unknown"
+        self.next_probe=0
+        self.last=load("last")
+        self.request=None
+        self.notice="Monitoring"
+
+    def record(self,now,action):
+        self.last=dict(at=now,action=action)
+        save("last",self.last)
+        self.idle=now
+        self.notice=action+" sent · awaiting verification"
+        self.request=None
+
+    def tick(self,poll=False):
+        now=time.time()
+        if now>=self.next_probe and not poll:
+            self.online=probe()
+            self.next_probe=now+15
+        if now-self.contact>40:
+            self.agent="offline"
+        work=load("work")
+        window=market(datetime.fromtimestamp(now,timezone.utc))
+        if not fresh(work,now) or work.get("active") or sum(work.get("queues",{}).values()) or window:
+            self.idle=now
+        command=load("command")
+        if fresh(command,now,30) and command.get("id")!=load("seen").get("id"):
+            save("seen",dict(id=command["id"]))
+            action=command["action"]
+            self.request=None
+            if action in MODES:
+                self.mode=action
+                save("mode",dict(mode=action))
+                self.idle=now
+                self.notice="Mode updated"
+            elif action=="wake":
+                wake()
+                self.record(now,"wake")
+            elif action in DOWN and self.mode!="keep":
+                self.request=(action,now+35)
+                self.notice="Checking safeguards"
+            else:
+                self.notice="Blocked by Keep awake"
+        wanted,reason=policy(now,work,self.mode,window,self.online,self.agent,self.idle)
+        since=now-self.last.get("at",0)
+        if (self.mode in ("auto","keep") and wanted and self.online=="unreachable"
+                and self.agent=="offline" and since>=600):
+            wake()
+            self.record(now,"wake")
+        send="none"
+        if self.request and (now>self.request[1] or reason!="Eligible"):
+            self.notice="Blocked · "+reason
+            self.request=None
+        if poll and reason=="Eligible" and (self.request or self.mode=="auto"):
+            send=self.request[0] if self.request else "hibernate"
+            self.record(now,send)
+        save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,
+             work=work if fresh(work,now) else None,reason=reason,notice=self.notice,last=self.last))
+        return send
+
+
+def sign(key,text):
+    return hmac.digest(key,text.encode("ascii"),"sha256").hex()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def reply(self,data):
+        self.send_response(200)
+        self.send_header("Content-Type","application/octet-stream")
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Cache-Control","no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path=="/setup.ps1":
+            return self.reply(Path(__file__).with_name("qwen-agent.ps1").read_bytes())
+        self.send_error(404)
+
+    def do_POST(self):
+        if self.path!="/poll" or self.headers.get("Transfer-Encoding"):
+            return self.send_error(400)
+        size=self.headers.get("Content-Length","")
+        if not size.isdecimal() or len(size)>3 or int(size)>180:
+            return self.send_error(400)
+        raw=self.rfile.read(int(size))
+        answer=self.server.process(raw)
+        if answer is None:
+            return self.send_error(403)
+        self.reply(answer)
+
+
+class Server(HTTPServer):
+    def verify_request(self,request,client_address):
+        if client_address[0]!=PC:
+            return False
+        request.settimeout(2)
+        return True
+
+    def process(self,raw):
+        match=re.fullmatch(rb"(\d{10}) ([a-f0-9]{32}) ([a-z]+) ([a-f0-9]{64})",raw)
+        if not match:
+            return
+        stamp,nonce,guard,mac=(x.decode() for x in match.groups())
+        now=time.time()
+        if (guard not in BLOCKS or abs(now-int(stamp))>30 or nonce in self.used
+                or not hmac.compare_digest(mac,sign(self.key,"poll "+stamp+" "+nonce+" "+guard))):
+            return
+        self.used={n:t for n,t in self.used.items() if now-t<65}
+        self.used[nonce]=now
+        self.control.agent=guard
+        self.control.contact=now
+        action=self.control.tick(True)
+        return (action+" "+sign(self.key,"reply "+nonce+" "+action)).encode()
+
+
+def main():
+    with Server((NAS,9123),Handler) as server:
+        server.key=bytes.fromhex((HOME/"pair").read_text().strip())
+        if len(server.key)!=32:
+            raise ValueError("Invalid pairing key")
+        server.used={}
+        server.control=Controller()
+        server.timeout=1
+        while True:
+            server.control.tick()
+            server.handle_request()
+
+
+if __name__=="__main__":
+    main()

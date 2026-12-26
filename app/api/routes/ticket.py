@@ -456,3 +456,39 @@ def closing_reports(owner: str = Depends(paired), day: date | None = None):
         raise HTTPException(404,"Report unavailable for this date.")
     return JSONResponse(dict(execution_allowed=False,archive=data),
                         headers={"Cache-Control":"private, no-store"})
+
+
+class PowerAction(BaseModel):
+    model_config = ConfigDict(strict=True,extra="forbid")
+    action: Literal["monitor","keep","auto","wake","sleep","hibernate","shutdown"]
+    confirm: bool = False
+
+
+@router.get("/qwen-power")
+def power_status(owner: str = Depends(paired)):
+    from app.services import qwen_power as power
+    import time
+    status=power.load("status")
+    return JSONResponse(dict(execution_allowed=False,power=status if power.fresh(status,time.time(),10) else None),
+                        headers={"Cache-Control":"private, no-store"})
+
+
+@router.post("/qwen-power")
+def power_request(request: Request, body: PowerAction, owner: str = Depends(paired)):
+    import time
+    import uuid
+    from app.services import qwen_power as power
+    if request.headers.get("x-dashboard")!="qwen-power":
+        raise HTTPException(403)
+    status=power.load("status")
+    if not power.fresh(status,time.time(),10):
+        raise HTTPException(503)
+    if body.action in (*power.DOWN,"auto") and not body.confirm:
+        raise HTTPException(409)
+    if body.action in power.DOWN and (status["reason"]!="Eligible" or status["mode"]=="keep"):
+        raise HTTPException(409)
+    if body.action=="auto" and (status["guard"] in ("offline","unknown") or not status["work"]):
+        raise HTTPException(409)
+    power.save("command",dict(id=uuid.uuid4().hex,action=body.action,at=time.time()))
+    return JSONResponse(dict(execution_allowed=False,queued=True),status_code=202,
+                        headers={"Cache-Control":"private, no-store"})

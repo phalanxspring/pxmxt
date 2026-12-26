@@ -26,6 +26,7 @@ class Scheduler:
         self.active = Counter()
         self.serial = itertools.count()
         self.rejected = 0
+        self.last_request = self.last_interactive = 0
 
     def drain(self):
         while self.pending and self.active.total()<self.capacity:
@@ -40,6 +41,10 @@ class Scheduler:
     @asynccontextmanager
     async def reserve(self,name):
         priority = PRIORITY.get(name,4)
+        from time import time
+        self.last_request = time()
+        if priority <= 1:
+            self.last_interactive = self.last_request
         if len(self.pending)>=(16 if priority<=1 else 12):
             self.rejected += 1
             raise RuntimeError("Inference queue full")

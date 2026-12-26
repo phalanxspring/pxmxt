@@ -556,3 +556,7 @@ Base 83b5c24. Full isolated suite 19237 passed, 25 subtests passed, two warnings
 ## Closing archive · 2026-12-26
 
 Base f8a863f. Isolated regression passed 19,240 tests and 25 subtests with two warnings, exit 0. Targeted suite passed 40. Firefox archive navigation, chart and missing results passed at 320, 768 and 1280 px. Separate managed fixture replay passed after relocating the test from /tmp where a disconnected FreeRDP mount prevented pytest collection. Evidence in ~/Downloads/QQQ-reports. Read-only local reconstruction found 334 reviews and 56 pairs. No prospective performance claim. See document 23.
+
+## Qwen desktop power · 2026-12-26
+
+Base 65e721c. The initial source-filter test failed because socket setup preceded peer filtering. Moved peer rejection first. All 34 targeted tests passed on retry. Isolated suite passed 19,261 tests and 25 subtests with two warnings. Firefox passed at 320, 768 and 1280 pixels. Local mock HTTP test verified the installer digest, signed monitor response, invalid input and replay rejection. Unit verification and JS syntax checks passed. Logs in ~/Downloads/Qwen-power. Windows PowerShell and physical state transitions are unverified. See document 24.

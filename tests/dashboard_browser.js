@@ -244,6 +244,11 @@
     }
     if (url==='/dashboard/collector') return Response.json({state:'scheduled',attempts:2,saved:2,
       matched:3,last:[new Date().toISOString(),'saved',42,8,3],scores:[2,1,.6,.1]})
+    if (url==='/dashboard/qwen-power') {
+      check(options.headers.Authorization==='Bearer synthetic','power auth')
+      return Response.json({execution_allowed:false,power:{mode:'monitor',guard:'unlocked',model:'listed',
+        work:{queues:{news:0,flow:1},active:0},reason:'PC guard',notice:'Monitoring'}})
+    }
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204,headers:{
       'X-Discovery-Session':closed?'closed':'open','X-Discovery-Transition-Ms':closed || closing ? '200' : '60000'}})
@@ -537,6 +542,10 @@
       await tick()
       check(get('results').textContent.includes(expected),view)
       if (view==='Health') {
+        const power=get('results').querySelector('.qwenPower')
+        for(let i=0;i<10 && !power.textContent.includes('Windows guard');i++) await tick()
+        check(power.textContent.includes('Windows guard unlocked') &&
+          [...power.querySelectorAll('button')].filter(b=>b.disabled).length===4 && locked(),'guarded PC power')
         press('Manual Schwab Reconnect')
         await tick()
         const manual=get('manualSchwab'), field=manual.querySelector('input')

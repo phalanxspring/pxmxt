@@ -157,3 +157,22 @@ def test_archive_access(public,monkeypatch,tmp_path):
     assert public.get(path+'?day=2026-12-25').status_code==404
     assert public.get(path+'?day=invalid').status_code==422
     assert public.post(path).status_code==405
+
+
+def test_power_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import qwen_power as p
+    monkeypatch.setattr(p,"HOME",tmp_path)
+    path="/dashboard/qwen-power"
+    assert public.get(path).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    headers={"X-Dashboard":"qwen-power"}
+    assert public.post(path,json={"action":"wake"}).status_code==403
+    assert public.post(path,json={"action":"wake"},headers=headers).status_code==503
+    p.save("status",dict(at=p.time.time(),mode="monitor",reason="Blocked",guard="unlocked"))
+    assert public.get(path).json()["execution_allowed"] is False
+    assert public.post(path,json={"action":"shutdown","confirm":True},headers=headers).status_code==409
+    assert public.post(path,json={"action":"other"},headers=headers).status_code==422
+    assert public.post(path,json={"action":"wake"},headers=headers).status_code==202
+    assert p.load("command")["action"]=="wake"

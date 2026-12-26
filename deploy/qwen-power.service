@@ -1,0 +1,15 @@
+[Unit]
+Description=NASDAQ local Qwen wake and guarded power controller
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/.local/share/qwen-power/runtime
+ExecStart=%h/trading-platform/.venv/bin/python -B -m app.services.qwen_power
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=10
+Environment=OPENBLAS_NUM_THREADS=1
+
+[Install]
+WantedBy=default.target

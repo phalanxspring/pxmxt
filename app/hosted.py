@@ -18,7 +18,8 @@ async def hosted(scope, receive, send):
         from app.services.ai_research import research as ai_worker
         from app.services.operations import operations
         from app.services import strike_desk, decision_desk, execution_watch
-        from app.services import news_intel, qqq_history
+        from app.services import news_intel, qqq_history, qwen_power
+        power = asyncio.create_task(qwen_power.heartbeat())
         from app.services import paper_worker, index_futures, flow_stream, session_paper
         experiment = asyncio.create_task(session_paper.run())
         flow = asyncio.create_task(flow_stream.run())
@@ -36,6 +37,9 @@ async def hosted(scope, receive, send):
         try:
             return await app(scope, receive, send)
         finally:
+            power.cancel()
+            with suppress(asyncio.CancelledError):
+                await power
             experiment.cancel()
             with suppress(asyncio.CancelledError):
                 await experiment
@@ -88,7 +92,7 @@ async def hosted(scope, receive, send):
         return await Response(status_code=403)(scope, receive, send)
     path = scope["path"]
     if scope["method"] == "POST":
-        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab/start", "/dashboard/schwab/manual/start", "/dashboard/schwab/manual/finish", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings"}:
+        if path not in {"/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab/start", "/dashboard/schwab/manual/start", "/dashboard/schwab/manual/finish", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/qwen-power", "/dashboard/holdings"}:
             return await Response(status_code=405, headers={"Allow":"GET"})(scope, receive, send)
         if headers.getlist("origin") != [origin]:
             return await Response(status_code=403)(scope, receive, send)
@@ -100,7 +104,7 @@ async def hosted(scope, receive, send):
     if path == "/":
         return await RedirectResponse("/dashboard", status_code=302)(scope, receive, send)
     if path not in {"/dashboard", "/dashboard/dashboard.css", "/dashboard/dashboard.js",
-                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab/start", "/dashboard/schwab/manual/start", "/dashboard/schwab/manual/finish", "/dashboard/schwab/callback", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/holdings", "/dashboard/qqq-history", "/dashboard/paper-session", "/dashboard/closing-reports", "/dashboard/discovery-bars", "/dashboard/news-intelligence", "/dashboard/ai-research", "/dashboard/strike-forecast", "/dashboard/decision-desk", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
+                    "/dashboard/auth/start", "/dashboard/auth/exchange", "/dashboard/schwab/start", "/dashboard/schwab/manual/start", "/dashboard/schwab/manual/finish", "/dashboard/schwab/callback", "/dashboard/paper", "/dashboard/schwab", "/dashboard/operations", "/dashboard/qwen-power", "/dashboard/holdings", "/dashboard/qqq-history", "/dashboard/paper-session", "/dashboard/closing-reports", "/dashboard/discovery-bars", "/dashboard/news-intelligence", "/dashboard/ai-research", "/dashboard/strike-forecast", "/dashboard/decision-desk", "/dashboard/model-lab", "/dashboard/collector", "/dashboard/session", "/dashboard/health",
                     "/health"} and not path.startswith(("/api/v1/alerts", "/api/v1/research/",
                         "/api/v1/market-data/quotes/", "/api/v1/opportunities/", "/api/v1/paper/")):
         return await Response(status_code=404)(scope, receive, send)

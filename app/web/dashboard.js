@@ -196,7 +196,7 @@
   }
   async function privateRead(path,body,signal,explainPaper=false) {
     const headers={Authorization:'Bearer '+token}
-    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
+    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='qwen-power'?path:path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
     const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       credentials:'omit',redirect:'error',cache:'no-store',signal})
     if (explainPaper && path==='paper' && response.status===409) {
@@ -5963,10 +5963,67 @@
       notice.textContent='Manual sign-in unavailable. Check the original callback configuration.'
     } finally {control.disabled=false}
   }
+  function powerPanel() {
+    const box=add(results,'section',null,'panel qwenPower')
+    add(box,'h3','Qwen power management')
+    const summary=add(box,'strong','Checking controller…')
+    const info=add(box,'p','')
+    const queue=add(box,'p','')
+    const bar=add(box,'div',null,'pairFilter')
+    const status=add(box,'p','')
+    status.setAttribute('role','status')
+    const login=token,controls={}
+    let timer,busy=false
+    const valid=()=>box.isConnected && login===token && active==='System health'
+    const down=['sleep','hibernate','shutdown']
+    for (const [key,name] of Object.entries({monitor:'Monitor only',auto:'Auto',keep:'Keep awake',wake:'Wake PC',
+      sleep:'Sleep',hibernate:'Hibernate',shutdown:'Shut down PC'})) {
+      controls[key]=button(bar,name,()=>update(key))
+      controls[key].disabled=true
+    }
+    add(box,'small','Auto wakes 75 minutes before the market opens, on interactive demand or 10 queued jobs. Hibernation requires a locked, quiet PC and 30 idle minutes outside the protected window. Keep awake blocks NAS power-down. Monitor only allows manual commands.')
+    async function update(action) {
+      if (!valid() || busy) return
+      const confirm=down.includes(action) || action==='auto'
+      if (confirm && !window.confirm(action==='auto'?'Enable scheduled wake and guarded automatic hibernation?':
+        'Request '+action+' on the Qwen PC now? Save your work first.')) return
+      busy=true
+      clearTimeout(timer)
+      for (const b of Object.values(controls)) b.disabled=true
+      try {
+        if (action) {
+          await privateRead('qwen-power',{action,confirm},AbortSignal.timeout(6000))
+          status.textContent='Request queued · waiting for controller'
+          await new Promise(resolve=>setTimeout(resolve,2000))
+          if (!valid()) return
+        }
+        const {power:p}=await privateRead('qwen-power',null,AbortSignal.timeout(6000))
+        if (!valid()) return
+        if (!p) throw 503
+        summary.textContent=controls[p.mode].textContent+' · Qwen '+p.model+' · Windows guard '+p.guard
+        info.textContent=p.reason+' · '+p.notice+(p.last?.at?' · Last request '+p.last.action+' '+stamp(p.last.at*1000)+' UTC':'')
+        queue.textContent=p.work?'Active or waiting '+p.work.active+' · '+Object.entries(p.work.queues).map(([k,v])=>label(k)+' '+v).join(' · '):'Waiting for workload telemetry'
+        for (const [k,b] of Object.entries(controls)) b.disabled=k===p.mode ||
+          (down.includes(k) && (p.mode==='keep' || p.reason!=='Eligible')) ||
+          (k==='auto' && (['unknown','offline'].includes(p.guard) || !p.work))
+        status.textContent=''
+      } catch(e) {
+        if (!valid()) return
+        if (e===401) return disconnect()
+        summary.textContent=e===409?'Blocked by safeguards':'Controller unavailable'
+        info.textContent=queue.textContent=status.textContent=''
+      } finally {
+        busy=false
+        if (valid()) timer=setTimeout(()=>update(),10000)
+      }
+    }
+    update()
+  }
   function health() {
     load('/dashboard/health',data=>{
       note('Checked '+stamp(data.checked_at)+' · Results cached for up to 15 seconds.')
       const checks = add(results,'div',null,'connections')
+      powerPanel()
       const panel=add(results,'section',null,'panel')
       panel.id='manualSchwab'
       panel.hidden=true
