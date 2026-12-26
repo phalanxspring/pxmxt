@@ -436,3 +436,5 @@ Paper orders includes QQQ integration status with six response indicators and ma
 ## Qwen desktop power controls · 2026-12-26
 
 [Qwen power management](24-qwen-power.md) starts in Monitor only. Windows pairing, user activity veto, S3 and S4 recovery require physical verification. The earlier successful wake was from full shutdown per the operator. No live execution changes.
+
+RDP guard follow-up · See [document 24](24-qwen-power.md). Windows task update required before physical verification.

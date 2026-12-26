@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1, x64. No inbound Windows ports.
-param([switch]$Install,[switch]$Check)
+param([switch]$Install,[switch]$Check,[switch]$Update)
 $ErrorActionPreference = 'Stop'
 $base = Join-Path $env:ProgramFiles 'NasdaqQwenPower'
 $keyFile = Join-Path $base 'pair'
@@ -39,33 +39,73 @@ public static class LocalGuard {
     [DllImport("powrprof.dll")]
     [return: MarshalAs(UnmanagedType.U1)]
     public static extern bool SetSuspendState(byte hibernate,byte force,byte disableWake);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct Level1 {
+        public int id,state,flag;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=33)] public string station;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=21)] public string user;
+        [MarshalAs(UnmanagedType.ByValTStr,SizeConst=18)] public string domain;
+        public long logon,connect,disconnect,input,now;
+    }
+    public static string Classify(bool console,int state,int flag,bool user,long disconnected,long input,long now) {
+        if (console) {
+            if (state==1 && !user) return "vacant";
+            if (state!=0 || !user) return "unknown";
+            if (flag!=0) return flag==1 ? "unlocked" : "unknown";
+            if (input<=0 || input>now) return "unknown";
+            return now-input<TimeSpan.FromMinutes(30).Ticks ? "recent" : "locked";
+        }
+        if (state!=4 || !user) return "sessions";
+        if (disconnected<=0 || input<0 || now<Math.Max(disconnected,input)) return "unknown";
+        return now-Math.Max(disconnected,input)<TimeSpan.FromMinutes(30).Ticks ? "recent" : "away";
+    }
+    public static string Combine(string local,string other) {
+        if (local!="locked" && local!="vacant") return local;
+        if (other=="none") return local=="locked" ? "locked" : "unknown";
+        return other;
+    }
+    static string Inspect(Session s,bool console) {
+        IntPtr p;
+        int n;
+        if (!console && s.state!=4) return "sessions";
+        if (console && !String.Equals(Marshal.PtrToStringUni(s.name),"Console",StringComparison.OrdinalIgnoreCase)) return "unknown";
+        if (console && s.state==1) {
+            // A connected but empty console is common after an RDP disconnect.
+            if (!WTSQuerySessionInformationW(IntPtr.Zero,s.id,5,out p,out n)) return "unknown";
+            try { return n>=2 && Marshal.ReadInt16(p)==0 ? "vacant" : "unknown"; }
+            finally { WTSFreeMemory(p); }
+        }
+        if (!WTSQuerySessionInformationW(IntPtr.Zero,s.id,25,out p,out n)) return "unknown";
+        try {
+            if (n<8+Marshal.SizeOf(typeof(Level1)) || Marshal.ReadInt32(p)!=1) return "unknown";
+            Level1 x=(Level1)Marshal.PtrToStructure(IntPtr.Add(p,8),typeof(Level1));
+            if (x.id!=s.id || x.state!=s.state) return "unknown";
+            return Classify(console,x.state,x.flag,!String.IsNullOrWhiteSpace(x.user),x.disconnect,x.input,x.now);
+        } finally { WTSFreeMemory(p); }
+    }
     public static string State() {
         int console=WTSGetActiveConsoleSessionId(), n;
         IntPtr p;
         if (console<=0 || !WTSEnumerateSessionsW(IntPtr.Zero,0,1,out p,out n)) return "unknown";
-        bool found=false;
+        string local="unknown",other="none";
         try {
             for(int i=0;i<n;i++) {
                 Session s=(Session)Marshal.PtrToStructure(IntPtr.Add(p,i*Marshal.SizeOf(typeof(Session))),typeof(Session));
-                if(s.id==0 || s.state==6) continue; // services and listener
-                if(s.id!=console || s.state!=0 || Marshal.PtrToStringUni(s.name)!="Console") return "sessions";
-                found=true;
+                if(s.id==0 || s.state==6) continue;
+                string result=Inspect(s,s.id==console);
+                if(s.id==console) local=result;
+                else if(result=="away") other=result;
+                else return result;
             }
         } finally { WTSFreeMemory(p); }
-        if (!found || !WTSQuerySessionInformationW(IntPtr.Zero,console,25,out p,out n)) return "unknown";
-        try {
-            // x64 WTSINFOEXW level 1. Verify the session identity and connection state.
-            if(n<24 || Marshal.ReadInt32(p)!=1 || Marshal.ReadInt32(p,8)!=console || Marshal.ReadInt32(p,12)!=0) return "unknown";
-            int flag=Marshal.ReadInt32(p,16);
-            return flag==0 ? "locked" : flag==1 ? "unlocked" : "unknown";
-        } finally { WTSFreeMemory(p); }
+        return Combine(local,other);
     }
 }
 '@
 function Get-LocalGuard {
     if (Test-Path "$base\keep-awake") { return 'override' }
     $state=[LocalGuard]::State()
-    if ($state -ne 'locked') { return $state }
+    if ($state -notin @('locked','away')) { return $state }
     $requests = @(& "$env:SystemRoot\System32\powercfg.exe" /requests)
     if ($LASTEXITCODE -ne 0 -or @($requests -match '^None\.$').Count -lt 6 -or
         @($requests -notmatch '^(?:[A-Z]+:|None\.|\s*)$').Count) { return 'workload' }
@@ -77,6 +117,34 @@ function Get-LocalGuard {
     return 'ready'
 }
 if ($Check) { Get-LocalGuard; return }
+if ($Update) {
+    $taskName='NasdaqQwenPower'
+    $null=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
+    if (-not (Test-Path $target) -or -not (Test-Path $keyFile)) { throw 'Missing existing agent or key' }
+    $backup="$target.$([guid]::NewGuid().ToString('N')).bak"
+    $stage="$backup.new"
+    Copy-Item -LiteralPath $PSCommandPath -Destination $stage
+    $replaced=$false
+    try {
+        Stop-ScheduledTask -TaskName $taskName -TaskPath '\'
+        for ($i=0; $i -lt 20; $i++) {
+            if ((Get-ScheduledTask -TaskName $taskName -TaskPath '\').State -eq 'Ready') { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($i -eq 20) { throw 'Task did not stop' }
+        [IO.File]::Replace($stage,$target,$backup)
+        $replaced=$true
+        Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+        Start-Sleep -Seconds 6
+        if ((Get-ScheduledTask -TaskName $taskName -TaskPath '\').State -ne 'Running') { throw 'Task failed to run' }
+    } catch {
+        if ($replaced) { Copy-Item -LiteralPath $backup -Destination $target -Force }
+        Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+        throw
+    }
+    Write-Output "Agent updated. Session guard: $([LocalGuard]::State())"
+    return
+}
 $hex=[IO.File]::ReadAllText($keyFile).Trim()
 if ($hex -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid pairing' }
 $key=[byte[]](0..31 | ForEach-Object { [Convert]::ToByte($hex.Substring(2*$_,2),16) })
@@ -112,7 +180,14 @@ while ($true) {
         $action=$Matches[1]
         if ($Matches[2] -cne (Get-Tag "reply $nonce $action")) { throw 'Authentication failed' }
         if ($action -ne 'none' -and $guard -eq 'ready' -and (Get-LocalGuard) -eq 'ready' -and
-            $gap.Elapsed.TotalSeconds -lt 10 -and [LocalGuard]::State() -eq 'locked') {
+            $gap.Elapsed.TotalSeconds -lt 10) {
+            $finalState=[LocalGuard]::State()
+            # A retained session can only hibernate. Never shut down its applications.
+            if ($finalState -ne 'locked' -and -not ($finalState -eq 'away' -and $action -eq 'hibernate')) {
+                $quiet.Restart()
+                Start-Sleep -Seconds 10
+                continue
+            }
             $quiet.Restart()
             if ($action -eq 'shutdown') {
                 & "$env:SystemRoot\System32\shutdown.exe" /s /t 0

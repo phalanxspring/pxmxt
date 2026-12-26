@@ -17,3 +17,9 @@ The Qwen computer is also a personal PC. It must veto NAS power requests locally
 Verify the unlocked guard first. Lock the console and verify that recent activity, a second user session, a local override or GPU load inhibits power-down. With work saved and the PC idle, test Sleep and Hibernate individually from a second device. For each test, verify that the PC went to the requested state, use Wake PC, confirm network and model recovery and run a short inference. Confirm wake source locally with powercfg /lastwake when available. Do not assume recovery from a failed transition. Enable Auto only after verification. The Windows task must be tested on the physical PC.
 
 To disable the NAS controller run systemctl --user disable --now qwen-power.service. Use Monitor only first to clear automatic mode. The dashboard and paper data are independent.
+
+## Retained RDP sessions · December 26 update
+
+The previous agent kept reporting sessions after disconnect. The revised Windows task permits hibernation only for disconnected users after 30 minutes since the later of disconnect and last input plus five quiet minutes. A connected vacant physical console requires positive evidence of an empty username and an eligible retained session. An active remote session, unlocked console, transition or unknown state blocks power-down. Locked users also require 30 minutes since input. The agent checks again at execution time and vetoes both Sleep and Shut down when retained sessions exist, even if the dashboard shows ready. Sent indicates dispatch only.
+
+Run the independently hash-verified setup script with -Update in elevated 64-bit Windows PowerShell. This replaces only the installed agent and restarts its task, preserving the key and a backup. Startup failures trigger a rollback attempt. Leave automation off for field verification. Reconnecting to inspect resets the idle interval.

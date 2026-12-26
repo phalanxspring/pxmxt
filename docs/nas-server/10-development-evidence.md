@@ -560,3 +560,7 @@ Base f8a863f. Isolated regression passed 19,240 tests and 25 subtests with two w
 ## Qwen desktop power · 2026-12-26
 
 Base 65e721c. The initial source-filter test failed because socket setup preceded peer filtering. Moved peer rejection first. All 34 targeted tests passed on retry. Isolated suite passed 19,261 tests and 25 subtests with two warnings. Firefox passed at 320, 768 and 1280 pixels. Local mock HTTP test verified the installer digest, signed monitor response, invalid input and replay rejection. Unit verification and JS syntax checks passed. Logs in ~/Downloads/Qwen-power. Windows PowerShell and physical state transitions are unverified. See document 24.
+
+## RDP guard follow-up
+
+Base 34d3c18. Fresh paired status remained sessions after reported disconnect. Temporary Mono compiler initially lacked local runtime files and configuration. After extracting those in isolation the embedded C# compiled and passed 17 simulated cases and the disconnect offset check in tests/qwen_guard.cs. Controller and hosted suite passed 34 tests. Evidence in ~/Downloads/Qwen-rdp. Physical Windows session and task update remain to be verified. No dashboard code or broker changes.
