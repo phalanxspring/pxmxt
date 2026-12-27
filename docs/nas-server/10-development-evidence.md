@@ -564,3 +564,7 @@ Base 65e721c. The initial source-filter test failed because socket setup precede
 ## RDP guard follow-up
 
 Base 34d3c18. Fresh paired status remained sessions after reported disconnect. Temporary Mono compiler initially lacked local runtime files and configuration. After extracting those in isolation the embedded C# compiled and passed 17 simulated cases and the disconnect offset check in tests/qwen_guard.cs. Controller and hosted suite passed 34 tests. Evidence in ~/Downloads/Qwen-rdp. Physical Windows session and task update remain to be verified. No dashboard code or broker changes.
+
+## Bounded Wake-on-LAN follow-up
+
+Base 50052ec. Targeted tests passed 41 and isolated regression passed 19,268 tests with 25 subtests and two warnings, both exit 0. The local attempt sent subnet UDP 9 twice, subnet UDP 7 once and a limited broadcast UDP 7 fallback when raw Ethernet was denied. No privilege changes. Agent unavailable at 120 seconds. See ~/Downloads/Qwen-wake for test and live attempt logs. Physical hibernation recovery remains unverified. Keep Monitor only.

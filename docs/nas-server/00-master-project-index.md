@@ -43,3 +43,5 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 ## Qwen desktop power controls · 2026-12-26
 
 [Qwen power management](24-qwen-power.md) starts in Monitor only. Windows pairing, user activity veto, S3 and S4 recovery require physical verification. The earlier successful wake was from full shutdown per the operator. No live execution changes.
+
+[Bounded wake recovery](24-qwen-power.md) adds reachability checks, packet retries and agent plus inference verification. Keep automatic hibernation off until physical recovery is reliable.

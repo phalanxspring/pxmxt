@@ -79,3 +79,22 @@ def test_cancel_if_unlocked(clock):
     clock.agent="unlocked"
     assert clock.tick(True)=="none"
     assert not clock.request
+
+
+def test_manual_wake_deduplicated(clock,monkeypatch):
+    worker=SimpleNamespace(poll=lambda:None)
+    calls=[]
+    def start():
+        calls.append(1)
+        return worker
+    monkeypatch.setattr(p,"wake",start)
+    clock.mode="monitor"
+    for i in range(2):
+        p.save("command",dict(id=str(i),action="wake",at=p.time.time()))
+        assert clock.tick()=="none"
+    assert calls==[1]
+    now=p.time.time()
+    p.save("wake-result",dict(start=now,at=now,message="Wake failed"))
+    clock.tick()
+    assert p.load("status")["notice"]=="Wake failed"
+    assert p.load("status")["mode"]=="monitor"

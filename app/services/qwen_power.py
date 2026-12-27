@@ -9,7 +9,8 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -97,11 +98,9 @@ def probe():
 
 
 def wake():
-    packet=b"\xff"*6+bytes.fromhex("2cf05d9e7ab9")*16
-    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
-        s.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1)
-        s.bind((NAS,0))
-        s.sendto(packet,("192.168.0.255",9))
+    # Keep authenticated agent polls responsive during the four-minute check.
+    return subprocess.Popen([sys.executable,"-B",str(Path(__file__).with_name("qwen_wake.py")),"--send"],
+                            stdin=subprocess.DEVNULL)
 
 
 def policy(now,work,mode,window,online,agent,idle):
@@ -138,6 +137,18 @@ class Controller:
         self.last=load("last")
         self.request=None
         self.notice="Monitoring"
+        self.worker=None
+
+    def start_wake(self,now):
+        if self.worker is not None and self.worker.poll() is None:
+            return
+        try:
+            self.worker=wake()
+        except OSError:
+            self.notice="Wake worker unavailable"
+            return
+        self.record(now,"wake")
+        self.notice="Checking PC"
 
     def record(self,now,action):
         self.last=dict(at=now,action=action)
@@ -168,8 +179,7 @@ class Controller:
                 self.idle=now
                 self.notice="Mode updated"
             elif action=="wake":
-                wake()
-                self.record(now,"wake")
+                self.start_wake(now)
             elif action in DOWN and self.mode!="keep":
                 self.request=(action,now+35)
                 self.notice="Checking safeguards"
@@ -179,8 +189,7 @@ class Controller:
         since=now-self.last.get("at",0)
         if (self.mode in ("auto","keep") and wanted and self.online=="unreachable"
                 and self.agent=="offline" and since>=600):
-            wake()
-            self.record(now,"wake")
+            self.start_wake(now)
         send="none"
         if self.request and (now>self.request[1] or reason!="Eligible"):
             self.notice="Blocked · "+reason
@@ -188,8 +197,18 @@ class Controller:
         if poll and reason=="Eligible" and (self.request or self.mode=="auto"):
             send=self.request[0] if self.request else "hibernate"
             self.record(now,send)
+        if self.worker is not None and self.worker.poll() is not None:
+            rc=self.worker.returncode
+            self.worker=None
+            if self.last.get("action")=="wake" and rc:
+                self.notice="Wake already running" if rc==2 else "Wake unverified"
+        result=load("wake-result")
+        notice=self.notice
+        if (result.get("start",0)>=self.last.get("at",0) and result.get("at",0)>0
+                and fresh(result,now,3600) and self.notice!="Mode updated"):
+            notice=result["message"]
         save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,
-             work=work if fresh(work,now) else None,reason=reason,notice=self.notice,last=self.last))
+             work=work if fresh(work,now) else None,reason=reason,notice=notice,last=self.last))
         return send
 
 
