@@ -621,3 +621,5 @@ Monitor per-portfolio qualification and response status for both Qwen paths usin
 [Discovery session prices](16-trading-platform-technical-reference.md#discovery-session-prices--december-2026) adds regular close, premarket and after-hours minute-bar readings above the chart. Paper and live execution controls unchanged.
 
 [Optional portfolio safeguards](20-automatic-paper.md#portfolio-safeguards) · Five paper entry limits start disabled. Verify configured state separately from per-position rules. Live execution unchanged.
+
+Discovery now separates NDXP index research and /NQ and /ES futures price views from equity options. See document 16 for limits and document 10 for tests. Live Schwab index results require signed-in verification.

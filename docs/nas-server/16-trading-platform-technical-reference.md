@@ -359,3 +359,11 @@ Discovery fallback samples receive a historical review of up to 25 saved ranked 
 The owner-only GET /dashboard/discovery-bars?sessions=true&symbol=QQQ adds prices and windows. The original response stays unchanged when sessions is omitted. Chart candles remain capped at 1,500. The shared cache uses up to seven days of validated same-symbol minute bars for 16 tickers. The visible Discovery chart checks at most once per minute during Eastern extended trading windows. Inactive views do not schedule additional session refreshes.
 
 Last close uses the final completed regular minute with positive volume, a proxy for the official close. Premarket starts at 04:00 ET and stops at the scheduled open. After hours starts at the scheduled close, including early closes, and stops at 20:00 ET. The most recently started extended session of each type supplies its last completed positive-volume bar. Timestamps are bar end times. Overnight prints and unfinished minutes are excluded. Missing readings remain unavailable. Prices have no execution, decision or risk role.
+
+## Discovery instrument lookup
+
+Paired GET /dashboard/instrument accepts NDX, /NQ, /ES or an equity ticker. The browser maps $NDX and NDXP to NDX. Equity names use built-in labels or a bounded daily Schwab description cache. The endpoint issues no ticket references. Unknown names do not block the regular scanner.
+
+Index minute history and the 32-strike chain use $NDX. Only verified PM-settled NDXP books enter the separate research table during regular hours. Expirations span today through the selected maximum. Each candidate uses the one-unit session scenario and its hard gates, including 15-second freshness and a two-second maximum leg skew. Discovery can tighten filters. The table sorts by expected net P/L per dollar of modeled loss. Qwen, the equity inspector and order tickets are unavailable in this view. The unattended worker still requires same-day contracts.
+
+Futures roots request the existing shared sampler and plot mids for one dated contract. On missing current data, the view labels the last verified observation within five days, bounded to 900 samples. No proxy chains or futures option orders. The active instrument panel refreshes about every eight seconds while visible. Pause stops the panel. Off-hours prices are reference data.

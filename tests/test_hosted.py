@@ -224,3 +224,22 @@ def test_portfolio_limit_boundary(public,monkeypatch,tmp_path):
     assert public.post(path,json=data,headers=headers).status_code==200
     assert paper_limits.load(tmp_path).active()=={"daily_loss":4200}
     assert public.get(path).json()["limits"]["revision"]==2
+
+
+def test_instrument_boundary(public,monkeypatch):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import discovery_instruments as d
+    path="/dashboard/instrument?symbol="
+    assert public.get(path+"NDX").status_code==401
+    assert public.post(path+"NDX",json={}).status_code==405
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(d,"index",lambda days:dict(days=days))
+    monkeypatch.setattr(d,"futures",lambda root,now:dict(points=[]))
+    assert public.get(path+"NDX&dte=61").status_code==422
+    assert public.get(path+"%2FCL").status_code==422
+    assert public.get(path+"NDX&dte=60").json()["days"]==60
+    response=public.get(path+"%2FNQ")
+    assert response.json()==dict(symbol="/NQ",name="E-mini Nasdaq-100 Futures",
+                                 points=[],execution_allowed=False)
+    assert "no-store" in response.headers["cache-control"]

@@ -576,3 +576,7 @@ Base 12bc8cb. 20 targeted tests passed and isolated full regression passed 19,27
 ## Automatic paper portfolio safeguards
 
 Base 85b883c. Initial tests exposed a one-column signal unpack error and a block hidden by a newer scan. Fixed counting and surfaced the latest block independently. Adjusted the browser fixture to handle authenticated settings saves before its GET-only fallback. Targeted 47 tests, Firefox 320/768/1280 and full regression passed, 19,278 tests, 25 subtests and two warnings. Median isolated gate times over 100 checks with 500 synthetic closes were 0.017 ms disabled and 0.849 ms with all enabled. Evidence in ~/Downloads/Paper-limits. No production limit enabled for testing. See document 20.
+
+## Discovery instrument routing
+
+Base c2a0ad4. Three new unit tests passed. Firefox initially tracked the ancillary description request as the scan. Updated the fixture to track scan requests separately. Firefox passed at 320, 768 and 1280 with mocked NDX and /NQ input. Full isolated regression passed 19,281 tests and 25 subtests with two warnings in 145.14 seconds. Additional hosted route coverage added during regression passed in the separate 20-test focused run. Evidence in ~/Downloads/Discovery-index. Local read-only futures archive returned 147 same-contract points per root. No fresh signed-in index response or futures options verified. See document 16.

@@ -65,7 +65,7 @@ def ndx_chain(day):
                      include_underlying_quote=True,from_date=day,to_date=day)
 
 
-def ndx_books(data,day):
+def ndx_books(data,day,*,dte=0):
     underlying=data.get("underlying") or {}
     if (data.get("symbol")!="$NDX" or underlying.get("symbol")!="$NDX"
             or data.get("status")!="SUCCESS" or data.get("isDelayed") is not False):
@@ -81,7 +81,7 @@ def ndx_books(data,day):
                             q.get("nonStandard") is not False or q.get("mini") is not False or
                             q.get("putCall")!=side.upper() or q.get("strikePrice")!=float(strike)
                             or q.get("settlementType") not in ("P","PM")
-                            or q.get("daysToExpiration")!=0 or not q.get("volatility")):
+                            or q.get("daysToExpiration")!=dte or not q.get("volatility")):
                         continue
                     contracts.append(Contract(q["symbol"],float(strike),side,q["bid"],q["ask"],
                         q["volatility"]/100,q["quoteTimeInLong"]/1000,min(q["bidSize"],q["askSize"])))

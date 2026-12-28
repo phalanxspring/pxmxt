@@ -522,3 +522,22 @@ def save_limits(request: Request,body: paper_limits.Settings,owner: str = Depend
         raise HTTPException(409,"Settings changed. Reload before saving.") from None
     except (OSError,ValueError):
         raise HTTPException(503,"Paper safeguards unavailable.") from None
+
+
+@router.get("/instrument")
+def instrument(symbol: str = Query(pattern=r"^(?:/(?:NQ|ES)|[A-Z][A-Z0-9.\-]{0,14})$"),
+               dte: int = Query(0, ge=0, le=60), owner: str = Depends(paired)):
+    import time
+    from app.services import discovery_instruments as instruments
+    now = time.time()
+    try:
+        label = instruments.name(symbol, int(now//86400))
+    except Exception:
+        label = None
+    data = {}
+    if symbol == "NDX":
+        data = instruments.index(dte)
+    elif symbol.startswith("/"):
+        data = instruments.futures(symbol, now)
+    return JSONResponse(dict(symbol=symbol, name=label, execution_allowed=False, **data),
+                        headers={"Cache-Control":"private, no-store"})

@@ -168,7 +168,7 @@
       return Response.json({execution_allowed:false,limits})
     }
     check(!options.method || options.method==="GET","read-only dashboard")
-    last = url
+    if (!url.startsWith('/dashboard/instrument?')) last = url
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
@@ -203,6 +203,11 @@
       days:['2026-12-16'],day:'2026-12-16',enabled:true,qwen:true,net:11.4,scans:[['QQQ',5,'reviewed',0]],
       rows:[{symbol:'QQQ',strategy:'bear_call',eligible:4,entries:1,active:0,unresolved:0,wins:1,losses:0,flat:0,net:11.4,rate:1,last:'entered'}],
       trades:[]}})
+    if (url.startsWith('/dashboard/instrument?')) {
+      const symbol=new URL(url,location.href).searchParams.get('symbol')
+      return Response.json({symbol,name:symbol==='NDX'?'Nasdaq-100 Index':symbol==='/NQ'?'E-mini Nasdaq-100 Futures':'Fund',
+        points:[[Date.now(),20300]],rows:[],notice:'NDXP',status:'Last verified midpoint'})
+    }
     if (url.startsWith('/dashboard/discovery-bars?')) {
       const symbol=new URL(url,location.href).searchParams.get('symbol')
       return Response.json({symbol,prices:{close:{price:98.76,at:Date.parse('2026-12-24T18:00:00Z')},
@@ -1041,6 +1046,15 @@
     check(!streams[1].qwen && !get('results').querySelector('.liveReview'),'review disabled')
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
+    for (const symbol of ['/NQ','NDX']) {
+      form.elements.symbol.value=symbol
+      form.requestSubmit()
+      await tick()
+      check(get('results').textContent.includes('Nasdaq-100') && get('results').querySelector('svg') &&
+        streams.length===2,'index and futures '+symbol)
+      press('Pause live')
+    }
+    form.elements.symbol.value='SPY'
     form.elements.strategies.value='all_strategies'
     form.elements.max_dte.value='14'
     nav('Holdings')

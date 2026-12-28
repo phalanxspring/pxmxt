@@ -63,7 +63,8 @@ def recent(symbol,*,full=False):
             return fallback
         _last = stamp
         now = datetime.now(timezone.utc)
-        rows = normalize(fetch(symbol,now),symbol,int(now.timestamp()*1000),full=True)
+        wire = "$NDX" if symbol=="NDX" else symbol
+        rows = normalize(fetch(wire,now),wire,int(now.timestamp()*1000),full=True)
         if not rows and fallback:
             return fallback
         if len(_cache)>=16 and symbol not in _cache:

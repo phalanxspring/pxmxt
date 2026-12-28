@@ -986,13 +986,14 @@
     add(empty,'h2','Find opportunities')
     add(empty,'p','Type a ticker to start live rankings or choose a symbol below.')
     const symbols = add(empty,'div',null,'quick')
-    for (const ticker of ['SPY','QQQ','IWM','AAPL','NVDA']) button(symbols,ticker,()=>{
+    for (const ticker of ['SPY','QQQ','NDX','/NQ','/ES','IWM','AAPL','NVDA']) button(symbols,ticker,()=>{
       filters.elements.symbol.value = ticker
       filters.requestSubmit()
     })
   }
   let ticker
   function reset() {
+    if ($('instrumentName')) $('instrumentName').textContent=''
     document.querySelector('.mathDesk')?.close()
     closeTicket()
     paperScreen = false
@@ -2696,6 +2697,7 @@
   }
   function attachDiscovery() {
     const run=feed=background
+    showName(run.symbol)
     background=null
     backgroundIndicator()
     $('stopLive').disabled=false
@@ -5922,10 +5924,12 @@
       preset.id = 'sessionPreset'
       filters.inert = results.inert = true
       field('Symbol','symbol','SPY')
+      filters.elements.symbol.removeAttribute('pattern')
+      add($('title'),'small').id='instrumentName'
       const choices = add(filters,'datalist')
       choices.id = 'tickers'
       filters.elements.symbol.setAttribute('list','tickers')
-      for (const ticker of ['SPY','QQQ','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
+      for (const ticker of ['SPY','QQQ','NDX','/NQ','/ES','IWM','AAPL','MSFT','NVDA','TSLA']) add(choices,'option').value = ticker
       field('Strategy','strategies',strategies)
       filters.elements.strategies.options[0].textContent = 'All strategies'
       const dte = add(add(filters,'label','Expiration (DTE)'),'select')
@@ -6161,6 +6165,69 @@
       }
     })
   }
+  function showName(symbol) {
+    const target=$('instrumentName')
+    if (!target) return
+    target.textContent=symbol
+    privateRead('instrument?symbol='+encodeURIComponent(symbol),null,AbortSignal.timeout(12000))
+      .then(d=>{
+        if (d.symbol===symbol && target.textContent===symbol && target.isConnected)
+          target.textContent=symbol+' · '+(d.name || 'Name unavailable')
+      }).catch(e=>{if (e===401 && target.isConnected) disconnect()})
+  }
+  function instrumentView(symbol,args,once) {
+    reset()
+    const task=controller=new AbortController()
+    const future=symbol.startsWith('/')
+    $('stopLive').disabled=once
+    const route='instrument?symbol='+encodeURIComponent(symbol)+'&dte='+args.get('max_dte')
+    const heading=add(results,'h2',symbol)
+    const quote=add(results,'p','Loading verified prices…')
+    const plot=add(results,'div',null,'plots')
+    const note=add(results,'p')
+    const grid=add(results,'div')
+    async function refresh() {
+      if (task.signal.aborted) return
+      try {
+        if (document.hidden && !once) return
+        const d=await privateRead(route,null,AbortSignal.any([task.signal,AbortSignal.timeout(20000)]))
+        if (task.signal.aborted || d.symbol!==symbol) return
+        const points=d.points.slice(-390), last=points.at(-1)
+        heading.textContent=[symbol,d.name,d.contract].filter(Boolean).join(' · ')
+        quote.textContent=d.status+(last?' · '+last[1].toFixed(2)+' · '+stamp(last[0]):' · No verified price yet')
+        plot.replaceChildren()
+        if (last) chart(plot,[{name:d.contract||symbol,color:'#ff6262',points}],points[0][0],last[0],true)
+        if (future) {
+          note.textContent='Futures prices only · Schwab options chain unavailable. Strategy filters and orders are inactive.'
+          return
+        }
+        note.textContent=d.notice+' · Research only · One contract · $500 risk cap, 60% net POP and 20% reward/risk minimum where defined. No Qwen or orders.'
+        const n=k=>Number(args.get(k))
+        const rows=d.rows.filter(r=>(args.get('strategies')==='all_strategies'||args.get('strategies')===r.strategy)
+          && r.pop>=n('minimum_probability_of_profit') && r.risk<=n('maximum_loss')
+          && (r.gain==null || r.gain>=r.risk*n('entry_floor')/100)
+          && r.volume>=n('minimum_volume') && r.interest>=n('minimum_open_interest')
+          && r.width<=n('maximum_leg_spread_pct') && d.asof-r.oldest<=n('max_quote_age_seconds'))
+        const old=grid.querySelector('.panel')
+        const left=old?.scrollLeft, top=old?.scrollTop
+        grid.replaceChildren()
+        if (!rows.length) add(grid,'p','No qualifying index spreads or options in this snapshot.')
+        else table(['Strategy','Expiry','Contracts','Net POP','Max loss','Expected P/L','Quote time'],
+          rows.slice(0,25).map(r=>[label(r.strategy),r.expiry,r.legs.map(([id,s])=>(s>0?'Buy ':'Sell ')+id).join(' · '),
+            (100*r.pop).toFixed(1)+'%',money(r.risk),money(r.ev),stamp(1000*r.oldest)]),grid)
+        if (old) grid.querySelector('.panel')?.scrollTo(left,top)
+      } catch(e) {
+        if (task.signal.aborted) return
+        if (e===401) return disconnect()
+        quote.textContent='Price refresh unavailable · '+(once?'Try again.':'Retrying…')
+        grid.replaceChildren()
+        plot.replaceChildren()
+      } finally {
+        if (!once && !task.signal.aborted) debounce=setTimeout(refresh,8000)
+      }
+    }
+    refresh()
+  }
   function startDiscovery(symbol,suffix) {
     $('stopLive').disabled = false
     message('Connecting to live discovery for '+symbol+'…')
@@ -6177,7 +6244,12 @@
     if (active==='Notifications') return alerts()
     if (active==='System health') return health()
     if (active==='Discovery') {
-      const symbol = args.get('symbol').trim().toUpperCase()
+      const symbol = args.get('symbol').trim().toUpperCase().replace(/^(?:\$NDX|NDXP)$/,'NDX')
+      if (['NDX','/NQ','/ES'].includes(symbol)) return instrumentView(symbol,args,event.submitter?.value==='once')
+      if (symbol.startsWith('/')) {
+        reset()
+        return message('Supported active futures roots are /NQ and /ES.',true)
+      }
       args.delete('symbol')
       args.delete('management')
       args.delete('entry_floor')
@@ -6193,6 +6265,7 @@
       if (all) args.delete('strategies')
       const route = all ? 'all/' : /^(long|short)_/.test(strategy) ? 'standalone/' : ''
       const suffix = route+symbol+'?'+args
+      queueMicrotask(()=>showName(symbol))
       if (event.submitter?.value==='once')
         return load('/api/v1/opportunities/'+suffix,data=>discovery(data,null,null,suffix))
       reset()
