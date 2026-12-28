@@ -572,3 +572,7 @@ Base 50052ec. Targeted tests passed 41 and isolated regression passed 19,268 tes
 ## Discovery session prices
 
 Base 12bc8cb. 20 targeted tests passed and isolated full regression passed 19,271 tests with 25 subtests and two warnings. Firefox fixtures passed at 320, 768 and 1280 px. Coverage includes authenticated access, legacy response, early close, holiday, summer time, missing and partial bars and zero volume. Evidence in ~/Downloads/Discovery-sessions. No signed-in live chart verified. See document 16 for price semantics.
+
+## Automatic paper portfolio safeguards
+
+Base 85b883c. Initial tests exposed a one-column signal unpack error and a block hidden by a newer scan. Fixed counting and surfaced the latest block independently. Adjusted the browser fixture to handle authenticated settings saves before its GET-only fallback. Targeted 47 tests, Firefox 320/768/1280 and full regression passed, 19,278 tests, 25 subtests and two warnings. Median isolated gate times over 100 checks with 500 synthetic closes were 0.017 ms disabled and 0.849 ms with all enabled. Evidence in ~/Downloads/Paper-limits. No production limit enabled for testing. See document 20.

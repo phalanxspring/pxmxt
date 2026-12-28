@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import get_current_user
 from app.database.repositories.research import owner_key
-from app.services import ticket_broker as broker
+from app.services import paper_limits, ticket_broker as broker
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
 router.include_router(schwab_reconnect.router)
@@ -495,3 +495,30 @@ def power_request(request: Request, body: PowerAction, owner: str = Depends(pair
     power.save("command",dict(id=uuid.uuid4().hex,action=body.action,at=time.time()))
     return JSONResponse(dict(execution_allowed=False,queued=True),status_code=202,
                         headers={"Cache-Control":"private, no-store"})
+
+
+def limits_response(settings):
+    return JSONResponse(dict(execution_allowed=False,limits=settings.model_dump()),
+                        headers={"Cache-Control":"private, no-store"})
+
+
+@router.get("/paper-limits")
+def read_limits(owner: str = Depends(paired)):
+    from app.services.session_paper import ROOT
+    try:
+        return limits_response(paper_limits.load(ROOT))
+    except (OSError,ValueError):
+        raise HTTPException(503,"Paper safeguards unavailable.") from None
+
+
+@router.post("/paper-limits")
+def save_limits(request: Request,body: paper_limits.Settings,owner: str = Depends(paired)):
+    from app.services.session_paper import ROOT
+    if request.headers.get("x-dashboard")!="paper-limits":
+        raise HTTPException(403)
+    try:
+        return limits_response(paper_limits.store(ROOT,body))
+    except paper_limits.Conflict:
+        raise HTTPException(409,"Settings changed. Reload before saving.") from None
+    except (OSError,ValueError):
+        raise HTTPException(503,"Paper safeguards unavailable.") from None

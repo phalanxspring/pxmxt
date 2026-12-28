@@ -13,7 +13,7 @@ from app.analytics.session_paper import Contract,ROOTS,STYLES,screen,impact,scen
 from app.data.option_identity import parse_option_symbol
 from app.market_calendar import MarketCalendar,get_market_session
 from app.market_time import exchange_date
-from app.services import ai_research as ai, history_options, fill_history
+from app.services import paper_limits, ai_research as ai, history_options, fill_history
 from app.services.execution_evidence import cross
 from app.services.exit_study import read
 from app.services.position_watch import quote
@@ -288,7 +288,7 @@ def event(root,raw,now,source):
 def apply_event(root,raw,now,source,day,end,filename):
     stream=source=="stream"
     skew=.25 if stream else 2
-    with closing(ledger(root,filename)) as db,db:
+    with closing(ledger(root,filename)) as db,paper_limits.LOCK,db:
         db.execute("BEGIN IMMEDIATE")
         pending=db.execute("""SELECT rowid,symbol,style,slot,decided,terms FROM signals
             WHERE day=? AND state='pending'""",(day,)).fetchall()
@@ -304,6 +304,10 @@ def apply_event(root,raw,now,source,day,end,filename):
                 y=reprice(x,books,now,end)
                 state="failed recheck"
                 if y:
+                    blocked=paper_limits.block(root,db,day,symbol,style,y["risk"],filename==STUDY)
+                    if blocked:
+                        db.execute("UPDATE signals SET state=? WHERE rowid=?",(blocked,key))
+                        continue
                     y.update(entry_source=source,entry_delay=round(now-decided,3),
                              entry_drift=round(x["cash"]-cash,2),entry_books=books)
                     state="entered" if db.execute("""INSERT OR IGNORE INTO trials
@@ -429,6 +433,8 @@ def report(root,requested=None,*,exact=False):
                 result["net"]+=sum(closed)
                 result["rows"].append(dict(symbol=symbol,strategy=style,
                     pending=signals.count(("pending",)),
+                    blocked=sum(s.startswith("limit: ") for s, in signals),
+                    last_block=next((s for s, in signals if s.startswith("limit: ")),None),
                     missed=sum(s in ("expired signal","failed recheck") for s, in signals),
                     eligible=sum(style in d for d in decisions),entries=len(trades),
                     wins=wins,losses=sum(x<0 for x in closed),flat=closed.count(0),

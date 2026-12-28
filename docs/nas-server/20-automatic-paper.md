@@ -35,3 +35,17 @@ Both the paired owner's fresh one-contract Discovery comparison and the automati
 Use the last 20 prior recorded scan dates per ticker. Require five measured closed automatic trials across three dates per strategy. Exclude today's trials, legacy fills without instrumentation, unresolved cases and manual trades. The existing prior closed-results summary is separate and can overlap. Insufficient execution data gives no execution preference.
 
 Median delays measure decision to observed entry and trigger to observed exit. The slow group has either interval at least two seconds. Mean gross equals mean net plus recorded round-trip costs. Modeled slippage excludes commissions of $1.30 per leg round trip. Count gross wins reduced to zero or losses. Positive drift indicates deterioration. Never charge drift or historical costs again. Strategy selection, feed coverage and market conditions confound comparisons. The thresholds are provisional and do not establish statistical significance.
+
+## Portfolio safeguards
+
+Paper orders → Portfolio safeguards. All five limits start off with unset thresholds. Values may be saved while disabled. Each checked safeguard requires a positive threshold and saving with a checked control requires confirmation. Dollar values are stored in cents. Count limits require whole numbers. The paired owner may load and save through /dashboard/paper-limits. Writes require same-origin POST, a custom header and the current revision. The one-worker dashboard serializes fills and settings changes. A private file named paper-limits-v1.json in the paper research directory persists settings across restarts. A missing file means all off. Unreadable or invalid settings block new simulated fills while exit processing continues.
+
+Limits apply after the existing quote and risk recheck, immediately before admitting a simulated fill. A blocked signal ends with its reason. The daily table separates limit blocks from stale and repricing failures. Settings affect pending entries at their next fill check. Changes never liquidate existing positions, edit receipts, alter Qwen decisions or affect manual orders, fixed-horizon research or broker execution.
+
+- Daily net loss stops entries once cumulative realized net P/L reaches the negative threshold. It excludes open marks. This is an entry stop, not a guarantee of maximum daily loss.
+- Total open risk sums modeled maximum loss at entry, including costs and the proposed position. Exactly the cap is allowed.
+- Consecutive losses count negative closed results in close-time order, breaking ties by ledger row. Flat and profitable closes reset the running streak.
+- Trades per day counts successful entries, including positions still open. Skips, rejects and unfilled signals do not consume a trade.
+- Correlated exposure caps simultaneous bullish or bearish modeled open risk when QQQ and NDX both contribute in that direction. No opposite-side offset or estimated statistical correlation is used.
+
+The main automatic book pools QQQ and NDX. Primary, Control and Challenger each use the same settings independently and hold only QQQ, so cross-ticker overlap is inapplicable there. Daily counts reset by Eastern trading date. Realized loss and streak checks consider any breach so far that day at the current thresholds. A later win alone cannot clear a breach. In contrast, open-risk capacity is released as positions close. The original per-trade rules always remain in effect.

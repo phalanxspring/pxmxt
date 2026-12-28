@@ -155,6 +155,18 @@
       return Response.json({at:new Date().toISOString(),balances:{buyingPower:15800,maintenanceRequirement:85},
         preview:body.draft?{status:'projection',commission:1.25,buying_power:15700,fees:.08}:null})
     }
+    if (url==='/dashboard/paper-limits') {
+      check(options.headers.Authorization==='Bearer synthetic','limits auth')
+      const limits={revision:0}
+      for (const key of ['daily_loss','daily_trades','loss_streak','open_risk','correlated']) limits[key]={enabled:false,value:null}
+      if (options.method==='POST') {
+        check(options.headers['X-Dashboard']==='paper-limits','limits header')
+        const data=JSON.parse(options.body)
+        check(data.daily_loss.value===12345 && data.daily_loss.enabled===(data.revision===1),'dollar limit and explicit toggle')
+        return Response.json({execution_allowed:false,limits:{...data,revision:1}})
+      }
+      return Response.json({execution_allowed:false,limits})
+    }
     check(!options.method || options.method==="GET","read-only dashboard")
     last = url
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
@@ -455,6 +467,23 @@
     paperDay.open=true
     for (let i=0;i<15 && !paperDay.textContent.includes('$11.40');i++) await tick()
     check(paperDay.textContent.includes('Realized paper P/L $11.40') && paperDay.textContent.includes('100.00%') && locked(),'automatic paper daily results')
+    const limitsBox=get('results').querySelector('.portfolioLimits')
+    limitsBox.open=true
+    for(let i=0;i<20 && !limitsBox.textContent.includes('0 of 5');i++) await tick()
+    check(limitsBox.querySelectorAll('input[type=checkbox]').length===5 && !limitsBox.querySelector(':checked') && limitsBox.textContent.includes('0 of 5'),'limits disabled')
+    limitsBox.querySelector('input[type=number]').value='123.45'
+    press('Save paper limits')
+    for(let i=0;i<20 && !limitsBox.textContent.includes('Saved ·');i++) await tick()
+    check(limitsBox.textContent.includes('Saved · All off') && locked(),'limits saved disabled '+limitsBox.querySelector(':scope > strong').textContent+' '+limitsBox.querySelector('form').checkValidity()+' '+limitsBox.querySelector('button').disabled)
+    const previousConfirm=window.confirm
+    window.confirm=()=>true
+    limitsBox.querySelector('input[type=checkbox]').click()
+    press('Save paper limits')
+    for(let i=0;i<20 && !limitsBox.textContent.includes('1 of 5');i++) await tick()
+    check(limitsBox.textContent.includes('1 of 5') && locked(),'enable one simulated limit')
+    window.confirm=previousConfirm
+    layout('portfolio limits')
+    limitsBox.open=false
     const archive=get('results').querySelector('.closingArchive')
     archive.open=true
     for(let i=0;i<25 && !archive.querySelector('svg');i++) await tick()

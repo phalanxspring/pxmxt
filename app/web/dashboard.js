@@ -196,7 +196,7 @@
   }
   async function privateRead(path,body,signal,explainPaper=false) {
     const headers={Authorization:'Bearer '+token}
-    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':path==='qwen-power'?path:path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
+    if (body) Object.assign(headers,{'Content-Type':'application/json','X-Dashboard':['paper-limits','qwen-power'].includes(path)?path:path==='schwab'?'balances':path==='paper'?'paper':path==='operations'?'operations':'holdings'})
     const response=await fetch('/dashboard/'+path,{headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
       credentials:'omit',redirect:'error',cache:'no-store',signal})
     if (explainPaper && path==='paper' && response.status===409) {
@@ -2497,6 +2497,90 @@
     }
     box.ontoggle=()=>{if(box.open) form.requestSubmit()}
   }
+  function portfolioLimits() {
+    const box=add(results,'details',null,'autoSession portfolioLimits')
+    const title=add(box,'summary','Portfolio safeguards · Automatic paper trading')
+    add(box,'p','Entry checks only. QQQ and NDX share one book. Each managed QQQ comparison has its own limits using the same settings. Manual tickets and exits are unaffected.')
+    add(box,'p','Daily limits reset each trading session. Loss and streak stops stay tripped for that session at the saved threshold. Open exposure is checked again at every fill.')
+    const status=add(box,'strong','')
+    status.setAttribute('role','status')
+    const form=add(box,'form')
+    const fields=[
+      ['daily_loss','Daily net loss ($)','Stop after realized losses net of gains and costs reach this amount.'],
+      ['open_risk','Total open risk ($)','Cap the sum of modeled maximum losses including the new entry.'],
+      ['loss_streak','Consecutive losses','Stop after this many losing closes in a row. A flat close breaks the streak.'],
+      ['daily_trades','Trades per day','Count filled entries across strategies, including trades already closed.'],
+      ['correlated','QQQ + NDX exposure ($)','Cap same-direction open risk when both tickers overlap. Applies only to the shared book.']
+    ]
+    const inputs=fields.map(([key,name,hint])=>{
+      const dollars=name.includes('$')
+      const row=add(form,'div',null,'limitRow')
+      const info=add(row,'div')
+      add(info,'strong',name)
+      add(info,'small',hint)
+      const amount=add(row,'input')
+      amount.setAttribute('aria-label',name)
+      amount.type='number'
+      amount.min=amount.step=dollars?'0.01':'1'
+      amount.max=dollars?'1000000':'100000000'
+      amount.placeholder='Unset'
+      const label=add(row,'label')
+      const toggle=add(label,'input')
+      toggle.type='checkbox'
+      toggle.setAttribute('aria-label','Enable '+name)
+      add(label,'span','Enabled')
+      toggle.onchange=()=>{amount.required=toggle.checked}
+      return {key,toggle,amount,scale:dollars?100:1}
+    })
+    let saved,busy=false
+    const save=button(form,'Save paper limits',()=>form.requestSubmit())
+    const reload=button(form,'Reload saved limits',()=>update(null))
+    const login=token
+    form.hidden=true
+    form.oninput=()=>{status.textContent='Unsaved edits · Current limits remain in effect'}
+    form.onsubmit=e=>{
+      e.preventDefault()
+      if (!saved || busy) return
+      const request={revision:saved.revision}
+      for (const {key,toggle,amount,scale} of inputs)
+        request[key]={enabled:toggle.checked,value:amount.value===''?null:Math.round(amount.valueAsNumber*scale)}
+      if (inputs.some(({key})=>request[key].enabled) &&
+          !window.confirm('Apply checked limits to automatic paper entries now? Existing positions will continue to be managed.')) return
+      update(request)
+    }
+    async function update(request) {
+      if (busy) return
+      busy=true
+      status.textContent=request?'Saving…':'Loading…'
+      for (const el of form.elements) el.disabled=true
+      try {
+        const data=await privateRead('paper-limits',request,AbortSignal.timeout(10000))
+        if (token!==login || !box.isConnected) return
+        saved=data.limits
+        let count=0
+        for (const {key,toggle,amount,scale} of inputs) {
+          const item=saved[key]
+          toggle.checked=amount.required=item.enabled
+          amount.value=item.value==null?'':String(item.value/scale)
+          if (item.enabled) count++
+        }
+        title.textContent='Portfolio safeguards · '+count+' of 5 enabled'
+        status.textContent=(request?'Saved · ':'')+(count?'Checked limits apply to new paper fills.':'All off · Entering a value alone does not enable a limit.')
+        form.hidden=false
+        save.hidden=false
+      } catch(e) {
+        if (token!==login || !box.isConnected) return
+        if (e===401) return disconnect()
+        status.textContent=e===409?'Another tab changed the limits. Reload before editing.':'Could not verify saved limits. Reload to retry.'
+        form.hidden=false
+        save.hidden=true
+      } finally {
+        busy=false
+        for (const el of form.elements) el.disabled=save.hidden && el!==reload
+      }
+    }
+    box.ontoggle=()=>{if (box.open && !saved) update(null)}
+  }
   function sessionReport() {
     const box=add(results,'details',null,'autoSession')
     add(box,'summary','Automatic paper trading · Daily P/L')
@@ -2525,8 +2609,8 @@
         add(body,'h3',r.day+' · Realized paper P/L '+money(r.net))
         add(body,'p','One contract per independent portfolio. Closed results include estimated fees and slippage. Open and unresolved positions are excluded. Win rate counts all closed trials, including break-even.')
         table(['Ticker','Scans','Last scan','Data gaps'],r.scans,body)
-        table(['Ticker','Strategy','Eligible','Pending','Expired / rejected','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
-          r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.pending??0,x.missed??0,x.entries,x.active,x.unresolved,
+        table(['Ticker','Strategy','Eligible','Pending','Expired / rejected','Limit blocks','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
+          r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.pending??0,x.missed??0,x.blocked?x.blocked+' · '+x.last_block:0,x.entries,x.active,x.unresolved,
             [x.wins,x.losses,x.flat].join(' / '),percent(x.rate),money(x.net),x.last]),body)
         add(body,'h3','Simulated fills')
         add(body,'p','A trigger waits for a later quote. Positive drift means dollars lost to movement or higher costs. Entry drift compares gross prices. Exit drift compares net P/L. Costs include estimated fees and a spread and size allowance.')
@@ -2560,7 +2644,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();closingReport();integrationReport();comparisonReport();periodReturns()}
+      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

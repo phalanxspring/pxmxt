@@ -194,3 +194,33 @@ def test_discovery_session_prices(public,monkeypatch):
     assert data["execution_allowed"] is False
     assert data["prices"]==dict(close=None,premarket=None,after=None)
     assert data["windows"] and "no-store" in response.headers["cache-control"]
+
+
+def test_portfolio_limit_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper,paper_limits
+    path="/dashboard/paper-limits"
+    headers={"X-Dashboard":"paper-limits"}
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    assert public.get(path).status_code==401
+    assert public.post(path,json={},headers=headers).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    r=public.get(path)
+    assert "no-store" in r.headers["cache-control"]
+    data=r.json()["limits"]
+    assert data["revision"]==0 and not paper_limits.load(tmp_path).active()
+    assert public.post(path,json=data).status_code==403
+    for bad in [None,-1,0,True,1.5,"100",100000001]:
+        data["daily_loss"]=dict(enabled=True,value=bad)
+        assert public.post(path,json=data,headers=headers).status_code==422
+    data["daily_loss"]=dict(enabled=False,value=4200)
+    saved=public.post(path,json=data,headers=headers).json()
+    assert saved["execution_allowed"] is False
+    assert not paper_limits.load(tmp_path).active()
+    assert public.post(path,json=data,headers=headers).status_code==409
+    data=saved["limits"]
+    data["daily_loss"]["enabled"]=True
+    assert public.post(path,json=data,headers=headers).status_code==200
+    assert paper_limits.load(tmp_path).active()=={"daily_loss":4200}
+    assert public.get(path).json()["limits"]["revision"]==2

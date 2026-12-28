@@ -457,3 +457,47 @@ def test_readiness_rolling_and_session_floor():
     assert progress(["a"]*39+["b"])["need"]==2
     assert progress(["a","b","c"])["days_needed"]==0
     assert progress(["a","b","c"])["need"]==2
+
+
+def test_portfolio_limit_at_recheck(tmp_path):
+    from app.services import paper_limits as limits
+    pending_case(tmp_path)
+    settings=limits.load(tmp_path)
+    settings.open_risk=limits.Limit(enabled=True,value=100)
+    limits.store(tmp_path,settings)
+    p.event(tmp_path,quotes(T+1,1.30),T+1,"stream")
+    r=p.report(tmp_path)
+    assert not r["trades"]
+    assert sum(x["blocked"] for x in r["rows"])==1
+    assert any(x["last_block"]=="limit: open risk" for x in r["rows"])
+
+
+def test_invalid_settings_prevent_entry_not_exit(tmp_path):
+    from app.services import paper_limits as limits
+    pending_case(tmp_path)
+    path=tmp_path/limits.FILE
+    path.write_text("{")
+    p.event(tmp_path,quotes(T+1,1.30),T+1,"stream")
+    assert not p.report(tmp_path)["trades"]
+    other=tmp_path/"exits"
+    other.mkdir()
+    open_case(other)
+    (other/limits.FILE).write_text("{")
+    p.event(other,quotes(T+2,1.5),T+2,"stream")
+    p.event(other,quotes(T+3,1.5),T+3,"stream")
+    assert p.report(other)["trades"][0]["reason"]=="protective stop"
+
+
+def test_same_event_trade_count(tmp_path):
+    from app.services import paper_limits as limits
+    pending_case(tmp_path)
+    with closing(p.ledger(tmp_path)) as db,db:
+        db.execute("""INSERT INTO signals SELECT day,'NDX',style,slot,decided,terms,state
+                      FROM signals WHERE symbol='QQQ'""")
+    settings=limits.load(tmp_path)
+    settings.daily_trades=limits.Limit(enabled=True,value=1)
+    limits.store(tmp_path,settings)
+    p.event(tmp_path,quotes(T+1,1.30),T+1,"stream")
+    r=p.report(tmp_path)
+    assert len(r["trades"])==1
+    assert sum(x["blocked"] for x in r["rows"])==1
