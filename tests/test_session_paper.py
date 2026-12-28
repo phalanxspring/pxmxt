@@ -523,3 +523,27 @@ def test_automatic_holdings_are_separate(tmp_path):
         db.execute("update trials set reason='unresolved'")
     assert [x["portfolio"] for x in p.open_holdings(tmp_path,T+4)["positions"]]==["control"]
     assert not p.open_holdings(tmp_path,T+86400)["positions"]
+
+
+@pytest.mark.parametrize("prices,credit,debit",[
+    ((100,106,99,105),"nonpositive credit","debit at or above width"),
+    ((106,107,99,100),"credit at or above width","debit at or above width"),
+    ((98,99,100,101),"nonpositive credit","nonpositive debit"),
+])
+def test_index_vertical_bounds(prices,credit,debit):
+    a,b,c,d=prices
+    quotes=[Contract("NDXP  261216C24000000",24000,"call",a,b,.2,T,10),
+            Contract("NDXP  261216C24005000",24005,"call",c,d,.2,T,10)]
+    audit={}
+    assert not screen("NDX",SESSION,T,24000,T,quotes,audit=audit)
+    assert audit["candidates"]["bear_call"]=={credit:1}
+    assert audit["candidates"]["bull_call"]=={debit:1}
+
+
+def test_model_exception_remains_distinct(monkeypatch):
+    def fail(*args):
+        raise ArithmeticError()
+    monkeypatch.setattr("app.analytics.session_paper.analyze_spread",fail)
+    audit={}
+    assert not screen("QQQ",SESSION,T,600,T,books(),audit=audit)
+    assert audit["candidates"]["bear_call"]=={"pricing or model exception":1}

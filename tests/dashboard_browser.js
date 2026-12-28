@@ -216,7 +216,7 @@
     }
     if (url.startsWith('/dashboard/discovery-bars?')) {
       const symbol=new URL(url,location.href).searchParams.get('symbol')
-      return Response.json({symbol,prices:{close:{price:98.76,at:Date.parse('2026-12-24T18:00:00Z')},
+      return Response.json({symbol,chart_scope:String(window.testWidth).padStart(32,'a'),prices:{close:{price:98.76,at:Date.parse('2026-12-24T18:00:00Z')},
         premarket:{price:99.12,at:Date.parse('2026-12-28T12:00:00Z')},after:null},windows:[],bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
     }
     if (url.startsWith('/dashboard/decision-desk')) {
@@ -891,7 +891,7 @@
     await tick()
     check(!get('results').querySelector('.rankRegion') && pinned().textContent.includes('Stale'),'expired results removed')
     check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved '+pickTop+' to '+pinned().getBoundingClientRect().top+' scroll '+window.scrollY+' from '+oldY)
-    check(map.querySelector('.marketPrice') && !map.querySelector('.mapNode') &&
+    check(map.querySelector('.marketPrice') && !map.querySelector('.mapNode:not(.savedDot)') &&
       map.textContent.includes('HISTORY · VIEW ONLY'),'expired chart retained without actions')
     pushFrame(0,'QQQ',.75,'C110')
     await tick()
@@ -1056,6 +1056,7 @@
     pushFrame(1,'SPY',.57)
     await tick()
     check(get('results').textContent.includes('57.00%') && !get('results').textContent.includes('QQQ'),'late response')
+    check(!map.querySelector('.savedDot'),'QQQ dots isolated from SPY')
     check(!streams[1].qwen && !get('results').querySelector('.liveReview'),'review disabled')
     press('Pause live')
     check(streams[1].signal.aborted && !get('results').textContent,'pause')
@@ -1088,6 +1089,10 @@
       !fields.min_dte && fields.max_dte.value==='0' && fields.max_dte.options.length===61,'closed preset')
     press('Start live')
     await tick()
+    const restored=map.querySelector('.savedDot')
+    check(restored,'saved dots restored after switching tickers')
+    restored.click()
+    check(map.textContent.includes('SAVED · VIEW ONLY') && !map.querySelector('.curveInset'),'saved dot is read only')
     check(last.includes('/live/all/QQQ?') && last.includes('min_dte=0') && last.includes('max_dte=0') && last.includes('minimum_probability_of_profit=0.4000'),'closed scan')
     closed = false
     await new Promise(resolve=>setTimeout(resolve,950))
@@ -1275,6 +1280,12 @@
     nav('Holdings')
     await tick()
     check(!form.elements.key.value,'clear previous alias')
+    nav('Discovery')
+    await tick()
+    type('QQQ')
+    press('Start live')
+    await tick()
+    check(document.querySelector('.priceMap .savedDot'),'restored QQQ after login')
     get('disconnect').click()
   } catch (error) { result = error.message }
   await original('/report/'+window.testWidth+'/'+encodeURIComponent(result))

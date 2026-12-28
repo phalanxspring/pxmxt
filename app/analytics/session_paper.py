@@ -68,6 +68,12 @@ def scenario(style,buy,sell,spot,seconds,*,counts=None):
     cash=round(100*((sell.bid if sell else 0)-(buy.ask if buy else 0)),2)
     right=legs[0][0].right
     if buy and sell:
+        # Match analyze_spread's strict premium bounds at executable prices.
+        kind=STRATEGIES[style]["premium_type"]
+        premium=(sell.bid-buy.ask) if kind=="credit" else (buy.ask-sell.bid)
+        if premium<=0 or premium>=abs(buy.strike-sell.strike):
+            count(counts,"nonpositive "+kind if premium<=0 else kind+" at or above width")
+            return None
         spread=analyze_spread(style,buy.strike,sell.strike,buy.ask,sell.bid)
         risk=spread.max_loss+costs
         gain=spread.max_profit-costs
@@ -138,7 +144,7 @@ def screen(symbol,session,now,spot,spot_at,contracts,*,audit=None):
         try:
             x=scenario(style,buy,sell,spot,end-now,counts=bucket)
         except (ArithmeticError,ValueError):
-            count(bucket,"spread pricing or model error")
+            count(bucket,"pricing or model exception")
             return
         if x:
             x["oldest"]=min(x["oldest"],spot_at)

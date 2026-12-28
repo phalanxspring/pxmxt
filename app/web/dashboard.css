@@ -804,3 +804,5 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
  .portfolioLimits .limitRow{grid-template-columns:minmax(0,1fr) auto;padding:10px 4px}
  .limitRow>div{grid-column:1/-1}
 }
+
+.priceMap .mapNode.savedDot:after{background:#100b0c;border:3px solid var(--dot)}

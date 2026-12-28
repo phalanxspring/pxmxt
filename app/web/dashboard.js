@@ -1729,6 +1729,7 @@
     try {
       const d=await privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)+'&sessions=true',null,AbortSignal.timeout(15000))
       if (run!==feed || run.chart!==state || d.symbol!==run.symbol || !Array.isArray(d.bars)) return
+      if (/^[a-f0-9]{32}$/.test(d.chart_scope)) state.dotKey='pxmxt.dots.v1.'+d.chart_scope+'.'+run.symbol
       state.history=d.bars
       state.prices=d.prices
       state.windows=d.windows
@@ -1761,6 +1762,36 @@
       add(cell,'time',entry?sessionTime.format(entry.at).replace(',','')+' ET':'Unavailable')
     }
   }
+  // Stored summaries are display-only. Never merge them into the feed or ticket.
+  function savedDots(run,state,sample,historical) {
+    if (!state.dotKey) return []
+    const now=Date.now()
+    try {
+      const raw=localStorage.getItem(state.dotKey)
+      const saved=JSON.parse(raw||'[]')
+      const byTime=new Map()
+      for (const d of Array.isArray(saved)?saved:[]) {
+        if (Number.isFinite(d?.time) && d.time>now-7*86400000 && d.time<=now+60000 &&
+            Number.isFinite(d.price) && d.price>0 && ['strong','mixed','weak'].includes(d.grade) &&
+            typeof d.name==='string' && typeof d.reason==='string') byTime.set(d.time,d)
+      }
+      if (!historical && !sample.preview) {
+        for (const point of run.points) {
+          if (!point.rows.length || point.preview || !(point.changed || point===sample || byTime.has(point.time))) continue
+          const [grade,reason]=nodeQuality(run,point,sample)
+          if (grade==='inactive') continue
+          const row=point===run.selectedPoint && run.selectedKey?
+            point.rows.find(r=>r.key===run.selectedKey):point.rows[0]
+          if (row) byTime.set(point.time,{time:point.time,price:point.price,name:row.name,grade,reason})
+        }
+      }
+      const dots=[...byTime.values()].sort((a,b)=>a.time-b.time).slice(-360)
+      const value=JSON.stringify(dots)
+      if (value!==raw && (dots.length || raw)) localStorage.setItem(state.dotKey,value)
+      const live=new Set(historical?[]:run.points.filter(p=>p.changed || p===sample || p===run.selectedPoint).map(p=>p.time))
+      return dots.filter(d=>!live.has(d.time))
+    } catch {return []}
+  }
   function paintMap(run) {
     if (!run || feed!==run || run.intelligence) return
     priceMap.hidden=false
@@ -1770,6 +1801,7 @@
     const points=historical?[]:run.points
     const bar=state.history?.at(-1)
     const sample=run.points?.at(-1)
+    const archive=savedDots(run,state,sample,historical)
     const useBar=bar && (!sample || sample.preview || bar[0]+60000>=sample.time)
     const last=useBar && (historical || sample.preview)
       ? {...sample,price:bar[4],preview:true,observed:new Date(bar[0]+60000).toISOString()}
@@ -1785,7 +1817,17 @@
       add(priceMap,'aside',null,'mapAnalysis').tabIndex=0
     }
     const box=priceMap.querySelector('.mapAnalysis')
-    if (!run.selectedPoint || box.point!==run.selectedPoint) {
+    if (state.savedSelection) {
+      const d=state.savedSelection
+      if (box.point!==d) {
+        box.point=d
+        box.replaceChildren()
+        button(box,'Back to latest',()=>{state.savedSelection=null;paintMap(run)})
+        add(box,'small','SAVED · VIEW ONLY · '+stamp(d.time))
+        add(box,'strong',d.name+' · '+money(d.price))
+        add(box,'p','Last recorded strength · '+d.reason)
+      }
+    } else if (!run.selectedPoint || box.point!==run.selectedPoint) {
       const y=box.point===run.selectedPoint?box.scrollTop:0
       box.replaceChildren()
       box.point=run.selectedPoint
@@ -1830,6 +1872,7 @@
       for (const [quality,text] of [['strong','Strong'],['mixed','Mixed'],['weak','Weak'],['inactive','Inactive']])
         add(legend,'span',text).dataset.quality=quality
       const foot=add(footer,'span',null,'quoteStamp')
+      add(legend,'span','Hollow = saved')
       plot.chart={name,badge,strip,intervals,style,reset,graph,readout,foot}
       graph.onkeydown=e=>{
         if (e.target!==graph) return
@@ -1882,6 +1925,9 @@
     for (const p of run.points||[]) {
       if (timeOf(p)>=historyEnd+60000 && (!p.preview || !historyEnd))
         append(timeOf(p),p.price,p.price,p.price,p.price,null,true)
+    }
+    for (const d of archive) {
+      if (!bars.has(key(d.time))) append(d.time,d.price,d.price,d.price,d.price,null,true)
     }
     const all=[...bars.values()].sort((a,b)=>a.t-b.t)
     if (!all.length) return
@@ -1962,12 +2008,36 @@
       readout.textContent=fmt.format(b.t)+' ET  O '+b.o.toFixed(2)+'  H '+b.h.toFixed(2)+'  L '+b.l.toFixed(2)+'  C '+b.c.toFixed(2)+(b.scan?' · sampled':'  V '+b.v.toLocaleString())
     }
     state.cursor()
+    const candles=new Map()
+    for (const d of archive) {
+      const i=indices.get(key(d.time))
+      if (i==null) continue
+      if (!candles.has(i)) candles.set(i,[])
+      candles.get(i).push(d)
+    }
+    for (const [i,group] of candles) {
+      const d=group.at(-1)
+      const node=button(graph,'',()=>{
+        run.selectedPoint=null
+        run.selectedKey=null
+        state.savedSelection=d
+        paintMap(run)
+      })
+      node.className='mapNode savedDot'
+      node.dataset.quality=d.grade
+      node.dataset.sample=d.time
+      node.style.left=x(i)+'%'
+      node.style.top=Math.max(6,y(visible[i].h)-5)+'%'
+      node.title='Saved · '+stamp(d.time)+' · '+d.name+' · '+money(d.price)+' · '+d.reason
+      node.setAttribute('aria-label',node.title)
+      node.setAttribute('aria-pressed',String(state.savedSelection?.time===d.time))
+    }
     for (const p of points) {
       if (!p.rows.length || !(p.changed || p===sample || p===run.selectedPoint)) continue
       const i=indices.get(key(timeOf(p)))
       if (i==null && !(p===sample && p.preview && end===all.length)) continue
       const pos=i??visible.length-1
-      const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;run.hideCurve=false;paintMap(run)})
+      const node=button(graph,'',()=>{state.savedSelection=null;run.selectedPoint=p;run.selectedKey=null;run.hideCurve=false;paintMap(run)})
       node.className='mapNode'
       const [quality,explanation]=nodeQuality(run,p,sample)
       node.dataset.quality=quality

@@ -411,6 +411,9 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
     from app.services import discovery_chart as chart
     rows=chart.recent(symbol,full=True) if sessions else chart.recent(symbol)
     extra=chart.sessions(rows,datetime.now(timezone.utc)) if sessions else {}
+    if sessions:
+        from hashlib import sha256
+        extra["chart_scope"]=sha256(("discovery-dots-v1:"+owner).encode()).hexdigest()[:32]
     return JSONResponse(dict(symbol=symbol,bars=rows[-1500:],execution_allowed=False,**extra),
                         headers={"Cache-Control":"private, no-store"})
 
