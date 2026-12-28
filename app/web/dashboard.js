@@ -1303,6 +1303,8 @@
   function automaticPositions(parent,version) {
     const status=add(parent,'h3','Loading automatic paper positions…')
     const list=add(parent,'div',null,'receiptList')
+    const closed=add(parent,'section')
+    let closedKey=''
     button(parent,'Automatic trading history',()=>show('Paper orders',true))
     const current=()=>version===paperGeneration && !liveView && active==='Holdings' && parent.isConnected
     async function update() {
@@ -1313,6 +1315,20 @@
         if (!current()) return
         const operational=h.positions.filter(x=>x.portfolio==='operational')
         status.textContent='Automatic paper positions · '+operational.length+' open · '+h.day
+        const fills=h.closed||[]
+        const nextKey=JSON.stringify(fills)
+        if (nextKey!==closedKey) {
+          const offset=scrollPosition(closed.querySelector('.panel'))
+          closed.replaceChildren()
+          const done=fills.filter(x=>x.portfolio==='operational')
+          add(closed,'h3','Closed today · '+done.length+' automatic · Realized '+money(done.reduce((sum,x)=>sum+x.net,0)))
+          if (fills.length) table(['Portfolio','Ticker','Strategy','Contracts','Entry','Exit','Reason','Net P/L'],
+            fills.map(x=>[x.portfolio==='operational'?'Automatic':'Comparison only · '+label(x.portfolio),
+              x.symbol,label(x.strategy),x.legs.map(([id,s])=>(s>0?'Buy ':'Sell ')+id).join(' / '),
+              stamp(x.entered*1000),stamp(x.closed*1000),x.reason,money(x.net)]),closed)
+          if (offset) closed.querySelector('.panel')?.scrollTo(...offset)
+          closedKey=nextKey
+        }
         const keep=new Set()
         for (const x of h.positions) {
           const key=[x.portfolio,x.symbol,x.strategy,x.entered].join('-')
@@ -2712,6 +2728,21 @@
         add(body,'h3',r.day+' · Realized paper P/L '+money(r.net))
         add(body,'p','One contract per independent portfolio. Closed results include estimated fees and slippage. Open and unresolved positions are excluded. Win rate counts all closed trials, including break-even.')
         table(['Ticker','Scans','Last scan','Data gaps'],r.scans,body)
+        const audit=r.index_filters
+        if (audit?.books || audit?.metadata) {
+          add(body,'h3','NDX · Latest scan filters')
+          add(body,'p',!audit.books?'Chain screening incomplete':audit.pm_books+' PM contracts · '+(!audit.in_window?'Outside entry hours':
+            !audit.fresh_spot?'Index price stale or invalid · no contracts evaluated':
+            audit.eligible_books+' eligible quotes · '+audit.strategies+' qualifying strategies'))
+          const reasons=Object.entries(audit.metadata||{}).map(([k,n])=>['Chain',k,n])
+          for (const [k,n] of Object.entries(audit.books||{})) reasons.push(['Contract',k,n])
+          for (const [style,counts] of Object.entries(audit.candidates||{}))
+            for (const [k,n] of Object.entries(counts)) reasons.push([label(style),k,n])
+          if (reasons.length) {
+            add(body,'small','First failed check per quote or candidate. Qualified candidates compete for one spot per strategy.')
+            table(['Stage','Result','Count'],reasons,body)
+          }
+        }
         table(['Ticker','Strategy','Eligible','Pending','Expired / rejected','Limit blocks','Opened','Open','Unresolved','W / L / Flat','Win rate','Net','Last decision'],
           r.rows.map(x=>[x.symbol,label(x.strategy),x.eligible,x.pending??0,x.missed??0,x.blocked?x.blocked+' · '+x.last_block:0,x.entries,x.active,x.unresolved,
             [x.wins,x.losses,x.flat].join(' / '),percent(x.rate),money(x.net),x.last]),body)

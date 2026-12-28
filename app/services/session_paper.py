@@ -67,23 +67,34 @@ def ndx_chain(day):
                      include_underlying_quote=True,from_date=day,to_date=day)
 
 
-def ndx_books(data,day,*,dte=0):
+def ndx_books(data,day,*,dte=0,audit=None):
     underlying=data.get("underlying") or {}
     if (data.get("symbol")!="$NDX" or underlying.get("symbol")!="$NDX"
             or data.get("status")!="SUCCESS" or data.get("isDelayed") is not False):
         raise ValueError("Invalid index chain")
     contracts=[]
+    metadata={}
+    if audit is not None:
+        audit["metadata"]=metadata
     for side in ("call","put"):
         for key,strikes in data[side+"ExpDateMap"].items():
             if key.split(":")[0]!=str(day):
                 continue
             for strike,group in strikes.items():
                 for q in group:
-                    if (q.get("optionRoot")!="NDXP" or q.get("multiplier")!=100 or
-                            q.get("nonStandard") is not False or q.get("mini") is not False or
-                            q.get("putCall")!=side.upper() or q.get("strikePrice")!=float(strike)
-                            or q.get("settlementType") not in ("P","PM")
-                            or q.get("daysToExpiration")!=dte or not q.get("volatility")):
+                    reject=None
+                    if q.get("optionRoot")!="NDXP" or q.get("settlementType") not in ("P","PM"):
+                        reject="root or settlement"
+                    elif q.get("multiplier")!=100 or q.get("nonStandard") is not False or q.get("mini") is not False:
+                        reject="nonstandard terms"
+                    elif q.get("putCall")!=side.upper() or q.get("strikePrice")!=float(strike):
+                        reject="side or strike"
+                    elif q.get("daysToExpiration")!=dte:
+                        reject="expiration mismatch"
+                    elif not q.get("volatility"):
+                        reject="missing volatility"
+                    if reject:
+                        metadata[reject]=metadata.get(reject,0)+1
                         continue
                     contracts.append(Contract(q["symbol"],float(strike),side,q["bid"],q["ask"],
                         q["volatility"]/100,q["quoteTimeInLong"]/1000,min(q["bidSize"],q["askSize"])))
@@ -92,9 +103,9 @@ def ndx_books(data,day,*,dte=0):
     return data["underlyingPrice"],underlying["quoteTime"]/1000,contracts
 
 
-def snapshot(root,symbol,slot,day):
+def snapshot(root,symbol,slot,day,audit=None):
     if symbol=="NDX":
-        return ndx_books(ndx_chain(day),day)
+        return ndx_books(ndx_chain(day),day,audit=audit)
     if symbol!="QQQ":
         raise ValueError("Unsupported ticker")
     with closing(read(root/"samples.sqlite")) as db:
@@ -143,7 +154,7 @@ async def index_snapshot(root, session, slot, audit):
     """One retry outside the client lock, within the original scan window."""
     day=session.session_date
     try:
-        return await asyncio.to_thread(snapshot,root,"NDX",slot,day)
+        return await asyncio.to_thread(snapshot,root,"NDX",slot,day,audit)
     except httpx.HTTPStatusError as exc:
         status=exc.response.status_code
         if status not in (408,500,502,503,504):
@@ -160,7 +171,7 @@ async def index_snapshot(root, session, slot, audit):
                 or (root/"pause-auto-paper").exists()):
             raise
         audit["retry_after_http"]=status
-    return await asyncio.to_thread(snapshot,root,"NDX",slot,day)
+    return await asyncio.to_thread(snapshot,root,"NDX",slot,day,audit)
 
 
 async def scan(root,symbol,session,slot):
@@ -187,14 +198,9 @@ async def scan(root,symbol,session,slot):
             if not data:
                 raise ValueError("Missing sample")
             evaluated=time.time()
-            best=await asyncio.to_thread(screen,symbol,session,evaluated,*data)
+            best=await asyncio.to_thread(screen,symbol,session,evaluated,*data,audit=audit)
             if audit is not None:
-                spot,at,contracts=data
-                audit.update(pm_books=len(contracts),
-                             fresh_spot=0<=evaluated-at<=15 and 0<spot<float("inf"),
-                             eligible_books=sum(q.eligible(symbol,session.session_date,evaluated)
-                                                for q in contracts),
-                             strategies=len(best))
+                audit["strategies"]=len(best)
         except Exception as exc:
             category=type(exc).__name__
             if audit is not None and isinstance(exc,httpx.HTTPStatusError):
@@ -477,6 +483,8 @@ def report(root,requested=None,*,exact=False):
             result["scans"].append([symbol,len(scans),scans[0][0] if scans else "waiting",
                                      sum(s.startswith("data unavailable") for s,_ in scans)])
             decisions=[json.loads(raw) for _,raw in scans if raw]
+            if symbol=="NDX" and decisions and scans[0][1]:
+                result["index_filters"]=decisions[0].get("_index")
             for style in STYLES:
                 trades=db.execute("""SELECT entered,terms,marked,net,closed,reason FROM trials
                     WHERE symbol=? AND style=? AND day=? ORDER BY entered DESC""",(symbol,style,day)).fetchall()
@@ -514,20 +522,24 @@ def open_holdings(root, now):
     from app.services.managed_study import ARMS
     day=str(exchange_date(datetime.fromtimestamp(now,timezone.utc)))
     rows=[]
+    closed=[]
     for filename in (FILE,STUDY):
         if not (root/filename).is_file():
             continue
         with closing(read(root/filename)) as db:
-            for symbol,style,entered,raw,marked,net in db.execute(
-                    """SELECT symbol,style,entered,terms,marked,net FROM trials
-                       WHERE day=? AND reason IS NULL AND closed IS NULL
+            for symbol,style,entered,raw,marked,net,exit_at,reason in db.execute(
+                    """SELECT symbol,style,entered,terms,marked,net,closed,reason FROM trials
+                       WHERE day=? AND ((reason IS NULL AND closed IS NULL)
+                       OR (closed IS NOT NULL AND reason IS NOT NULL AND reason!='unresolved'))
                        ORDER BY symbol,style""",(day,)):
                 if symbol not in (ARMS if filename==STUDY else ROOTS):
                     continue
                 x=json.loads(raw)
-                rows.append(dict(portfolio=symbol if filename==STUDY else "operational",
+                bucket=rows if exit_at is None else closed
+                bucket.append(dict(portfolio=symbol if filename==STUDY else "operational",
+                    closed=exit_at,reason=reason,
                     symbol="QQQ" if filename==STUDY else symbol,strategy=style,
                     legs=x["legs"],entered=entered,cash=x["cash"],fees=x["cost"],
                     risk=x["risk"],target=x["target"],stop=x["stop"],marked=marked,
-                    net=net if marked else None,trigger=x.get("exit_signal")))
-    return dict(day=day,positions=rows,at=now)
+                    net=net if marked or exit_at else None,trigger=x.get("exit_signal")))
+    return dict(day=day,positions=rows,closed=sorted(closed,key=lambda x:-x["closed"]),at=now)

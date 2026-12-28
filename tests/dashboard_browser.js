@@ -184,7 +184,7 @@
       const x={symbol:'QQQ',strategy:'bear_call',entered:100,marked:120,net:5,legs:[['ABC',1],['DEF',-1]],
         cash:24,fees:6.6,risk:82.6,target:5,stop:20}
       return Response.json({execution_allowed:false,holdings:{at:125,day:'2026-12-16',
-        positions:[{...x,portfolio:'operational'},{...x,portfolio:'control'}]}})
+        closed:[{...x,portfolio:'operational',closed:119,reason:'profit target'},{...x,portfolio:'control',closed:118,reason:'profit target'}],positions:[{...x,portfolio:'operational'},{...x,portfolio:'control'}]}})
     }
     if (url==='/dashboard/paper-session?integration=true') {
       const ready={strategy:'bear_call',regime:'flat',signature:[0,7,2],trades:5,sessions:3,need:0,days_needed:0}
@@ -465,7 +465,7 @@
     check(get('paperHoldings').textContent.includes('Manual paper copy') &&
       get('paperHoldings').textContent.includes('Cancel paper order'),'manual and working')
     const auto=get('paperHoldings').querySelector('.automaticHoldings')
-    check(auto.textContent.includes('1 open') && auto.textContent.includes('Comparison only') &&
+    check(auto.textContent.includes('Closed today · 1 automatic') && auto.textContent.includes('profit target') && auto.textContent.includes('1 open') && auto.textContent.includes('Comparison only') &&
       auto.querySelectorAll('details').length===2 && auto.textContent.includes('Net P/L'),'separate automatic positions')
     layout('paper positions')
     check(get('watchBox').textContent.includes('Possible bull put spread'),'paired holding')

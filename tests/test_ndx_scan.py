@@ -106,3 +106,41 @@ def test_pause_during_retry(scan,monkeypatch,tmp_path):
     monkeypatch.setattr(p.asyncio,"sleep",pause)
     state,_,_,chain,_=scan(error(502))
     assert state=="data unavailable · HTTP 502" and chain.call_count==1
+
+
+def test_filter_accounting(scan):
+    chain=index_chain()
+    calls=chain["callExpDateMap"][str(DAY)+":0"]
+    calls["601"][0]["bidSize"]=0
+    calls["602"][0]["quoteTimeInLong"]-=16000
+    state,data,count,_,ask=scan(chain)
+    audit=data["_index"]
+    assert audit["books"]=={"displayed size":1,"quote age":1}
+    assert not audit["candidates"] and not count and not ask.await_count
+
+
+def test_first_failure_and_qualification(scan):
+    chain=index_chain()
+    state,data,count,_,ask=scan(chain)
+    audit=data["_index"]
+    assert audit["books"]=={"eligible":2}
+    assert audit["candidates"]["bear_call"]=={"qualified":1}
+    assert audit["candidates"]["short_call"]=={"unbounded short call":2}
+    assert sum(sum(counts.values()) for counts in audit["candidates"].values())==6
+
+
+def test_metadata_accounting(scan):
+    chain=index_chain()
+    chain["callExpDateMap"][str(DAY)+":0"]["602"][0]["settlementType"]="AM"
+    _,data,_,_,_=scan(chain)
+    assert data["_index"]["metadata"]=={"root or settlement":1}
+
+
+def test_completed_position_is_separate(tmp_path):
+    from tests.test_session_paper import open_case,T
+    open_case(tmp_path)
+    with closing(p.ledger(tmp_path)) as db,db:
+        db.execute("update trials set reason='profit target',closed=?,net=12.5",(T+20,))
+    result=p.open_holdings(tmp_path,T+21)
+    assert not result["positions"]
+    assert len(result["closed"])==1 and result["closed"][0]["net"]==12.5
