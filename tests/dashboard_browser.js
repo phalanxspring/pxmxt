@@ -192,6 +192,15 @@
         portfolios:['primary','control','challenger'].map((arm,i)=>({arm,closest:i===2?
           {trades:0,sessions:0,need:5,days_needed:3}:ready,groups:i===2?[]:[ready],receipts:i?{}:{paper:1700000000}}))}})
     }
+    if (url.startsWith('/dashboard/paper-session?profitability=')) {
+      const day=new URL(url,location.href).searchParams.get('profitability')
+      const scenarios=Object.fromEntries(['reward22','reward25','reward35','cost25','cost50','cost75','direction','combined','45','60'].map(k=>
+        [k,{n:3,missing:1,kept:k==='reward35'?0:2,wins:1,original_wins:1,base:-2,net:3,delta:5,missed:0,avoided:5}]))
+      const models=Object.fromEntries(['quant','primary','control','challenger'].map(k=>
+        [k,{trades:2,skips:1,rate:.5,net:k==='quant'?-7:4,average:2}]))
+      return Response.json({execution_allowed:false,profitability:{day,coverage:{pending:1,unpriced:1,missing_control:0,missing_challenger:0,invalid:0},
+        groups:{all:{closed:4,net:-2,scenarios,models},bull_put:{closed:1,net:3,scenarios,models:{}}}}})
+    }
     if (url.startsWith('/dashboard/paper-session?recovery=true')) {
       const q=new URL(url,location.href).searchParams
       const groups=['operational','primary','control','challenger'].map(arm=>({
@@ -528,7 +537,18 @@
       readiness.textContent.includes('Collecting history') && locked(),'managed memory readiness')
     readiness.querySelector('details').open=true
     layout('memory status')
-    const recovery=get('results').querySelector('.recoveryStudy')
+    const profitBox=get('results').querySelector('.profitStudy')
+    profitBox.open=true
+    for(let i=0;i<20 && !profitBox.querySelector('table');i++) await tick()
+    check(profitBox.querySelectorAll('tbody tr').length===14 && profitBox.textContent.includes('No trades') &&
+      profitBox.textContent.includes('$11.00'),'profitability alternatives')
+    layout('profitability alternatives')
+    const profitFilter=profitBox.querySelector('select')
+    profitFilter.value='bull_put'
+    profitFilter.dispatchEvent(new Event('change'))
+    check(profitBox.textContent.includes('No fully priced'),'unmatched Qwen cases')
+    profitBox.open=false
+    const recovery=get('results').querySelector('.recoveryStudy:not(.profitStudy)')
     recovery.open=true
     for(let i=0;i<20 && !recovery.querySelector('table');i++) await tick()
     check(recovery.querySelectorAll('tbody tr').length===12 && recovery.textContent.includes('66.67%') &&

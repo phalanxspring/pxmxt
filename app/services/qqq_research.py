@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import time
 
-import httpx
+from app.services import market_http_errors as market_http
 
 from app.market_calendar import MarketCalendar, get_market_session
 from app.market_time import exchange_date
@@ -156,9 +156,11 @@ def upstream(error):
     from fastapi import HTTPException
     if not isinstance(error, HTTPException) or error.status_code != 502:
         return None, None
+    from app.data.providers.schwab import SchwabDataError
     cause = error.__cause__
+    category = "unclassified market data failure"
     for _ in range(5):
-        if isinstance(cause, httpx.HTTPStatusError):
+        if isinstance(cause, market_http.STATUS):
             status = cause.response.status_code
             label = f"upstream HTTP {status}"
             delay = cause.response.headers.get("retry-after", "2").strip()
@@ -166,12 +168,21 @@ def upstream(error):
                     and delay.isdecimal() and len(delay)<=2 and int(delay)<=8):
                 return label, max(2,int(delay))
             return label, None
-        if isinstance(cause, (httpx.ReadTimeout, httpx.ConnectTimeout)):
+        if isinstance(cause, market_http.TIMEOUT):
             return "upstream timeout", 2
+        # Only fixed labels. No request details or exception text, no extra retries.
+        if isinstance(cause, market_http.TRANSPORT):
+            category = "upstream transport error"
+        elif isinstance(cause, json.JSONDecodeError):
+            category = "invalid market data JSON"
+        elif isinstance(cause, SchwabDataError):
+            category = "Schwab provider error"
+        elif isinstance(cause, (ValueError, TypeError, KeyError, ArithmeticError)):
+            category = "market data validation error"
         if cause is None:
             break
         cause = cause.__cause__
-    return "unclassified market data failure", None
+    return category, None
 
 
 def read_slot(root, slot, market, read, extra):

@@ -149,3 +149,34 @@ def test_no_retry_for_late_or_unclassified_qqq(worker,monkeypatch):
     worker.tick(AT,read)
     assert read.call_count==1
     assert research.upstream(HTTPException(502))[1] is None
+
+
+def test_qqq_sanitized_nonretry_categories():
+    import json
+    import httpx
+    from fastapi import HTTPException
+    from app.data.providers.schwab import SchwabDataError
+    for cause, category in (
+        (httpx.RemoteProtocolError("private"), "upstream transport error"),
+        (json.JSONDecodeError("private","payload",0), "invalid market data JSON"),
+        (ValueError("private"), "market data validation error"),
+        (SchwabDataError("private"), "Schwab provider error"),
+    ):
+        error=HTTPException(502)
+        error.__cause__=RuntimeError("wrapper")
+        error.__cause__.__cause__=cause
+        assert research.upstream(error)==(category,None)
+
+
+def test_alternate_oauth_transport():
+    import pytest
+    from fastapi import HTTPException
+    transport=pytest.importorskip("httpx2")
+    for code,delay in [(503,2),(502,2),(429,None),(403,None),(400,None)]:
+        response=transport.Response(code,request=transport.Request("GET","https://example.invalid/private"))
+        with pytest.raises(transport.HTTPStatusError) as caught:
+            response.raise_for_status()
+        error=HTTPException(502)
+        error.__cause__=RuntimeError()
+        error.__cause__.__cause__=caught.value
+        assert research.upstream(error)==(f"upstream HTTP {code}",delay)

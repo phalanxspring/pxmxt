@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import time
 
-import httpx
+from app.services import market_http_errors as market_http
 
 from app.analytics.session_paper import Contract,ROOTS,STYLES,screen,impact,scenario
 from app.data.option_identity import parse_option_symbol
@@ -212,7 +212,7 @@ async def index_snapshot(root, session, slot, audit):
     day=session.session_date
     try:
         return await asyncio.to_thread(snapshot,root,"NDX",slot,day,audit)
-    except httpx.HTTPStatusError as exc:
+    except market_http.STATUS as exc:
         status=exc.response.status_code
         if status not in (408,500,502,503,504):
             raise
@@ -262,7 +262,7 @@ async def scan(root,symbol,session,slot):
                 audit["strategies"]=len(best)
         except Exception as exc:
             category=type(exc).__name__
-            if audit is not None and isinstance(exc,httpx.HTTPStatusError):
+            if audit is not None and isinstance(exc,market_http.STATUS):
                 category=f"HTTP {exc.response.status_code}"
             with db:
                 db.execute("UPDATE scans SET state=?,details=? WHERE symbol=? AND slot=?",

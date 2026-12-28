@@ -75,3 +75,7 @@ Holdings in paper mode also shows the current Eastern date’s completed simulat
 ## Scheduled NDX index price fallback
 
 The first instrumented regular-hours scan passed the 64 PM contracts to the scanner but failed the underlying price check. For a verified same-day chain only, if the underlying price or quote timestamp is invalid, stale, future or outside the current session, allow one standalone $NDX quote read inside the scan window. Require the exact INDEX identity, explicit real-time status and positive lastPrice with corresponding tradeTime within 15 seconds and within regular hours. Do not use a bid timestamp for a last price. The quote is outside the chain retry loop. Keep every option leg freshness, size, spread, risk and return check. The scanner records source and reason codes, never raw broker responses.
+
+### Schwab transport compatibility
+
+The installed OAuth client can use httpx2 even when httpx is installed. Recognize both exception families for scheduled QQQ and NDX diagnostics and the existing bounded transient retry. Keep existing deadlines and retry limits. Never retry authorization errors, rate limits or unclassified failures. Save fixed categories and numeric status only, never response content.

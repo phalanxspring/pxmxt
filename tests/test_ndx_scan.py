@@ -190,3 +190,16 @@ def test_index_last_never_retries_chain(scan,monkeypatch):
 def test_no_extra_request_for_fresh_index(scan):
     scan(index_chain())
     p.ndx_quote.assert_not_called()
+
+
+@pytest.mark.parametrize("code,retries", [(503,1),(401,0),(429,0),(400,0)])
+def test_alternate_oauth_transport(scan,monkeypatch,code,retries):
+    transport=pytest.importorskip("httpx2")
+    monkeypatch.setattr(p.asyncio,"sleep",AsyncMock())
+    response=transport.Response(code,request=transport.Request("GET","https://example.invalid/private"))
+    with pytest.raises(transport.HTTPStatusError) as caught:
+        response.raise_for_status()
+    state,data,_,chain,_=scan(caught.value,index_chain())
+    assert chain.call_count==1+retries
+    assert state==("reviewed" if retries else f"data unavailable · HTTP {code}")
+    assert "private" not in str(data)

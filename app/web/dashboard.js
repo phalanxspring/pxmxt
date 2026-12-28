@@ -2686,6 +2686,82 @@
     }
     box.ontoggle=()=>{if(box.open) form.requestSubmit()}
   }
+  function profitabilityReport() {
+    const box=add(results,'details',null,'autoSession recoveryStudy profitStudy')
+    add(box,'summary','QQQ · Profitability and Qwen decisions')
+    add(box,'p','Low maintenance · Research only. Compare one session at a time. No changes to paper trading.')
+    const form=add(box,'form',null,'periodControls')
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
+    const date=Object.assign(add(add(form,'label','Session · ET'),'input'),{type:'date',value:today,max:today,required:true})
+    add(form,'button','Update','primary')
+    const style=add(add(box,'label','Strategy '),'select')
+    const status=add(box,'p')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    const labels={reward22:'Reward / risk ≥ 22%',reward25:'Reward / risk ≥ 25%',reward35:'Reward / risk ≥ 35%',
+      cost25:'Cost ≤ 25% of target',cost50:'Cost ≤ 50% of target',cost75:'Cost ≤ 75% of target',
+      direction:'Avoid opposing 15 min move',combined:'22% reward + 50% cost + direction',
+      45:'Take 45% of max gain',60:'Take 60% of max gain'}
+    let data,seq=0
+    function render() {
+      body.replaceChildren()
+      const g=data?.groups[style.value]
+      if (!g) return
+      status.textContent=data.day+' · '+g.closed+' closed operational trades · Net '+(g.closed?money(g.net):'—')
+      function scenario(title,keys) {
+        add(body,'h2',title)
+        table(['Test','Matched','Kept','Original net','Replay net','Change','Original wins','Replay wins','Gains missed','Losses avoided','Missing'],
+          keys.map(k=>{
+            const r=g.scenarios[k]
+            return [labels[k],r.n,r.kept,money(r.base),r.n&&!r.kept?'No trades':money(r.net),
+              r.kept?money(r.delta):'—',r.n?percent(r.original_wins/r.n):'—',r.kept?percent(r.wins/r.kept):'—',
+              money(r.missed),money(r.avoided),r.missing]
+          }),body)
+      }
+      if (g.closed) {
+        scenario('Entry filters',['reward22','reward25','reward35','cost25','cost50','cost75','direction','combined'])
+        add(body,'p','Direction excludes trades against a QQQ move exceeding 0.10% over three five-minute intervals. Costs use the opening estimate for both sides of the trade.')
+        scenario('Profit targets · Current target 30%',['45','60'])
+        add(body,'p','Only original target exits can extend. Keep the stop and exit at the first available mark 15–20 minutes later if neither threshold is observed sooner. Five-minute quotes can miss stops. Overlapping entries are removed. Missing paths are excluded from both net figures.')
+      } else add(body,'p','No closed operational trades for this selection.')
+      add(body,'h2','Qwen 14B · Matched five-minute outcomes')
+      const base=g.models.quant
+      if (base) {
+        table(['Decision rule','Included','Skipped','Wins','Net','Per trade','Change vs all'],
+          [['quant','All quant candidates'],['primary','Primary'],['control','Control'],['challenger','Challenger']].map(([key,name])=>{
+            const m=g.models[key]
+            return [name,m.trades,m.skips,percent(m.rate),money(m.net),money(m.average),money(m.net-base.net)]
+          }),body)
+      } else add(body,'p','No fully priced three-way decisions for this selection.')
+      const c=data.coverage
+      add(body,'p','Separate from managed P/L. All quant candidates include every matched opportunity before Qwen skips. Session gaps · '+c.pending+' pending · '+c.unpriced+' unpriced · '+(c.missing_control+c.missing_challenger)+' missing decisions · '+c.invalid+' invalid.')
+    }
+    style.onchange=render
+    form.onsubmit=async e=>{
+      e.preventDefault()
+      const id=++seq,login=token,previous=style.value
+      data=null
+      body.replaceChildren()
+      style.replaceChildren()
+      status.textContent='Replaying archived QQQ observations…'
+      try {
+        const r=await privateRead('paper-session?profitability='+date.value,null,AbortSignal.timeout(20000))
+        if (id!==seq || login!==token || !box.isConnected) return
+        data=r.profitability
+        for (const key of Object.keys(data.groups))
+          add(style,'option',key==='all'?'All strategies':label(key)).value=key
+        if (!style.options.length) {status.textContent='No trading session on this date.';return}
+        if (data.groups[previous]) style.value=previous
+        render()
+      } catch(err) {
+        if (id!==seq || login!==token || !box.isConnected) return
+        if (err===401) return disconnect()
+        status.textContent='QQQ study unavailable. Try again.'
+      }
+    }
+    box.ontoggle=()=>{if(box.open) form.requestSubmit()}
+  }
+
   function recoveryReport() {
     const box=add(results,'details',null,'autoSession recoveryStudy')
     add(box,'summary','Adaptive stops & recovery · Four paper portfolios')
@@ -2931,7 +3007,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();recoveryReport();periodReturns()}
+      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

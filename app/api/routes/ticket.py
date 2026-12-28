@@ -421,8 +421,19 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 @router.get("/paper-session")
 def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
                   start: date | None = None, end: date | None = None, integration: bool = False,
-                  holdings: bool = False, recovery: bool = False):
+                  holdings: bool = False, recovery: bool = False, profitability: date | None = None):
     from app.services import session_paper
+    if profitability is not None:
+        import sqlite3
+        from app.services import qqq_profit
+        if holdings or integration or recovery or day or start or end:
+            raise HTTPException(422, "Select a single profitability session.")
+        try:
+            result = qqq_profit.report(session_paper.ROOT, profitability)
+        except (sqlite3.Error, OSError, ValueError, KeyError, ArithmeticError, TypeError, EOFError):
+            raise HTTPException(503, "Profitability study unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False, profitability=result),
+                            headers={"Cache-Control":"private, no-store"})
     if recovery:
         import sqlite3
         from app.services import adaptive_recovery

@@ -125,7 +125,7 @@ def report(root):
     return dict(scans=len(rows),pending=pending,missing=missing,no_control=blind,groups=results)
 
 
-def comparison_period(root,start,end):
+def comparison_period(root,start,end,*,quant=False):
     """Matched-only comparison. Sum in cents, group by Eastern date or intraday scan."""
     from datetime import datetime,timezone
     import math
@@ -169,10 +169,11 @@ def comparison_period(root,start,end):
                     coverage["invalid"]+=1
                     continue
                 for group in ("all",style):
-                    groups[group][key].append((round(row[0]*100),row[2],row[1],row[3]))
+                    groups[group][key].append((round(row[0]*100),row[2],row[1],row[3],True))
     for style,buckets in groups.items():
         summary=dict(matched=sum(map(len,buckets.values())))
-        for i,arm in enumerate(("primary","control","challenger"),1):
+        arms=("primary","control","challenger")
+        for i,arm in enumerate(arms+("quant",) if quant else arms,1):
             total=wins=losses=flat=0
             points=[]
             for key,events in buckets.items():

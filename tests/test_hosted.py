@@ -275,3 +275,18 @@ def test_recovery_range(public,monkeypatch,tmp_path):
     assert "no-store" in result.headers["cache-control"]
     assert result.json()["execution_allowed"] is False
     assert len(result.json()["recovery"]["groups"])==4
+
+
+def test_qqq_profit_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    url="/dashboard/paper-session?profitability=2026-12-28"
+    assert public.get(url).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    assert public.get(url+"&recovery=true").status_code==422
+    result=public.get(url)
+    assert result.json()["execution_allowed"] is False
+    assert "no-store" in result.headers["cache-control"]
+    assert result.json()["profitability"]["day"]=="2026-12-28"
