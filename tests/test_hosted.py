@@ -259,3 +259,19 @@ def test_automatic_holdings_boundary(public,monkeypatch,tmp_path):
     assert result.json()["execution_allowed"] is False
     assert result.json()["holdings"]["positions"]==[]
     assert "no-store" in result.headers["cache-control"]
+
+
+def test_recovery_range(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path="/dashboard/paper-session?recovery=true&start=2026-01-01"
+    assert public.get(path+"&end=2026-01-01").status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    for suffix in ("","&end=2025-12-31","&end=2026-04-01","&end=2026-01-02&holdings=true"):
+        assert public.get(path+suffix).status_code==422
+    result=public.get(path+"&end=2026-03-31")
+    assert "no-store" in result.headers["cache-control"]
+    assert result.json()["execution_allowed"] is False
+    assert len(result.json()["recovery"]["groups"])==4

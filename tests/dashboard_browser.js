@@ -192,6 +192,17 @@
         portfolios:['primary','control','challenger'].map((arm,i)=>({arm,closest:i===2?
           {trades:0,sessions:0,need:5,days_needed:3}:ready,groups:i===2?[]:[ready],receipts:i?{}:{paper:1700000000}}))}})
     }
+    if (url.startsWith('/dashboard/paper-session?recovery=true')) {
+      const q=new URL(url,location.href).searchParams
+      const groups=['operational','primary','control','challenger'].map(arm=>({
+        arm,open:1,closed:4,wins:2,net:-10,stops:2,
+        cases:[30,35,40].flatMap(cap=>[0,1].map(lag=>({
+          cap,lag,baseline:{n:4,wins:2,net:-10},adaptive:{n:3,wins:2,net:cap-lag},
+          delta:cap+10-lag,missing:0,blocked:1,blocked_net:12,recovered:1,better:1,worse:1
+        })))
+      }))
+      return Response.json({execution_allowed:false,recovery:{start:q.get('start'),end:q.get('end'),groups}})
+    }
     if (url.startsWith('/dashboard/paper-session?start=')) {
       const params=new URL(url,'https://example.invalid').searchParams
       const arm=net=>({net,trades:1,skips:0,wins:1,losses:0,flat:0,rate:1,average:net,points:[['2026-12-15',1],['2026-12-16',net]]})
@@ -517,6 +528,22 @@
       readiness.textContent.includes('Collecting history') && locked(),'managed memory readiness')
     readiness.querySelector('details').open=true
     layout('memory status')
+    const recovery=get('results').querySelector('.recoveryStudy')
+    recovery.open=true
+    for(let i=0;i<20 && !recovery.querySelector('table');i++) await tick()
+    check(recovery.querySelectorAll('tbody tr').length===12 && recovery.textContent.includes('66.67%') &&
+      recovery.textContent.includes('+16.67 pp') && recovery.textContent.includes('$40.00'),'recovery results')
+    const [capSelect,lagSelect]=recovery.querySelectorAll('select')
+    capSelect.value='40'
+    lagSelect.value='1'
+    lagSelect.dispatchEvent(new Event('change'))
+    check(recovery.textContent.includes('$49.00'),'recovery sensitivity')
+    recovery.querySelector('.recoveryControls button').click()
+    await tick()
+    const dates=recovery.querySelectorAll('input')
+    check(dates[0].value===dates[1].value && recovery.textContent.includes('$49.00'),'recovery period')
+    layout('recovery')
+    recovery.open=false
     const comparison=get('results').querySelector('.pairComparison')
     comparison.open=true
     for(let i=0;i<20 && !comparison.querySelector('svg');i++) await tick()

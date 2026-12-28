@@ -2686,6 +2686,87 @@
     }
     box.ontoggle=()=>{if(box.open) form.requestSubmit()}
   }
+  function recoveryReport() {
+    const box=add(results,'details',null,'autoSession recoveryStudy')
+    add(box,'summary','Adaptive stops & recovery · Four paper portfolios')
+    add(box,'p','Paper replay only · Compare the 25% stop with a limited extension while losses improve. Actual exits stay unchanged.')
+    const form=add(box,'form',null,'periodControls')
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())
+    const since=n=>new Date(Date.parse(today)-(n-1)*86400000).toISOString().slice(0,10)
+    const date=(text,value)=>Object.assign(add(add(form,'label',text),'input'),{type:'date',value,max:today,required:true})
+    const start=date('From · ET',since(30)),end=date('Through · ET',today)
+    add(form,'button','Update','primary')
+    const choices=add(box,'div',null,'recoveryControls')
+    for (const n of [1,7,30,90]) button(choices,n===1?'Today':n+' days',()=>{
+      start.value=since(n)
+      end.value=today
+      form.requestSubmit()
+    })
+    const cap=add(add(choices,'label','Risk cap '),'select')
+    for (const n of [30,35,40]) add(cap,'option',n+'%').value=n
+    const lag=add(add(choices,'label','Exit price '),'select')
+    add(lag,'option','At observed signal').value=0
+    add(lag,'option','Next observation').value=1
+    const status=add(box,'p')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    let data,seq=0
+    const rate=s=>s.n?percent(s.wins/s.n)+' ('+s.wins+'/'+s.n+')':'—'
+    function render() {
+      body.replaceChildren()
+      if (!data) return
+      const rows=data.groups.map(g=>[g,g.cases.find(c=>c.cap===Number(cap.value)&&c.lag===Number(lag.value))])
+      status.textContent=data.start+' through '+data.end+' ET · '+cap.value+'% cap · '+lag.selectedOptions[0].textContent
+      if (!rows.some(([g])=>g.closed)) add(body,'p','No closed paper trades in this period.')
+      else if (!rows.some(([g])=>g.stops)) add(body,'p','No protective stops to test in this period.')
+      add(body,'h2','Comparable trades · Net after costs')
+      table(['Portfolio','P/L change','25% P/L','Replay P/L','25% wins','Replay wins','Win rate change'],rows.map(([g,c])=>{
+        const a=c.baseline,b=c.adaptive
+        const change=a.n&&b.n?100*(b.wins/b.n-a.wins/a.n):null
+        return [label(g.arm),money(c.delta),money(a.net),money(b.net),rate(a),rate(b),
+          change==null?'—':(change>0?'+':'')+change.toFixed(2)+' pp']
+      }),body)
+      add(body,'h2','Recovery and missed entries')
+      table(['Portfolio','Stops','Recovered ≥ $0','Improved','Worse','Blocked','Blocked P/L','Missing'],rows.map(([g,c])=>
+        [label(g.arm),g.stops,c.recovered,c.better,c.worse,c.blocked,money(c.blocked_net),c.missing]),body)
+      add(body,'h2','All recorded paper results')
+      table(['Portfolio','Closed','Open','Net P/L','Win rate'],rows.map(([g])=>
+        [label(g.arm),g.closed,g.open,money(g.net),rate({n:g.closed,wins:g.wins})]),body)
+    }
+    cap.onchange=lag.onchange=render
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      const id=++seq,login=token
+      data=null
+      body.replaceChildren()
+      const days=(Date.parse(end.value)-Date.parse(start.value))/86400000
+      if (!(days>=0 && days<90)) {
+        status.textContent='Select 1–90 calendar days in chronological order.'
+        return
+      }
+      status.textContent='Replaying paper exits…'
+      try {
+        const query=new URLSearchParams({recovery:true,start:start.value,end:end.value})
+        const result=await privateRead('paper-session?'+query,null,AbortSignal.timeout(30000))
+        if (id!==seq || login!==token || !box.isConnected) return
+        data=result.recovery
+        render()
+      } catch(e) {
+        if (id!==seq || login!==token || !box.isConnected) return
+        if (e===401) return disconnect()
+        data=null
+        body.replaceChildren()
+        status.textContent='Recovery study unavailable. Try a shorter period.'
+      }
+    }
+    const help=add(box,'details')
+    add(help,'summary','How to read the replay')
+    add(help,'p','Operational includes QQQ and NDX. Primary, Control and Challenger are independent QQQ portfolios. Unsupported NDX recoveries and missing quotes are excluded from both comparable results. Open trades are excluded from P/L.')
+    add(help,'p','Replay exits at break-even or better, a worsening mark, the loss cap or the first mark from 15 to 20 minutes. Five-minute quotes can miss intrabar moves. Next observation tests delayed fills. Neither price guarantees a fill.')
+    add(help,'p','A longer hold blocks later entries in the same strategy and ticker. Blocked P/L is what those entries earned or lost in the original portfolio. Recovery counts include break-even, while wins require positive net P/L. pp means percentage points.')
+    box.ontoggle=()=>{if(box.open) form.requestSubmit()}
+  }
+
   function portfolioLimits() {
     const box=add(results,'details',null,'autoSession portfolioLimits')
     const title=add(box,'summary','Portfolio safeguards · Automatic paper trading')
@@ -2850,7 +2931,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();periodReturns()}
+      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();recoveryReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

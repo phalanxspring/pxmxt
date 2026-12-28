@@ -421,8 +421,19 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 @router.get("/paper-session")
 def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
                   start: date | None = None, end: date | None = None, integration: bool = False,
-                  holdings: bool = False):
+                  holdings: bool = False, recovery: bool = False):
     from app.services import session_paper
+    if recovery:
+        import sqlite3
+        from app.services import adaptive_recovery
+        if holdings or integration or day or not start or not end or not 0 <= (end-start).days < 90:
+            raise HTTPException(422, "Select 1–90 days for the recovery study.")
+        try:
+            data = adaptive_recovery.report(session_paper.ROOT, start, end)
+        except (sqlite3.Error, OSError, ValueError, ArithmeticError, KeyError, TypeError):
+            raise HTTPException(503, "Recovery study unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False, recovery=data),
+                            headers={"Cache-Control":"private, no-store"})
     if holdings:
         import sqlite3
         import time
