@@ -218,6 +218,7 @@ async def listen(root):
 
 
 async def run(root=ROOT):
+    from app.services.session_paper import opening_delay
     while True:
         try:
             if enabled(root,time.time()):
@@ -225,4 +226,4 @@ async def run(root=ROOT):
         except Exception:
             import logging
             logging.getLogger(__name__).warning("QQQ order flow unavailable")
-        await asyncio.sleep(60)
+        await asyncio.sleep(opening_delay(time.time()))

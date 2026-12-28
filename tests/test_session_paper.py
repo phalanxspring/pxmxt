@@ -501,3 +501,12 @@ def test_same_event_trade_count(tmp_path):
     r=p.report(tmp_path)
     assert len(r["trades"])==1
     assert sum(x["blocked"] for x in r["rows"])==1
+
+
+def test_opening_sleep_does_not_skip_first_fallback_or_subscription():
+    opening = SESSION.market_open.timestamp()
+    assert p.opening_delay(opening-7200) == 60
+    assert p.opening_delay(opening-48) == 48
+    assert p.opening_delay(opening-.25) == .25
+    assert p.opening_delay(opening+1) == 60
+    assert p.opening_delay(END+1) == 60

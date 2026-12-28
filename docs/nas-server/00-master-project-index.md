@@ -51,3 +51,5 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 [Optional portfolio safeguards](20-automatic-paper.md#portfolio-safeguards) · Five paper entry limits start disabled. Verify configured state separately from per-position rules. Live execution unchanged.
 
 Discovery now separates NDXP index research and /NQ and /ES futures price views from equity options. See document 16 for limits and document 10 for tests. Live Schwab index results require signed-in verification.
+
+[Opening checks](20-automatic-paper.md#opening-checks) · Align idle wakes with the scheduled open. Verify first stream and fallback timing after deployment.

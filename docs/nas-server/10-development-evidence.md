@@ -580,3 +580,7 @@ Base 85b883c. Initial tests exposed a one-column signal unpack error and a block
 ## Discovery instrument routing
 
 Base c2a0ad4. Three new unit tests passed. Firefox initially tracked the ancillary description request as the scan. Updated the fixture to track scan requests separately. Firefox passed at 320, 768 and 1280 with mocked NDX and /NQ input. Full isolated regression passed 19,281 tests and 25 subtests with two warnings in 145.14 seconds. Additional hosted route coverage added during regression passed in the separate 20-test focused run. Evidence in ~/Downloads/Discovery-index. Local read-only futures archive returned 147 same-contract points per root. No fresh signed-in index response or futures options verified. See document 16.
+
+## 2026-12-28 opening wake timing
+
+Base e10e070. Four first-slot QQQ signals expired with no fallback poll recorded. The first stored shared stream sample arrived 227 seconds after open. The following slot produced three operational entries via fallback and six managed entries via streaming. The 60-second idle sleep could span the first signal window and cannot alone explain the full stream delay. The fix bounds that sleep. Confirm next-session timing independently. Isolated tests passed 45 targeted and 19,283 full, 25 subtests and two warnings in 143.39 seconds. Sanitized evidence in ~/Downloads/Paper-open-20261228. No production restart during testing.

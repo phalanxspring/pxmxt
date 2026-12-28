@@ -49,3 +49,7 @@ Limits apply after the existing quote and risk recheck, immediately before admit
 - Correlated exposure caps simultaneous bullish or bearish modeled open risk when QQQ and NDX both contribute in that direction. No opposite-side offset or estimated statistical correlation is used.
 
 The main automatic book pools QQQ and NDX. Primary, Control and Challenger each use the same settings independently and hold only QQQ, so cross-ticker overlap is inapplicable there. Daily counts reset by Eastern trading date. Realized loss and streak checks consider any breach so far that day at the current thresholds. A later win alone cannot clear a breach. In contrast, open-risk capacity is released as positions close. The original per-trade rules always remain in effect.
+
+## Opening checks
+
+During the final idle minute before the scheduled NYSE open, both the shared stream worker and the paper polling watcher shorten their sleep to the remaining interval. The watcher also accounts for time spent checking the ledger. This does not alter market permissions, reconnection backoff during the session, fallback rate limits, quote freshness or the 32-contract budget. A wake at the open does not guarantee a connection or fill. Check the first stream sample and any pending signals against the fallback poll timestamp independently.

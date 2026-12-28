@@ -377,6 +377,15 @@ def watch(root,now,fetch=fetch_books,clock=time.time):
     event(root,raw,clock(),"poll")
 
 
+def opening_delay(now):
+    """Bound an idle minute to the next regular open without polling overnight."""
+    at = datetime.fromtimestamp(now, timezone.utc)
+    session = get_market_session(MarketCalendar.NYSE, exchange_date(at))
+    if session and at < session.market_open:
+        return min(60, session.market_open.timestamp() - now)
+    return 60
+
+
 async def worker(root,symbol):
     while True:
         delay=3
@@ -386,7 +395,7 @@ async def worker(root,symbol):
             if symbol is None:
                 if session or (root/FILE).exists():
                     await asyncio.to_thread(watch,root,now)
-                delay=2 if session else 60
+                delay=2 if session else max(0,now+opening_delay(now)-time.time())
             elif not session:
                 delay=15
             elif ((root/"enabled").is_file() and not (root/"pause-auto-paper").exists()
