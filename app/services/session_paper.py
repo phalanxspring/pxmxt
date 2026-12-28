@@ -9,6 +9,8 @@ import shutil
 import sqlite3
 import time
 
+import httpx
+
 from app.analytics.session_paper import Contract,ROOTS,STYLES,screen,impact,scenario
 from app.data.option_identity import parse_option_symbol
 from app.market_calendar import MarketCalendar,get_market_session
@@ -116,8 +118,8 @@ def prior(db,day,symbol):
         GROUP BY style""",(symbol,day,day,symbol)).fetchall()
 
 
-def finish(db,day,symbol,slot,best,answers,now,end):
-    decisions={}
+def finish(db,day,symbol,slot,best,answers,now,end,*,audit=None):
+    decisions={} if audit is None else {"_index":audit}
     with db:
         for style,x in best.items():
             state=answers.get(style,"no review")
@@ -137,6 +139,30 @@ def finish(db,day,symbol,slot,best,answers,now,end):
                    (state,encode(decisions),symbol,slot))
 
 
+async def index_snapshot(root, session, slot, audit):
+    """One retry outside the client lock, within the original scan window."""
+    day=session.session_date
+    try:
+        return await asyncio.to_thread(snapshot,root,"NDX",slot,day)
+    except httpx.HTTPStatusError as exc:
+        status=exc.response.status_code
+        if status not in (408,500,502,503,504):
+            raise
+        delay=exc.response.headers.get("retry-after","2").strip()
+        if not delay.isascii() or not delay.isdecimal() or len(delay)>2 or int(delay)>8:
+            raise
+        wait=max(2,int(delay))
+        deadline=min(slot*300+90,session.market_close.timestamp()-1200)
+        if time.time()+wait>=deadline:
+            raise
+        await asyncio.sleep(wait)
+        if (time.time()>=deadline or not (root/"enabled").is_file()
+                or (root/"pause-auto-paper").exists()):
+            raise
+        audit["retry_after_http"]=status
+    return await asyncio.to_thread(snapshot,root,"NDX",slot,day)
+
+
 async def scan(root,symbol,session,slot):
     day=str(session.session_date)
     with closing(ledger(root)) as db:
@@ -152,15 +178,31 @@ async def scan(root,symbol,session,slot):
             if not db.execute("INSERT OR IGNORE INTO scans VALUES(?,?,?,'interrupted',NULL)",
                               (day,symbol,slot)).rowcount:
                 return
+        audit={} if symbol=="NDX" else None
         try:
-            data=await asyncio.to_thread(snapshot,root,symbol,slot,session.session_date)
+            if audit is not None:
+                data=await index_snapshot(root,session,slot,audit)
+            else:
+                data=await asyncio.to_thread(snapshot,root,symbol,slot,session.session_date)
             if not data:
                 raise ValueError("Missing sample")
-            best=await asyncio.to_thread(screen,symbol,session,time.time(),*data)
+            evaluated=time.time()
+            best=await asyncio.to_thread(screen,symbol,session,evaluated,*data)
+            if audit is not None:
+                spot,at,contracts=data
+                audit.update(pm_books=len(contracts),
+                             fresh_spot=0<=evaluated-at<=15 and 0<spot<float("inf"),
+                             eligible_books=sum(q.eligible(symbol,session.session_date,evaluated)
+                                                for q in contracts),
+                             strategies=len(best))
         except Exception as exc:
+            category=type(exc).__name__
+            if audit is not None and isinstance(exc,httpx.HTTPStatusError):
+                category=f"HTTP {exc.response.status_code}"
             with db:
-                db.execute("UPDATE scans SET state=? WHERE symbol=? AND slot=?",
-                           ("data unavailable · "+type(exc).__name__,symbol,slot))
+                db.execute("UPDATE scans SET state=?,details=? WHERE symbol=? AND slot=?",
+                           ("data unavailable · "+category,encode({"_index":audit}) if audit else None,
+                            symbol,slot))
             return
         answers={}
         context=None
@@ -198,7 +240,10 @@ async def scan(root,symbol,session,slot):
                 pass
         if (root/"pause-auto-paper").exists() or (root/"pause-ai").exists():
             answers={}
-        finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp())
+        if audit is not None:
+            audit["verdicts"]={style:answers[style] for style in best
+                               if answers.get(style) in ("include","skip")}
+        finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp(),audit=audit)
         if answers and symbol=="QQQ" and payload.get("matched_prior"):
             from app.services import managed_status
             await asyncio.to_thread(managed_status.record,root,"paper",

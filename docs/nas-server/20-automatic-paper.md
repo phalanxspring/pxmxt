@@ -4,7 +4,7 @@ The hosted server starts three tasks with its lifespan. One watches open trials.
 
 ## Eligibility
 
-QQQ uses the existing five-minute research sample. NDX requests one same-day chain for $NDX per eligible five-minute slot and only considers verified NDXP PM contracts. AM settlement, malformed identities, delayed chains, missing fresh prices, and insufficient size are excluded. /NQ is unavailable until verified futures-option quotes can be sourced. No proxy is substituted. No scan after 20 minutes before the close. Each slot is claimed before requesting data and is not retried across restart.
+QQQ uses the existing five-minute research sample. NDX requests one same-day chain for $NDX per eligible five-minute slot, with at most one transient HTTP retry as described below, and only considers verified NDXP PM contracts. AM settlement, malformed identities, delayed chains, missing fresh prices, and insufficient size are excluded. /NQ is unavailable until verified futures-option quotes can be sourced. No proxy is substituted. No scan after 20 minutes before the close. Each slot is claimed before requesting data and is not retried across restart.
 
 The worker screens four verticals and four standalone strategies. Naked calls cannot open. Short puts must satisfy the same bounded risk cap. Sampled contract size must be at least one on both sides, quoted spread no more than 15% of midpoint, age at most 15 seconds and leg skew within two seconds. Net modeled risk is capped at $500 per simulated position. Modeled net POP must be at least 60% and finite maximum reward at least 20% of risk.
 
@@ -53,3 +53,9 @@ The main automatic book pools QQQ and NDX. Primary, Control and Challenger each 
 ## Opening checks
 
 During the final idle minute before the scheduled NYSE open, both the shared stream worker and the paper polling watcher shorten their sleep to the remaining interval. The watcher also accounts for time spent checking the ledger. This does not alter market permissions, reconnection backoff during the session, fallback rate limits, quote freshness or the 32-contract budget. A wake at the open does not guarantee a connection or fill. Check the first stream sample and any pending signals against the fallback poll timestamp independently.
+
+## NDX chain recovery
+
+Only the scheduled index scan can retry HTTP 408, 500, 502, 503 or 504 once. Wait two seconds outside the client lock or honor a longer Retry-After up to eight seconds. Skip the retry on unsupported headers, longer waits, rate limits, authorization failures, a pause, or the end of the scan window. The original slot remains claimed. All identity, market hours, freshness, size, pricing, model and execution checks remain in force. No reconstruction of missed opportunities.
+
+The local scans.details JSON may include _index with the first transient status if retried, verified PM book count, fresh spot flag, eligible book count, qualifying strategy count and valid model verdicts. A terminal HTTPStatusError records the numeric response status in scans.state. Authentication exceptions from the client remain separate. No response text, request address or token is captured. Earlier rows have no supplementary counts.

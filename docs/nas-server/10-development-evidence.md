@@ -584,3 +584,7 @@ Base c2a0ad4. Three new unit tests passed. Firefox initially tracked the ancilla
 ## 2026-12-28 opening wake timing
 
 Base e10e070. Four first-slot QQQ signals expired with no fallback poll recorded. The first stored shared stream sample arrived 227 seconds after open. The following slot produced three operational entries via fallback and six managed entries via streaming. The 60-second idle sleep could span the first signal window and cannot alone explain the full stream delay. The fix bounds that sleep. Confirm next-session timing independently. Isolated tests passed 45 targeted and 19,283 full, 25 subtests and two warnings in 143.39 seconds. Sanitized evidence in ~/Downloads/Paper-open-20261228. No production restart during testing.
+
+## NDX scheduled scan recovery
+
+Base 5be4d06. The 09:40 Eastern 2026-12-28 scan retained only HTTPStatusError. The 09:45 scan recovered without intervention and produced no eligible strategy. The original status and cause remain unknown. Isolated NDXP fixtures exercised a successful model handoff with a mocked verdict, stale inputs, retry eligibility, pause, prolonged backoff, persistent errors and duplicate slot protection. No additional broker requests for testing. Targeted 46 passed. Full isolated regression 19,298 passed with 25 subtests and two warnings in 143.92 seconds. Evidence in ~/Downloads/NDX-scan-20261228. Verify live NDX verdicts and actual retry behavior as evidence arrives.

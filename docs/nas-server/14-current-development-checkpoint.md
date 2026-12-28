@@ -448,3 +448,5 @@ RDP guard follow-up · See [document 24](24-qwen-power.md). Windows task update 
 Discovery now separates NDXP index research and /NQ and /ES futures price views from equity options. See document 16 for limits and document 10 for tests. Live Schwab index results require signed-in verification.
 
 [Opening checks](20-automatic-paper.md#opening-checks) · Align idle wakes with the scheduled open. Verify first stream and fallback timing after deployment.
+
+[NDX chain recovery](20-automatic-paper.md#ndx-chain-recovery) · One bounded retry for transient status codes and per-scan diagnostics. Verify recovery on naturally occurring failures after deployment.

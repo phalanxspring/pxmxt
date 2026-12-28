@@ -1,0 +1,108 @@
+"""Isolated regular-session NDX scanner and sanitized error evidence."""
+import asyncio
+from contextlib import closing
+from datetime import date
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import httpx
+import pytest
+
+from app.services import session_paper as p
+
+DAY = date(2026,12,16)
+SESSION = p.get_market_session(p.MarketCalendar.NYSE, DAY)
+NOW = SESSION.market_open.timestamp()+30
+SLOT = int(NOW//300)
+
+
+def index_chain():
+    calls = {}
+    for strike,bid in [(601,1.30),(602,1.00)]:
+        calls[str(strike)] = [dict(
+            symbol=f"NDXP  261216C{strike*1000:08d}",optionRoot="NDXP",
+            multiplier=100,nonStandard=False,mini=False,settlementType="P",
+            putCall="CALL",strikePrice=strike,daysToExpiration=0,volatility=10,
+            bid=bid,ask=bid+.02,bidSize=10,askSize=10,quoteTimeInLong=NOW*1000)]
+    return dict(symbol="$NDX",status="SUCCESS",isDelayed=False,underlyingPrice=600,
+                underlying=dict(symbol="$NDX",quoteTime=NOW*1000),
+                callExpDateMap={str(DAY)+":0":calls},putExpDateMap={})
+
+
+@pytest.fixture
+def scan(tmp_path, monkeypatch):
+    (tmp_path/"enabled").touch()
+    monkeypatch.setattr(p,"time",SimpleNamespace(time=lambda:NOW))
+    ask=AsyncMock(return_value={"bear_call":"include"})
+    monkeypatch.setattr(p.ai,"ask",ask)
+    def run(*responses):
+        chain=Mock(side_effect=responses)
+        monkeypatch.setattr(p,"ndx_chain",chain)
+        for _ in range(2):
+            asyncio.run(p.scan(tmp_path,"NDX",SESSION,SLOT))
+        with closing(p.read(tmp_path/p.FILE)) as db:
+            state,raw=db.execute("SELECT state,details FROM scans").fetchone()
+            count=db.execute("SELECT count(*) FROM signals").fetchone()[0]
+        return state,json.loads(raw or "{}"),count,chain,ask
+    return run
+
+
+def test_ndxp_review(scan):
+    state,data,count,chain,ask=scan(index_chain())
+    assert state=="reviewed" and count==1 and data["bear_call"]=="pending"
+    chain.assert_called_once_with(DAY)
+    assert ask.await_count==1 and ask.await_args.args[2]["ticker"]=="NDX"
+    assert data["_index"]["verdicts"]=={"bear_call":"include"}
+    assert data["_index"]["eligible_books"]==2
+
+
+def test_stale_index(scan):
+    raw=index_chain()
+    raw["underlying"]["quoteTime"]-=16000
+    state,data,count,chain,ask=scan(raw)
+    assert state=="no eligible candidates" and not data["_index"]["fresh_spot"]
+    assert not count and not ask.await_count
+
+
+def error(code,headers=None):
+    req=httpx.Request("GET","https://example.invalid/private")
+    return httpx.HTTPStatusError("secret",request=req,response=httpx.Response(code,headers=headers))
+
+
+@pytest.mark.parametrize("code",[400,401,403,404,429])
+def test_failure(scan,code):
+    state,data,count,chain,ask=scan(error(code))
+    assert state==f"data unavailable · HTTP {code}"
+    assert "secret" not in str(data) and "private" not in str(data)
+    assert not count and not ask.await_count and chain.call_count==1
+
+
+@pytest.mark.parametrize("code",[408,500,502,503,504])
+def test_recover_once(scan,monkeypatch,code):
+    sleep=AsyncMock()
+    monkeypatch.setattr(p.asyncio,"sleep",sleep)
+    state,data,count,chain,ask=scan(error(code,{"Retry-After":"4"}),index_chain())
+    sleep.assert_awaited_once_with(4)
+    assert chain.call_count==2 and ask.await_count==1 and count==1
+    assert data["_index"]["retry_after_http"]==code and state=="reviewed"
+
+
+def test_terminal_failure(scan,monkeypatch):
+    monkeypatch.setattr(p.asyncio,"sleep",AsyncMock())
+    state,data,count,chain,ask=scan(error(502),error(503))
+    assert state=="data unavailable · HTTP 503" and data["_index"]["retry_after_http"]==502
+    assert chain.call_count==2 and not count and not ask.await_count
+
+
+def test_long_backoff(scan):
+    state,_,_,chain,_=scan(error(503,{"Retry-After":"90"}))
+    assert state=="data unavailable · HTTP 503" and chain.call_count==1
+
+
+def test_pause_during_retry(scan,monkeypatch,tmp_path):
+    async def pause(seconds):
+        (tmp_path/"pause-auto-paper").touch()
+    monkeypatch.setattr(p.asyncio,"sleep",pause)
+    state,_,_,chain,_=scan(error(502))
+    assert state=="data unavailable · HTTP 502" and chain.call_count==1
