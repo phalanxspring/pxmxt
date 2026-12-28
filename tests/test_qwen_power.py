@@ -98,3 +98,46 @@ def test_manual_wake_deduplicated(clock,monkeypatch):
     clock.tick()
     assert p.load("status")["notice"]=="Wake failed"
     assert p.load("status")["mode"]=="monitor"
+
+
+@pytest.mark.parametrize("block",["pass","legacy","busy","queue","unlock","keep","market","expired","stale","offline"])
+def test_immediate_shutdown(clock,monkeypatch,block):
+    now=p.time.time()
+    clock.idle=now
+    clock.mode="monitor"
+    work=p.load("work")|dict(last=now,demand=now,queues=dict(news=0,backfill=0,flow=0))
+    p.save("work",work)
+    p.save("command",dict(at=now,id="1",action="shutdownnow"))
+    s=SimpleNamespace(key=b'x'*32,used={},control=clock)
+    def poll(n,guard):
+        text=f"{int(now)} {n:032x} {guard}"
+        return p.Server.process(s,(text+" "+p.sign(s.key,"poll "+text)).encode()).split()[0]
+    assert poll(1,"fastrecent")==b"none"
+    assert p.load("status")["shutdown_now"]
+    work["sampled"]=now
+    if block=="busy": work["active"]=1
+    if block=="queue": work["queues"]["flow"]=1
+    if block=="keep": clock.mode="keep"
+    if block=="market": monkeypatch.setattr(p,"market",lambda dt:True)
+    if block=="expired": clock.request=("shutdownnow",now-1,now)
+    if block=="stale": work["at"]=now-10
+    if block=="offline": clock.online="unreachable"
+    p.save("work",work)
+    guard={"legacy":"recent","unlock":"unlocked"}.get(block,"fastrecent")
+    assert poll(2,guard)==(b"shutdownnow" if block=="pass" else b"none")
+    assert poll(3,"fastready")==b"none"
+
+
+def test_immediate_confirmation(clock):
+    from app.api.routes.ticket import PowerAction,power_request
+    from fastapi import HTTPException
+    request=SimpleNamespace(headers={"x-dashboard":"qwen-power"})
+    for ready,confirm in [(False,True),(True,False),(True,True)]:
+        p.save("status",dict(at=p.time.time(),mode="monitor",shutdown_now=ready))
+        body=PowerAction(action="shutdownnow",confirm=confirm)
+        if ready and confirm:
+            assert power_request(request,body,"owner").status_code==202
+        else:
+            with pytest.raises(HTTPException) as exc:
+                power_request(request,body,"owner")
+            assert exc.value.status_code==409

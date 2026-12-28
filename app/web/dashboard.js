@@ -6460,15 +6460,15 @@
     const valid=()=>box.isConnected && login===token && active==='System health'
     const down=['sleep','hibernate','shutdown']
     for (const [key,name] of Object.entries({monitor:'Monitor only',auto:'Auto',keep:'Keep awake',wake:'Wake PC',
-      sleep:'Sleep',hibernate:'Hibernate',shutdown:'Shut down PC'})) {
+      sleep:'Sleep',hibernate:'Hibernate',shutdown:'Shut down PC',shutdownnow:'Shutdown Now'})) {
       controls[key]=button(bar,name,()=>update(key))
       controls[key].disabled=true
     }
     add(box,'small','Auto wakes 75 minutes before the market opens, on interactive demand or 10 queued jobs. Hibernation requires a locked, quiet PC and 30 idle minutes outside the protected window. Keep awake blocks NAS power-down. Monitor only allows manual commands.')
     async function update(action) {
       if (!valid() || busy) return
-      const confirm=down.includes(action) || action==='auto'
-      if (confirm && !window.confirm(action==='auto'?'Enable scheduled wake and guarded automatic hibernation?':
+      const confirm=action==='shutdownnow' || down.includes(action) || action==='auto'
+      if (confirm && !window.confirm(action==='shutdownnow'?'Shut down the Qwen PC without waiting for idle timers? Background jobs and unsaved work may be interrupted.':action==='auto'?'Enable scheduled wake and guarded automatic hibernation?':
         'Request '+action+' on the Qwen PC now? Save your work first.')) return
       busy=true
       clearTimeout(timer)
@@ -6485,8 +6485,10 @@
         if (!p) throw 503
         summary.textContent=controls[p.mode].textContent+' · Qwen '+p.model+' · Windows guard '+p.guard
         info.textContent=p.reason+' · '+p.notice+(p.last?.at?' · Last request '+p.last.action+' '+stamp(p.last.at*1000)+' UTC':'')
+        controls.shutdownnow.title=p.shutdown_now?'Skip idle timers only':'Requires updated Windows agent, unattended PC and idle Qwen outside protected hours'
         queue.textContent=p.work?'Active or waiting '+p.work.active+' · '+Object.entries(p.work.queues).map(([k,v])=>label(k)+' '+v).join(' · '):'Waiting for workload telemetry'
         for (const [k,b] of Object.entries(controls)) b.disabled=k===p.mode ||
+          (k==='shutdownnow' && (!p.shutdown_now || p.mode==='keep')) ||
           (down.includes(k) && (p.mode==='keep' || p.reason!=='Eligible')) ||
           (k==='auto' && (['unknown','offline'].includes(p.guard) || !p.work))
         status.textContent=''

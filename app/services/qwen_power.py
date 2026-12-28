@@ -20,7 +20,7 @@ from app.market_time import exchange_date
 HOME=Path.home()/".local/share/qwen-power"
 PC="192.168.0.167"
 NAS="192.168.0.5"
-DOWN=("sleep","hibernate","shutdown")
+DOWN=("sleep","hibernate","shutdown","shutdownnow")
 MODES=("monitor","auto","keep")
 BLOCKS=("ready","unlocked","recent","sessions","workload","override","unknown","cooldown")
 
@@ -58,15 +58,20 @@ def counts(root):
 async def heartbeat():
     from app.services.model_scheduler import scheduler
     from app.services.qqq_history import ROOT
-    update=0
+    sampled=update=0
     while True:
         try:
             if HOME.is_dir():
-                if time.monotonic()>=update:
+                command=load("command")
+                refresh=(command.get("action")=="shutdownnow" and fresh(command,time.time(),35)
+                         and command["at"]>sampled)
+                if refresh or time.monotonic()>=update:
+                    started=time.time()
                     queues=await asyncio.to_thread(counts,ROOT)
+                    sampled=started
                     update=time.monotonic()+15
                 stats=scheduler.status()
-                save("work",dict(at=time.time(),queues=queues,active=stats["active"]+stats["waiting"],
+                save("work",dict(at=time.time(),sampled=sampled,queues=queues,active=stats["active"]+stats["waiting"],
                      last=scheduler.last_request,demand=scheduler.last_interactive,
                      enabled=(ROOT/"enabled").exists() and not (ROOT/"pause-ai").exists()
                      and bool(os.getenv("DASHBOARD_QWEN_HOST"))))
@@ -130,6 +135,7 @@ class Controller:
     def __init__(self):
         self.mode=load("mode").get("mode","monitor")
         self.idle=time.time()
+        self.instant=False
         self.agent="offline"
         self.contact=0
         self.online="unknown"
@@ -181,20 +187,34 @@ class Controller:
             elif action=="wake":
                 self.start_wake(now)
             elif action in DOWN and self.mode!="keep":
-                self.request=(action,now+35)
+                self.request=(action,now+35,command["at"])
                 self.notice="Checking safeguards"
             else:
                 self.notice="Blocked by Keep awake"
         wanted,reason=policy(now,work,self.mode,window,self.online,self.agent,self.idle)
+        # Only an authenticated new-agent poll can attest to a safe session during cooldown.
+        immediate = (self.instant and self.agent in ("ready","recent") and now-self.contact<20
+                     and self.mode!="keep" and not window and self.online=="listed"
+                     and fresh(work,now,6) and work.get("enabled") is True
+                     and work.get("active")==0 and work.get("queues")==dict(news=0,flow=0,backfill=0)
+                     and 0<=work.get("last",now+1)<=now and 0<=work.get("demand",now+1)<=now)
         since=now-self.last.get("at",0)
         if (self.mode in ("auto","keep") and wanted and self.online=="unreachable"
                 and self.agent=="offline" and since>=600):
             self.start_wake(now)
         send="none"
-        if self.request and (now>self.request[1] or reason!="Eligible"):
+        if self.request and self.request[0]=="shutdownnow":
+            if not immediate or now>self.request[1]:
+                self.notice="Shutdown Now blocked by safeguards"
+                self.request=None
+            elif poll and work.get("sampled",0)>=self.request[2]:
+                send="shutdownnow"
+                self.record(now,send)
+                immediate=False
+        elif self.request and (now>self.request[1] or reason!="Eligible"):
             self.notice="Blocked · "+reason
             self.request=None
-        if poll and reason=="Eligible" and (self.request or self.mode=="auto"):
+        elif poll and reason=="Eligible" and (self.request or self.mode=="auto"):
             send=self.request[0] if self.request else "hibernate"
             self.record(now,send)
         if self.worker is not None and self.worker.poll() is not None:
@@ -207,7 +227,7 @@ class Controller:
         if (result.get("start",0)>=self.last.get("at",0) and result.get("at",0)>0
                 and fresh(result,now,3600) and self.notice!="Mode updated"):
             notice=result["message"]
-        save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,
+        save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
              work=work if fresh(work,now) else None,reason=reason,notice=notice,last=self.last))
         return send
 
@@ -259,12 +279,13 @@ class Server(HTTPServer):
             return
         stamp,nonce,guard,mac=(x.decode() for x in match.groups())
         now=time.time()
-        if (guard not in BLOCKS or abs(now-int(stamp))>30 or nonce in self.used
+        if (guard not in (*BLOCKS,"fastready","fastrecent") or abs(now-int(stamp))>30 or nonce in self.used
                 or not hmac.compare_digest(mac,sign(self.key,"poll "+stamp+" "+nonce+" "+guard))):
             return
         self.used={n:t for n,t in self.used.items() if now-t<65}
         self.used[nonce]=now
-        self.control.agent=guard
+        self.control.instant=guard.startswith("fast")
+        self.control.agent=guard.removeprefix("fast")
         self.control.contact=now
         action=self.control.tick(True)
         return (action+" "+sign(self.key,"reply "+nonce+" "+action)).encode()

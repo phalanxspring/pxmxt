@@ -47,17 +47,17 @@ public static class LocalGuard {
         [MarshalAs(UnmanagedType.ByValTStr,SizeConst=18)] public string domain;
         public long logon,connect,disconnect,input,now;
     }
-    public static string Classify(bool console,int state,int flag,bool user,long disconnected,long input,long now) {
+    public static string Classify(bool console,int state,int flag,bool user,long disconnected,long input,long now,bool immediate=false) {
         if (console) {
             if (state==1 && !user) return "vacant";
             if (state!=0 || !user) return "unknown";
             if (flag!=0) return flag==1 ? "unlocked" : "unknown";
             if (input<=0 || input>now) return "unknown";
-            return now-input<TimeSpan.FromMinutes(30).Ticks ? "recent" : "locked";
+            return !immediate && now-input<TimeSpan.FromMinutes(30).Ticks ? "recent" : "locked";
         }
         if (state!=4 || !user) return "sessions";
         if (disconnected<=0 || input<=0 || now<Math.Max(disconnected,input)) return "unknown";
-        return now-Math.Max(disconnected,input)<TimeSpan.FromMinutes(30).Ticks ? "recent" : "away";
+        return !immediate && now-Math.Max(disconnected,input)<TimeSpan.FromMinutes(30).Ticks ? "recent" : "away";
     }
     public static string Combine(string local,string other) {
         if (local!="locked" && local!="vacant") return local;
@@ -67,13 +67,13 @@ public static class LocalGuard {
     public static bool MayExecute(string action,string initial,string final,bool quietWorkload) {
         if (initial!=final || (final!="locked" && final!="away")) return false;
         // A signed manual shutdown may interrupt background work. Suspend stays strict.
-        return action=="shutdown" || (quietWorkload &&
+        return action=="shutdownnow" || action=="shutdown" || (quietWorkload &&
             (action=="hibernate" || (action=="sleep" && final=="locked")));
     }
     public static string Retained(string prior,string next) {
         return prior=="none" && next=="away" ? "away" : "sessions";
     }
-    static string Inspect(Session s,bool console) {
+    static string Inspect(Session s,bool console,bool immediate) {
         IntPtr p;
         int n;
         if (!console && s.state!=4) return "sessions";
@@ -89,10 +89,11 @@ public static class LocalGuard {
             if (n<8+Marshal.SizeOf(typeof(Level1)) || Marshal.ReadInt32(p)!=1) return "unknown";
             Level1 x=(Level1)Marshal.PtrToStructure(IntPtr.Add(p,8),typeof(Level1));
             if (x.id!=s.id || x.state!=s.state) return "unknown";
-            return Classify(console,x.state,x.flag,!String.IsNullOrWhiteSpace(x.user),x.disconnect,x.input,x.now);
+            return Classify(console,x.state,x.flag,!String.IsNullOrWhiteSpace(x.user),x.disconnect,x.input,x.now,immediate);
         } finally { WTSFreeMemory(p); }
     }
-    public static string State() {
+    public static string State() { return State(false); }
+    public static string State(bool immediate) {
         int console=WTSGetActiveConsoleSessionId(), n;
         IntPtr p;
         if (console<=0 || !WTSEnumerateSessionsW(IntPtr.Zero,0,1,out p,out n)) return "unknown";
@@ -101,7 +102,7 @@ public static class LocalGuard {
             for(int i=0;i<n;i++) {
                 Session s=(Session)Marshal.PtrToStructure(IntPtr.Add(p,i*Marshal.SizeOf(typeof(Session))),typeof(Session));
                 if(s.id==0 || s.state==6) continue;
-                string result=Inspect(s,s.id==console);
+                string result=Inspect(s,s.id==console,immediate);
                 if(s.id==console) local=result;
                 else if(result=="away") {
                     other=Retained(other,result);
@@ -115,9 +116,9 @@ public static class LocalGuard {
     }
 }
 '@
-function Get-SessionGuard {
+function Get-SessionGuard([bool]$immediate=$false) {
     if (Test-Path "$base\keep-awake") { return 'override' }
-    return [LocalGuard]::State()
+    return [LocalGuard]::State($immediate)
 }
 function Get-SuspendGuard {
     $requests = @(& "$env:SystemRoot\System32\powercfg.exe" /requests)
@@ -196,6 +197,10 @@ while ($true) {
         }
         $gap.Restart()
         if ($guard -eq 'ready' -and $quiet.Elapsed.TotalSeconds -lt 300) { $guard='recent' }
+        $instant=Get-SessionGuard $true
+        if ($guard -in @('ready','recent') -and $instant -in @('locked','away')) {
+            $guard='fast'+$guard
+        } elseif ($guard -eq 'ready') { $guard='unknown' }
         $nonce=[Guid]::NewGuid().ToString('N')
         $stamp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         $msg="$stamp $nonce $guard"
@@ -205,24 +210,27 @@ while ($true) {
             $response.EnsureSuccessStatusCode() | Out-Null
             $reply=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         } finally { $response.Dispose(); $content.Dispose() }
-        if ($reply -cnotmatch '^(none|sleep|hibernate|shutdown) ([0-9a-f]{64})$') { throw 'Invalid response' }
+        if ($reply -cnotmatch '^(none|sleep|hibernate|shutdown|shutdownnow) ([0-9a-f]{64})$') { throw 'Invalid response' }
         $action=$Matches[1]
         if ($Matches[2] -cne (Get-Tag "reply $nonce $action")) { throw 'Authentication failed' }
-        if ($action -ne 'none' -and $guard -eq 'ready') {
+        $immediate=$action -eq 'shutdownnow'
+        if ($immediate -and $guard -notin @('fastready','fastrecent')) { throw 'Guard blocked' }
+        if ($action -ne 'none' -and ($immediate -or $guard -eq 'fastready')) {
+            if ($immediate) { $sessionState=$instant }
             $canSuspend=$false
-            if ($action -ne 'shutdown' -and $suspendQuiet.Elapsed.TotalSeconds -ge 300) {
+            if (-not $immediate -and $action -ne 'shutdown' -and $suspendQuiet.Elapsed.TotalSeconds -ge 300) {
                 $canSuspend=(Get-SuspendGuard) -eq 'ready'
             }
             $quiet.Restart()
             $suspendQuiet.Restart()
             # A reconnect, unlock, override, or stale response cancels this request.
-            $finalState=Get-SessionGuard
+            $finalState=Get-SessionGuard $immediate
             if ($gap.Elapsed.TotalSeconds -ge 10 -or
                 -not [LocalGuard]::MayExecute($action,$sessionState,$finalState,$canSuspend)) {
                 Start-Sleep -Seconds 10
                 continue
             }
-            if ($action -eq 'shutdown') {
+            if ($immediate -or $action -eq 'shutdown') {
                 & "$env:SystemRoot\System32\shutdown.exe" /s /t 0
             } else {
                 if (-not [LocalGuard]::SetSuspendState([byte]($action -eq 'hibernate'),0,0)) { throw 'Suspend failed' }
