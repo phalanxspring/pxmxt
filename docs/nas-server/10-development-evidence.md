@@ -588,3 +588,9 @@ Base e10e070. Four first-slot QQQ signals expired with no fallback poll recorded
 ## NDX scheduled scan recovery
 
 Base 5be4d06. The 09:40 Eastern 2026-12-28 scan retained only HTTPStatusError. The 09:45 scan recovered without intervention and produced no eligible strategy. The original status and cause remain unknown. Isolated NDXP fixtures exercised a successful model handoff with a mocked verdict, stale inputs, retry eligibility, pause, prolonged backoff, persistent errors and duplicate slot protection. No additional broker requests for testing. Targeted 46 passed. Full isolated regression 19,298 passed with 25 subtests and two warnings in 143.92 seconds. Evidence in ~/Downloads/NDX-scan-20261228. Verify live NDX verdicts and actual retry behavior as evidence arrives.
+
+## QQQ recovery, Holdings and Discovery dots
+
+Base 7ada44d. The 09:45 Eastern QQQ sample stored a generic market-data 502. Its underlying cause cannot be recovered. The 09:50, 09:55 and 10:00 slots each saved 512 contracts and 25 forecasts. Qwen reviewed and two new operational entries filled after the gap. The new read-only view matched four open operational positions and eight open comparison positions at 10:00. The earlier Schwab monitor failure still needs a post-deployment status check.
+
+The first green-node assertion used a stabilized probability below the selected floor. Retained the mixed result and adjusted the qualifying fixture. Firefox passed at 320, 768 and 1280 including pink selected dots, orange pending review and green qualifying nodes. Isolated regression passed 19,309 tests and 25 subtests with two warnings in 146.13 seconds. Evidence in ~/Downloads/QQQ-recovery. See documents 16 and 20. No live order or additional broker request for testing.

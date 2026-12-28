@@ -183,3 +183,31 @@ def test_real_request_shape_mocked_worker_lifecycle(monkeypatch,tmp_path):
     monkeypatch.setattr(w,"time",NS(time=lambda:NOW.timestamp()+31))
     assert monitor.status(USER)["count"]==0
     assert monitor.status(USER,True)["rows"][0]["signal"]=="unavailable"
+
+
+def test_sanitized_position_failures_and_recovery(monkeypatch,caplog):
+    monitor=w.Monitor()
+    monitor.owner=USER
+    monitor.selection=dict(binding="a"*64,suffix="1234",running=True)
+    request=w.httpx.Request("GET","https://example.invalid/private")
+    exc=w.httpx.HTTPStatusError("sensitive",request=request,response=w.httpx.Response(502))
+    monkeypatch.setattr(w,"collect",Mock(side_effect=[exc,w.InventoryError("positions_omitted"),
+                                                       ("1234",NOW.timestamp(),[],{},0)]))
+    for expected in ["http_502","positions_omitted"]:
+        assert asyncio.run(monitor.cycle())==60
+        assert monitor.data==dict(state="unavailable",failure=expected)
+    asyncio.run(monitor.cycle())
+    assert monitor.data["rows"]==[] and "failure" not in monitor.data
+    assert "private" not in caplog.text and "sensitive" not in caplog.text
+
+
+def test_omitted_positions_not_counted_as_empty(monkeypatch):
+    client=Mock()
+    monkeypatch.setattr(w,"client_for",lambda owner:client)
+    monkeypatch.setattr(w.broker,"mapped_accounts",lambda *_:{"test":("12345678","test")})
+    account=dict(accountNumber="12345678")
+    monkeypatch.setattr(w.broker,"fetch",lambda *_args,**_kwargs:dict(securitiesAccount=account))
+    with pytest.raises(w.InventoryError,match="positions_omitted"):
+        w.collect(USER,w.broker.binding(USER,"test"))
+    account["positions"]=[]
+    assert w.collect(USER,w.broker.binding(USER,"test"))[2]==[]

@@ -180,6 +180,12 @@
         recommendations:{reviews:2,abstained:0,unmatched:0,groups:day===days[0]?{all:score}:{}}},
         trend:day===days[0]?[{day,score}]:[{day,score:null}]}})
     }
+    if (url==='/dashboard/paper-session?holdings=true') {
+      const x={symbol:'QQQ',strategy:'bear_call',entered:100,marked:120,net:5,legs:[['ABC',1],['DEF',-1]],
+        cash:24,fees:6.6,risk:82.6,target:5,stop:20}
+      return Response.json({execution_allowed:false,holdings:{at:125,day:'2026-12-16',
+        positions:[{...x,portfolio:'operational'},{...x,portfolio:'control'}]}})
+    }
     if (url==='/dashboard/paper-session?integration=true') {
       const ready={strategy:'bear_call',regime:'flat',signature:[0,7,2],trades:5,sessions:3,need:0,days_needed:0}
       return Response.json({execution_allowed:false,integration:{session:'2026-12-17',trades:5,days:3,window:40,
@@ -455,9 +461,12 @@
     check(document.querySelector('.paperAction').textContent.includes('Paper fill saved'),'paper confirmed')
     press('View paper holdings')
     await tick()
-    check(get('paperHoldings').querySelectorAll('details').length===2,'paper grouped')
+    check(get('paperHoldings').querySelectorAll('details').length===4,'paper grouped')
     check(get('paperHoldings').textContent.includes('Manual paper copy') &&
       get('paperHoldings').textContent.includes('Cancel paper order'),'manual and working')
+    const auto=get('paperHoldings').querySelector('.automaticHoldings')
+    check(auto.textContent.includes('1 open') && auto.textContent.includes('Comparison only') &&
+      auto.querySelectorAll('details').length===2 && auto.textContent.includes('Net P/L'),'separate automatic positions')
     layout('paper positions')
     check(get('watchBox').textContent.includes('Possible bull put spread'),'paired holding')
     nav('Paper orders')
@@ -743,6 +752,7 @@
     const mapOffset=mapBox.scrollTop
     pushFrame(0,'QQQ',.72,'C100')
     for(let i=0;i<20 && !map.querySelector('.curveBody strong').textContent.includes('20.00');i++) await tick()
+    check(map.querySelector('.mapNode[aria-pressed=true][data-quality=weak]'),'selected dot turns pink below minimum')
     check(map.querySelector('.curveBody strong').textContent.includes('20.00') && !map.querySelector('.curveBody strong').textContent.includes('STALE'),'refreshed contract midpoint '+map.querySelector('.curveBody strong').textContent+' '+map.querySelector('.mapPlot>small').textContent+' '+get('status').textContent.slice(0,80)+' '+map.querySelectorAll('.mapNode').length)
     pushFrame(0,'QQQ',.52)
     await tick()
@@ -883,19 +893,22 @@
     check(Math.abs(pinned().getBoundingClientRect().top-pickTop)<2,'expired pick moved '+pickTop+' to '+pinned().getBoundingClientRect().top+' scroll '+window.scrollY+' from '+oldY)
     check(map.querySelector('.marketPrice') && !map.querySelector('.mapNode') &&
       map.textContent.includes('HISTORY · VIEW ONLY'),'expired chart retained without actions')
-    pushFrame(0,'QQQ',.73,'C110')
+    pushFrame(0,'QQQ',.75,'C110')
     await tick()
     check(pinned().open && Math.abs(pinned().getBoundingClientRect().top-pickTop)<2 &&
       get('results').querySelector('.rankRegion'),'recovered pick moved')
     check(mapBox.isConnected===false,'expired detail disconnected')
     const latestDecision=()=>map.querySelector('.mapAnalysis')
     check(latestDecision().textContent.includes('240 contracts/min'),'futures activity')
+    check(map.querySelector('.mapNode[data-quality=mixed]'),'orange pending quality')
     check(latestDecision().textContent.includes('Waiting for Qwen'),'hold until matching review')
-    review('0.73','qwen')
+    review('0.75','qwen')
     await tick()
     check(latestDecision().textContent.includes('Review first') &&
       latestDecision().textContent.includes('Qwen agrees') &&
       latestDecision().textContent.includes('Max loss'),'positive recommendation with evidence')
+    const green=map.querySelector('.mapNode[data-quality=strong]')
+    check(green && getComputedStyle(green,'::after').backgroundColor==='rgb(66, 232, 153)','green node after review '+(green?getComputedStyle(green,'::after').backgroundColor:Array.from(map.querySelectorAll('.mapNode')).map(x=>x.title.split('matches').pop()).join(',')))
     latestDecision().querySelector('button').click()
     check(activeInspector()?.textContent.includes('C110'),'inspect current match')
     check(activeInspector()?.textContent.includes('5 maximum wins') &&

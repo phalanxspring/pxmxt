@@ -55,3 +55,5 @@ Discovery now separates NDXP index research and /NQ and /ES futures price views 
 [Opening checks](20-automatic-paper.md#opening-checks) · Align idle wakes with the scheduled open. Verify first stream and fallback timing after deployment.
 
 [NDX chain recovery](20-automatic-paper.md#ndx-chain-recovery) · One bounded retry for transient status codes and per-scan diagnostics. Verify recovery on naturally occurring failures after deployment.
+
+[QQQ recovery and automatic Holdings](20-automatic-paper.md#qqq-chain-recovery-and-automatic-holdings) · Bound retries to confirmed transient errors and keep comparisons separate from operational paper positions.

@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 import sqlite3
+import time
+
+import httpx
 
 from app.market_calendar import MarketCalendar, get_market_session
 from app.market_time import exchange_date
@@ -148,6 +151,46 @@ def encode(data):
     return gzip.compress(json.dumps(data,allow_nan=False,separators=(",",":")).encode(), compresslevel=3)
 
 
+def upstream(error):
+    """Only inspect the explicit exception chain. Never store request details."""
+    from fastapi import HTTPException
+    if not isinstance(error, HTTPException) or error.status_code != 502:
+        return None, None
+    cause = error.__cause__
+    for _ in range(5):
+        if isinstance(cause, httpx.HTTPStatusError):
+            status = cause.response.status_code
+            label = f"upstream HTTP {status}"
+            delay = cause.response.headers.get("retry-after", "2").strip()
+            if (status in (408,500,502,503,504) and delay.isascii()
+                    and delay.isdecimal() and len(delay)<=2 and int(delay)<=8):
+                return label, max(2,int(delay))
+            return label, None
+        if isinstance(cause, (httpx.ReadTimeout, httpx.ConnectTimeout)):
+            return "upstream timeout", 2
+        if cause is None:
+            break
+        cause = cause.__cause__
+    return "unclassified market data failure", None
+
+
+def read_slot(root, slot, market, read, extra):
+    try:
+        return read(), None
+    except Exception as exc:
+        reason, delay = upstream(exc)
+        deadline = min(slot*PERIOD+75, market.market_close.timestamp())
+        if delay is None or time.time()+delay>=deadline:
+            raise
+        time.sleep(delay)
+        now=time.time()
+        if (int(now)//PERIOD!=slot or now>=deadline or not (root/"enabled").is_file()
+                or shutil.disk_usage(root).free < RESERVE):
+            raise
+    extra.clear()
+    return read(), reason
+
+
 class Collector:
     def __init__(self, root=ROOT):
         self.root = root
@@ -198,7 +241,10 @@ class Collector:
             extra = {}
             token = research_volume.set(extra)
             try:
-                chain, data = snapshot(*read(),market)
+                captured, retry_reason = read_slot(self.root,slot,market,read,extra)
+                chain, data = snapshot(*captured,market)
+                if retry_reason:
+                    data["recovered_from"] = retry_reason
             finally:
                 research_volume.reset(token)
             data.update(extra)
@@ -250,6 +296,9 @@ class Collector:
             state = "unavailable"
             if isinstance(error,HTTPException):
                 state = "scan rejected "+str(error.status_code)
+                category, _ = upstream(error)
+                if category:
+                    state += " · "+category
             with db:
                 db.execute("UPDATE samples SET state=? WHERE slot=?",(state,slot))
             return

@@ -510,3 +510,16 @@ def test_opening_sleep_does_not_skip_first_fallback_or_subscription():
     assert p.opening_delay(opening-.25) == .25
     assert p.opening_delay(opening+1) == 60
     assert p.opening_delay(END+1) == 60
+
+
+def test_automatic_holdings_are_separate(tmp_path):
+    open_case(tmp_path)
+    with closing(p.ledger(tmp_path,p.STUDY)) as db,db:
+        db.execute("attach database ? as source",(str(tmp_path/p.FILE),))
+        db.execute("insert into trials select day,'control',style,slot,entered,terms,marked,net,closed,reason from source.trials")
+    view=p.open_holdings(tmp_path,T+4)
+    assert [(x["portfolio"],x["symbol"]) for x in view["positions"]]==[("operational","QQQ"),("control","QQQ")]
+    with closing(p.ledger(tmp_path)) as db,db:
+        db.execute("update trials set reason='unresolved'")
+    assert [x["portfolio"] for x in p.open_holdings(tmp_path,T+4)["positions"]]==["control"]
+    assert not p.open_holdings(tmp_path,T+86400)["positions"]

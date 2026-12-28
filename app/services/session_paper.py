@@ -507,3 +507,27 @@ def report(root,requested=None,*,exact=False):
         result["trades"].sort(key=lambda x:-x["entered"])
         result["net"]=round(result["net"],2)
         return result
+
+
+def open_holdings(root, now):
+    """Read active simulation marks separately from manual and brokerage positions."""
+    from app.services.managed_study import ARMS
+    day=str(exchange_date(datetime.fromtimestamp(now,timezone.utc)))
+    rows=[]
+    for filename in (FILE,STUDY):
+        if not (root/filename).is_file():
+            continue
+        with closing(read(root/filename)) as db:
+            for symbol,style,entered,raw,marked,net in db.execute(
+                    """SELECT symbol,style,entered,terms,marked,net FROM trials
+                       WHERE day=? AND reason IS NULL AND closed IS NULL
+                       ORDER BY symbol,style""",(day,)):
+                if symbol not in (ARMS if filename==STUDY else ROOTS):
+                    continue
+                x=json.loads(raw)
+                rows.append(dict(portfolio=symbol if filename==STUDY else "operational",
+                    symbol="QQQ" if filename==STUDY else symbol,strategy=style,
+                    legs=x["legs"],entered=entered,cash=x["cash"],fees=x["cost"],
+                    risk=x["risk"],target=x["target"],stop=x["stop"],marked=marked,
+                    net=net if marked else None,trigger=x.get("exit_signal")))
+    return dict(day=day,positions=rows,at=now)

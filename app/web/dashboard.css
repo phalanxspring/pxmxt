@@ -675,8 +675,16 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .mapSpot,.priceMap button.mapNode{position:absolute;transform:translate(-50%,-50%);border-radius:50%;padding:0;margin:0;min-height:0;min-width:0}
 .mapSpot{background:#ff5057;width:8px;height:8px}
 .priceMap button.mapNode{width:26px;height:26px;border:0;background:transparent;display:grid;place-items:center}
-.mapNode:after{content:'';width:10px;height:10px;border-radius:50%;border:2px solid #ff646a;background:#14060a}
-.mapNode:hover:after,.mapNode:focus-visible:after,.mapNode[aria-pressed=true]:after{background:#ff686c;box-shadow:0 0 0 4px #ff494944}
+ .priceMap [data-quality=strong]{--dot:#42e899}
+.priceMap [data-quality=mixed]{--dot:#ffa32b}
+.priceMap [data-quality=weak]{--dot:#ff65bd}
+.priceMap [data-quality=inactive]{--dot:#ababb6}
+.mapNode:after{content:'';width:12px;height:12px;border-radius:50%;border:2px solid #130b10;background:var(--dot)}
+.mapNode:hover:after,.mapNode:focus-visible:after,.mapNode[aria-pressed=true]:after{box-shadow:0 0 0 2px #fff,0 0 0 4px #14060a}
+.priceMap .qualityLegend{display:flex;gap:10px;font:11px/15px var(--mono);white-space:nowrap}
+.qualityLegend span:before,.currentQuality:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dot);margin-right:4px}
+.priceMap .quoteStamp{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font:11px/15px var(--mono)}
+@media(max-width:480px){.priceMap .qualityLegend{font-size:10px;gap:5px}}
 .mapAxis{margin:0 0 10px 55px}
 .mapAxis span:only-child{margin:auto}
 .mapPlot small,.mapAnalysis small{display:block;color:#edb3b6;font:12px/1.45 var(--mono);letter-spacing:0}

@@ -4,12 +4,16 @@ from collections import Counter
 from threading import BoundedSemaphore
 from datetime import datetime, timezone
 import json
+import logging
 import os
 import re
 from tempfile import NamedTemporaryFile
 import time
 
+import httpx
+
 from app.analytics import stability
+from app.data.providers.schwab_auth_state import SchwabAuthError
 from app.data.option_identity import parse_option_symbol
 from app.data.providers.accounts import holding
 from app.data.providers.schwab import SchwabMarketDataProvider
@@ -47,6 +51,25 @@ def bind(owner, handle):
     return dict(binding=broker.binding(owner, key), suffix=number[-4:], running=True)
 
 
+class InventoryError(ValueError):
+    """Only fixed local category codes, never response text."""
+
+
+def failure_code(error, stage):
+    if isinstance(error,InventoryError) and error.args and error.args[0] in (
+            "account_mismatch","positions_omitted","invalid_inventory","inventory_limit"):
+        return error.args[0]
+    if isinstance(error,httpx.HTTPStatusError):
+        return f"http_{error.response.status_code}"
+    if isinstance(error,httpx.TimeoutException):
+        return "timeout"
+    if isinstance(error,httpx.TransportError):
+        return "connection"
+    if isinstance(error,SchwabAuthError):
+        return "authentication"
+    return stage
+
+
 def collect(owner, selection):
     client = client_for(owner)
     with schwab_request_lock():
@@ -58,11 +81,15 @@ def collect(owner, selection):
         account = broker.fetch(client, client.get_account, key,
                                fields=[client.Account.Fields.POSITIONS])["securitiesAccount"]
     if str(account["accountNumber"]) != number:
-        raise ValueError()
+        raise InventoryError("account_mismatch")
     observed = time.time()
-    raw = account.get("positions")
-    if not isinstance(raw, list) or len(raw) > MAX_ROWS:
-        raise ValueError()
+    if "positions" not in account:
+        raise InventoryError("positions_omitted")
+    raw = account["positions"]
+    if not isinstance(raw, list):
+        raise InventoryError("invalid_inventory")
+    if len(raw)>MAX_ROWS:
+        raise InventoryError("inventory_limit")
     positions, symbols = [], set()
     for entry in raw:
         try:
@@ -407,10 +434,12 @@ class Monitor:
 
     async def cycle(self):
         revision = self.revision
+        stage = "inventory"
         try:
             snapshot = await asyncio.to_thread(collect, self.owner, self.selection["binding"])
             if revision != self.revision:
                 return 0
+            stage = "analysis"
             report = evaluate(snapshot, self.history, datetime.now(timezone.utc))
             if report["state"] == "open":
                 await review(report["rows"], self.offset)
@@ -421,9 +450,12 @@ class Monitor:
                     delay = max(1, min(delay, opening.timestamp()-time.time()))
         except (broker.AccountAccessDenied, broker.Expired, PermissionError):
             report, delay = dict(state="denied"), 120
-        except Exception:
-            report, delay = dict(state="unavailable"), 60
+        except Exception as error:
+            report, delay = dict(state="unavailable",failure=failure_code(error,stage)), 60
         if revision == self.revision:
+            status = report.get("failure",report["state"])
+            if status != self.data.get("failure",self.data.get("state")):
+                logging.getLogger(__name__).warning("Holdings monitor status %s",status)
             if "rows" in report:
                 try:
                     from app.services.reported_outcomes import observe

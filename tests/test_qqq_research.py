@@ -99,3 +99,53 @@ def test_tree():
     assert american_price("put",1,100,1,.2,.05)>=99
     with pytest.raises(ValueError):
         american_price("call",100,100,1,.001,1)
+
+
+def upstream_failure(status):
+    import httpx
+    from fastapi import HTTPException
+    from app.data.services.market_data import MarketDataServiceError
+    from app.data.providers.schwab import SchwabDataError
+    cause=httpx.HTTPStatusError("sensitive",request=httpx.Request("GET","https://invalid.invalid"),
+                                response=httpx.Response(status))
+    broker=SchwabDataError("private")
+    broker.__cause__=cause
+    service=MarketDataServiceError("private")
+    service.__cause__=broker
+    api=HTTPException(502)
+    api.__cause__=service
+    return api
+
+
+@pytest.mark.parametrize("code",[400,401,403,404,429])
+def test_no_retry_for_permanent_failure(worker,code):
+    read=Mock(side_effect=upstream_failure(code))
+    worker.tick(AT,read)
+    assert read.call_count==1 and worker.report["last"][1]==f"scan rejected 502 · upstream HTTP {code}"
+
+
+def test_transient_qqq_retry(worker,monkeypatch):
+    from types import SimpleNamespace
+    sleep=Mock()
+    monkeypatch.setattr(research,"time",SimpleNamespace(time=AT.timestamp,sleep=sleep))
+    market=research.get_market_session(research.MarketCalendar.NYSE,AT.date())
+    extra={"partial":1}
+    read=Mock(side_effect=[upstream_failure(503),"fresh"])
+    assert research.read_slot(worker.root,int(AT.timestamp())//300,market,read,extra)==("fresh","upstream HTTP 503")
+    assert extra=={} and read.call_count==2
+    sleep.assert_called_once_with(2)
+    read=Mock(side_effect=upstream_failure(502))
+    worker.tick(AT,read)
+    worker.tick(AT,read)
+    assert read.call_count==2 and worker.report["saved"]==0
+    assert "private" not in str(worker.report)
+
+
+def test_no_retry_for_late_or_unclassified_qqq(worker,monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    monkeypatch.setattr(research,"time",SimpleNamespace(time=lambda:AT.timestamp()+58))
+    read=Mock(side_effect=upstream_failure(502))
+    worker.tick(AT,read)
+    assert read.call_count==1
+    assert research.upstream(HTTPException(502))[1] is None

@@ -243,3 +243,19 @@ def test_instrument_boundary(public,monkeypatch):
     assert response.json()==dict(symbol="/NQ",name="E-mini Nasdaq-100 Futures",
                                  points=[],execution_allowed=False)
     assert "no-store" in response.headers["cache-control"]
+
+
+def test_automatic_holdings_boundary(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import session_paper
+    path="/dashboard/paper-session?holdings=true"
+    assert public.get(path).status_code==401
+    assert public.post(path,json={}).status_code==405
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(session_paper,"ROOT",tmp_path)
+    assert public.get(path+"&integration=true").status_code==422
+    result=public.get(path)
+    assert result.json()["execution_allowed"] is False
+    assert result.json()["holdings"]["positions"]==[]
+    assert "no-store" in result.headers["cache-control"]

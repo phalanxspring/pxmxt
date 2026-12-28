@@ -260,9 +260,24 @@
   }
   $('exitAlerts').onclick=()=>show('Notifications')
   function watchMessage(data) {
+    if (data.state==='unavailable') {
+      const reason={
+        positions_omitted:'Schwab omitted the position list. Open positions cannot be verified.',
+        account_mismatch:'The account response did not match the selected account.',
+        inventory_limit:'Schwab returned more positions than the monitor supports.',
+        invalid_inventory:'Schwab returned an invalid position list.',
+        inventory:'Could not read the selected Schwab account.',
+        analysis:'Positions received. Analysis unavailable.',
+        authentication:'Schwab authentication unavailable. Check System health.',
+        timeout:'The Schwab position request timed out.',
+        connection:'The Schwab position service could not be reached.',
+        http_429:'Schwab temporarily limited position requests.'
+      }[data.failure] || (/^http_[0-9]{3}$/.test(data.failure)?
+        'Schwab position request returned HTTP '+data.failure.slice(5)+'.':'Schwab position check failed.')
+      return reason+' Retrying automatically. Schwab guidance paused. Paper trading runs separately.'
+    }
     return ({starting:'Waiting for the first position snapshot…', paused:'Server monitoring paused.',
       denied:'Schwab access unavailable. Check the selected account and permissions.',
-      unavailable:'Position check failed. Retrying automatically. No current guidance.',
       unselected:'Select a masked account above to start monitoring.',
       closed:'Market closed · Historical quotes only',open:'Market open · Monitoring positions'})[data.state]
   }
@@ -1284,13 +1299,61 @@
       if (rows.length===20) button(parent,'More limits',()=>workingLimits(parent,version,page+1))
     } catch {if (version===paperGeneration) add(parent,'p','Day orders unavailable.')}
   }
+  let automaticTimer
+  function automaticPositions(parent,version) {
+    const status=add(parent,'h3','Loading automatic paper positions…')
+    const list=add(parent,'div',null,'receiptList')
+    button(parent,'Automatic trading history',()=>show('Paper orders',true))
+    const current=()=>version===paperGeneration && !liveView && active==='Holdings' && parent.isConnected
+    async function update() {
+      if (!current()) return
+      try {
+        if (document.hidden) return
+        const {holdings:h}=await privateRead('paper-session?holdings=true',null,AbortSignal.timeout(10000))
+        if (!current()) return
+        const operational=h.positions.filter(x=>x.portfolio==='operational')
+        status.textContent='Automatic paper positions · '+operational.length+' open · '+h.day
+        const keep=new Set()
+        for (const x of h.positions) {
+          const key=[x.portfolio,x.symbol,x.strategy,x.entered].join('-')
+          keep.add(key)
+          let row=Array.from(list.children).find(el=>el.dataset.position===key)
+          if (!row) {
+            row=add(list,'details')
+            row.dataset.position=key
+            add(row,'summary')
+            add(row,'p',x.legs.map(([id,side])=>(side>0?'Buy 1 ':'Sell 1 ')+id).join(' · '))
+            add(row,'p','Entered '+stamp(x.entered*1000)+' · '+premium(x.cash)+' · Modeled risk '+money(x.risk))
+            add(row,'p','Target '+money(x.target)+' · Stop '+money(-x.stop))
+            add(row,'p')
+          }
+          const stale=x.marked && h.at-x.marked>20
+          const source=x.portfolio==='operational'?'Automatic':'Comparison only · '+label(x.portfolio)
+          row.firstChild.textContent=[source,x.symbol,label(x.strategy),
+            x.net==null?'Awaiting mark':(stale?'Stale P/L ':'Net P/L ')+money(x.net),
+            x.trigger && x.trigger+' pending'].filter(Boolean).join(' · ')
+          row.lastChild.textContent='Estimated costs '+money(x.fees)+' · '+(x.marked?'Marked '+stamp(x.marked*1000):'No mark yet')
+        }
+        for (const row of Array.from(list.children)) if (!keep.has(row.dataset.position)) row.remove()
+      } catch(e) {
+        if (!current()) return
+        if (e===401) return disconnect()
+        status.textContent='Automatic positions unavailable · Any previous marks are stale'
+      } finally {
+        if (current()) automaticTimer=setTimeout(update,5000)
+      }
+    }
+    update()
+  }
   async function paperHoldings(page=0) {
+    clearTimeout(automaticTimer)
     const version=++paperGeneration
     paperBox.replaceChildren()
     paperBox.hidden=liveView||active!=='Holdings'||!token
     if (paperBox.hidden) return
     watchBox.after(paperBox)
     add(paperBox,'h2','Paper holdings')
+    automaticPositions(add(paperBox,'section',null,'automaticHoldings'),version)
     button(paperBox,'View closed fills',()=>show('Fills',true))
     button(paperBox,'Refresh paper positions',()=>paperHoldings())
     workingLimits(add(paperBox,'div'),version)
@@ -1302,8 +1365,8 @@
       if (!response.ok) throw Error()
       const rows=await response.json()
       if (version!==paperGeneration) return
-      add(paperBox,'h3','Open paper positions')
-      if (!rows.length) add(paperBox,'p',page?'End of positions.':'No open paper positions.')
+      add(paperBox,'h3','Manual paper positions')
+      if (!rows.length) add(paperBox,'p',page?'End of positions.':'No open manual paper positions.')
       const list=add(paperBox,'div',null,'receiptList')
       for (const r of rows) {
         const t=r.ticket,q=r.final_quote||r.quote
@@ -1474,7 +1537,7 @@
     if (!Number.isFinite(time) || prev && time<=prev.time) return
     const preview=!!frame.session_preview
     if (prev && prev.preview!==preview) {points.length=0;run.selectedPoint=null;run.chart=null;priceMap.replaceChildren()}
-    const rows=[],marks=new Map()
+    const rows=[],marks=new Map(),below=new Set()
     data.opportunities.forEach((item,i)=>{
       const l=item.opportunity||item, info=frame.details?.[i], w=info?.entry_window
       if (info?.plot) marks.set(opportunityKey(item),info.plot)
@@ -1482,10 +1545,13 @@
       const profit=l.economics?.net_max_profit??l.maximum_profit
       const pop=l.net_probability_of_profit, ev=l.expected_net_pnl
       const policy=data.applied_policy
-      if (!Number.isFinite(pop) || pop<run.minPop || !Number.isFinite(loss) || loss<=0 ||
-          loss>run.maxLoss || w?.meets===false) return
+      if (!Number.isFinite(pop) || !Number.isFinite(loss) || loss<=0) return
       const ratio=Number.isFinite(profit)?profit/loss:null
-      if (ratio==null ? l.strategy!=='long_call' : ratio<Number(run.floor)/100) return
+      if (pop<run.minPop || loss>run.maxLoss || w?.meets===false ||
+          (ratio==null ? l.strategy!=='long_call' : ratio<Number(run.floor)/100)) {
+        below.add(opportunityKey(item))
+        return
+      }
       const entry=w?.profitability
       const risk=info?.guard?.reversal || info?.guard?.drop || info?.stability?.drop
       const reason=preview?'Stale quotes':policy?.research_mode?'Research only':
@@ -1496,17 +1562,39 @@
         !w?.meets || !Number.isFinite(ratio)?'Entry window unverified':null)
       const legs=item.opportunity?[l.short_quote,l.long_quote].map((q,j)=>
         (j?'Long ':'Short ')+q.contract.contract_symbol+' · '+money(q.bid)+' / '+money(q.ask)):[l.contract_symbol+' · Entry '+money(l.entry_price)]
-      rows.push({key:opportunityKey(item),plot:info?.plot,rank:i+1,loss,profit,pop,ev,ratio,reason,legs,entry,
+      rows.push({key:opportunityKey(item),plot:info?.plot,rank:i+1,loss,profit,pop,ev,ratio,reason,legs,entry,adverse:!!risk,
         name:label(l.strategy)+' · '+(item.opportunity?[l.short_quote.contract.strike,l.long_quote.contract.strike].join(' / '):l.strike),
         expiry:l.expiration,stable:info?.stability?.stable,difficulty:info?.management?.difficulty,
         fit:fit(info,run.style),worthless:l.worthless_probability})
     })
     rows.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason)||b.fit-a.fit||(b.entry?.edge??0)-(a.entry?.edge??0)||a.rank-b.rank)
     const previous=new Set(points.at(-1)?.rows.map(r=>r.key))
-    points.push({time,price:data.underlying_price,preview,rows,marks,flow:frame.order_flow,futures:frame.index_futures,risk:frame.session_risk,
+    points.push({time,price:data.underlying_price,preview,rows,marks,below,flow:frame.order_flow,futures:frame.index_futures,risk:frame.session_risk,
       observed:data.quality?.underlying_observation?.observed_at||data.chain_as_of,
       changed:rows.some(r=>!previous.has(r.key)),pending:run.qwen&&frame.analyzing})
     if (points.length>360) points.shift()
+  }
+  // A dot follows the original leading contract set, or the selected row.
+  function nodeQuality(run,point,latest) {
+    const original=point===run.selectedPoint && run.selectedKey?
+      point.rows.find(r=>r.key===run.selectedKey):point.rows[0]
+    if (!original || !latest || latest.preview || run.retrying || !(Date.now()<run.deadline))
+      return ['inactive','No current quote']
+    const row=latest.rows.find(r=>r.key===original.key)
+    if (latest.below?.has(original.key)) return ['weak','Weak · below current scan requirements']
+    if (!row) return ['inactive','No current match']
+    const ev=row.entry?.ev??row.ev
+    const ratio=row.entry?.ratio??row.ratio
+    const floor=Number(run.floor)/100
+    if (row.adverse || row.ev<=0 && Number.isFinite(row.ev) || Number.isFinite(ev) && ev<=0 ||
+        Number.isFinite(ratio) && ratio<floor || row.entry?.risk>run.maxLoss)
+      return ['weak','Weak · adverse movement, cost or risk check']
+    if (Number.isFinite(row.stable) && row.stable<run.minPop)
+      return ['mixed','Mixed · stable POP below minimum']
+    if (row.reason || !Number.isFinite(ev) || !Number.isFinite(ratio) ||
+        latest.review?.withheld || latest.pending && !latest.review)
+      return ['mixed','Mixed · '+(row.reason||'Incomplete evidence or review')]
+    return ['strong','Strong · positive modeled net P/L and scan checks passed']
   }
   function mapDecision(run,point,box) {
     const review=point.review
@@ -1592,6 +1680,7 @@
     const select=add(box,'select')
     select.setAttribute('aria-label','Opportunities at selected time')
     for (const row of point.rows) add(select,'option','#'+row.rank+' · '+row.name).value=row.key
+    add(box,'p',null,'currentQuality')
     const body=add(box,'div')
     const describe=()=>{
       const r=point.rows.find(r=>r.key===select.value)
@@ -1611,7 +1700,7 @@
     select.onchange=()=>{
       describe()
       run.hideCurve=false
-      overlayCurve(run,priceMap.querySelector('.mapPlot'))
+      paintMap(run)
     }
     if (point.rows.some(r=>r.key===run.selectedKey)) select.value=run.selectedKey
     describe()
@@ -1689,6 +1778,12 @@
       else mapDecision(run,sample,box)
       box.scrollTop=y
     }
+    const qualityText=box.querySelector('.currentQuality')
+    if (qualityText && run.selectedPoint) {
+      const [grade,reason]=nodeQuality(run,run.selectedPoint,sample)
+      qualityText.dataset.quality=grade
+      qualityText.textContent='Current · '+reason
+    }
     if (!plot.chart) {
       const title=add(plot,'div',null,'mapHeader')
       const name=add(title,'strong')
@@ -1713,7 +1808,12 @@
       const graph=add(plot,'div',null,'mapGraph')
       graph.tabIndex=0
       graph.setAttribute('aria-label','Price in USD by Eastern time. Drag or use arrows to pan. Plus and minus zoom. End follows latest.')
-      const foot=add(plot,'small')
+      const footer=add(plot,'small')
+      const legend=add(footer,'span',null,'qualityLegend')
+      legend.title='Current estimate for the original leading match or the selected contracts. Display only.'
+      for (const [quality,text] of [['strong','Strong'],['mixed','Mixed'],['weak','Weak'],['inactive','Inactive']])
+        add(legend,'span',text).dataset.quality=quality
+      const foot=add(footer,'span',null,'quoteStamp')
       plot.chart={name,badge,strip,intervals,style,reset,graph,readout,foot}
       graph.onkeydown=e=>{
         if (e.target!==graph) return
@@ -1853,10 +1953,12 @@
       const pos=i??visible.length-1
       const node=button(graph,'',()=>{run.selectedPoint=p;run.selectedKey=null;run.hideCurve=false;paintMap(run)})
       node.className='mapNode'
+      const [quality,explanation]=nodeQuality(run,p,sample)
+      node.dataset.quality=quality
       node.dataset.sample=p.time
       node.style.left=x(pos)+'%'
       node.style.top=Math.min(84,y(visible[pos].l)+5)+'%'
-      node.title=marketTime.format(p.time)+' ET · '+money(p.price)+' · '+p.rows.length+' matches'
+      node.title=marketTime.format(p.time)+' ET · '+money(p.price)+' · '+p.rows.length+' matches · '+explanation
       node.setAttribute('aria-label',node.title)
       node.setAttribute('aria-pressed',String(p===run.selectedPoint))
       if (node.dataset.sample===focus) node.focus({preventScroll:true})

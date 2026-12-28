@@ -417,8 +417,20 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 
 @router.get("/paper-session")
 def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
-                  start: date | None = None, end: date | None = None, integration: bool = False):
+                  start: date | None = None, end: date | None = None, integration: bool = False,
+                  holdings: bool = False):
     from app.services import session_paper
+    if holdings:
+        import sqlite3
+        import time
+        if day or start or end or integration:
+            raise HTTPException(422,"Holdings use the current trading date.")
+        try:
+            current=session_paper.open_holdings(session_paper.ROOT,time.time())
+        except (sqlite3.Error,OSError,ValueError,KeyError,TypeError):
+            raise HTTPException(503,"Automatic holdings unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False,holdings=current),
+                            headers={"Cache-Control":"private, no-store"})
     if integration:
         from app.services import managed_status
         import sqlite3
