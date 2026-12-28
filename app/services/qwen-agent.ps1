@@ -56,13 +56,22 @@ public static class LocalGuard {
             return now-input<TimeSpan.FromMinutes(30).Ticks ? "recent" : "locked";
         }
         if (state!=4 || !user) return "sessions";
-        if (disconnected<=0 || input<0 || now<Math.Max(disconnected,input)) return "unknown";
+        if (disconnected<=0 || input<=0 || now<Math.Max(disconnected,input)) return "unknown";
         return now-Math.Max(disconnected,input)<TimeSpan.FromMinutes(30).Ticks ? "recent" : "away";
     }
     public static string Combine(string local,string other) {
         if (local!="locked" && local!="vacant") return local;
         if (other=="none") return local=="locked" ? "locked" : "unknown";
-        return other;
+        return local=="vacant" && other=="away" ? "away" : "sessions";
+    }
+    public static bool MayExecute(string action,string initial,string final,bool quietWorkload) {
+        if (initial!=final || (final!="locked" && final!="away")) return false;
+        // A signed manual shutdown may interrupt background work. Suspend stays strict.
+        return action=="shutdown" || (quietWorkload &&
+            (action=="hibernate" || (action=="sleep" && final=="locked")));
+    }
+    public static string Retained(string prior,string next) {
+        return prior=="none" && next=="away" ? "away" : "sessions";
     }
     static string Inspect(Session s,bool console) {
         IntPtr p;
@@ -94,18 +103,23 @@ public static class LocalGuard {
                 if(s.id==0 || s.state==6) continue;
                 string result=Inspect(s,s.id==console);
                 if(s.id==console) local=result;
-                else if(result=="away") other=result;
+                else if(result=="away") {
+                    other=Retained(other,result);
+                    if(other!="away") return "sessions";
+                }
                 else return result;
             }
         } finally { WTSFreeMemory(p); }
+        if (console!=WTSGetActiveConsoleSessionId()) return "unknown";
         return Combine(local,other);
     }
 }
 '@
-function Get-LocalGuard {
+function Get-SessionGuard {
     if (Test-Path "$base\keep-awake") { return 'override' }
-    $state=[LocalGuard]::State()
-    if ($state -notin @('locked','away')) { return $state }
+    return [LocalGuard]::State()
+}
+function Get-SuspendGuard {
     $requests = @(& "$env:SystemRoot\System32\powercfg.exe" /requests)
     if ($LASTEXITCODE -ne 0 -or @($requests -match '^None\.$').Count -lt 6 -or
         @($requests -notmatch '^(?:[A-Z]+:|None\.|\s*)$').Count) { return 'workload' }
@@ -116,7 +130,11 @@ function Get-LocalGuard {
     if ([int]$cpu.PercentProcessorTime -ge 15 -or [int]$gpu -ge 10) { return 'workload' }
     return 'ready'
 }
-if ($Check) { Get-LocalGuard; return }
+if ($Check) {
+    Write-Output "Session guard: $(Get-SessionGuard)"
+    Write-Output "Sleep and hibernation workload guard: $(Get-SuspendGuard)"
+    return
+}
 if ($Update) {
     $taskName='NasdaqQwenPower'
     $null=Get-ScheduledTask -TaskName $taskName -TaskPath '\'
@@ -159,12 +177,23 @@ $handler.AllowAutoRedirect=$false
 $client=[Net.Http.HttpClient]::new($handler)
 $client.Timeout=[TimeSpan]::FromSeconds(4)
 $quiet=[Diagnostics.Stopwatch]::StartNew()
+$suspendQuiet=[Diagnostics.Stopwatch]::StartNew()
+$previousState='unknown'
 $gap=[Diagnostics.Stopwatch]::StartNew()
 while ($true) {
     try {
-        $guard='unknown'
-        try { $guard=Get-LocalGuard } catch { $guard='unknown' }
-        if ($guard -ne 'ready' -or $gap.Elapsed.TotalSeconds -gt 30) { $quiet.Restart() }
+        $sessionState=Get-SessionGuard
+        $guard=$sessionState
+        if ($sessionState -in @('locked','away')) { $guard='ready' }
+        if ($guard -ne 'ready' -or $gap.Elapsed.TotalSeconds -gt 30 -or $previousState -ne $sessionState) {
+            $quiet.Restart()
+            $suspendQuiet.Restart()
+        }
+        $previousState=$sessionState
+        if ($guard -eq 'ready') {
+            try { $workload=Get-SuspendGuard } catch { $workload='unknown' }
+            if ($workload -ne 'ready') { $suspendQuiet.Restart() }
+        }
         $gap.Restart()
         if ($guard -eq 'ready' -and $quiet.Elapsed.TotalSeconds -lt 300) { $guard='recent' }
         $nonce=[Guid]::NewGuid().ToString('N')
@@ -179,22 +208,26 @@ while ($true) {
         if ($reply -cnotmatch '^(none|sleep|hibernate|shutdown) ([0-9a-f]{64})$') { throw 'Invalid response' }
         $action=$Matches[1]
         if ($Matches[2] -cne (Get-Tag "reply $nonce $action")) { throw 'Authentication failed' }
-        if ($action -ne 'none' -and $guard -eq 'ready' -and (Get-LocalGuard) -eq 'ready' -and
-            $gap.Elapsed.TotalSeconds -lt 10) {
-            $finalState=[LocalGuard]::State()
-            # A retained session can only hibernate. Never shut down its applications.
-            if ($finalState -ne 'locked' -and -not ($finalState -eq 'away' -and $action -eq 'hibernate')) {
-                $quiet.Restart()
+        if ($action -ne 'none' -and $guard -eq 'ready') {
+            $canSuspend=$false
+            if ($action -ne 'shutdown' -and $suspendQuiet.Elapsed.TotalSeconds -ge 300) {
+                $canSuspend=(Get-SuspendGuard) -eq 'ready'
+            }
+            $quiet.Restart()
+            $suspendQuiet.Restart()
+            # A reconnect, unlock, override, or stale response cancels this request.
+            $finalState=Get-SessionGuard
+            if ($gap.Elapsed.TotalSeconds -ge 10 -or
+                -not [LocalGuard]::MayExecute($action,$sessionState,$finalState,$canSuspend)) {
                 Start-Sleep -Seconds 10
                 continue
             }
-            $quiet.Restart()
             if ($action -eq 'shutdown') {
                 & "$env:SystemRoot\System32\shutdown.exe" /s /t 0
             } else {
                 if (-not [LocalGuard]::SetSuspendState([byte]($action -eq 'hibernate'),0,0)) { throw 'Suspend failed' }
             }
         }
-    } catch { $quiet.Restart() }
+    } catch { $quiet.Restart(); $suspendQuiet.Restart() }
     Start-Sleep -Seconds 10
 }
