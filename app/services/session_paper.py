@@ -67,6 +67,62 @@ def ndx_chain(day):
                      include_underlying_quote=True,from_date=day,to_date=day)
 
 
+def ndx_quote(day):
+    """One standalone index read, outside the chain retry loop."""
+    from app.data.providers.schwab_auth import get_schwab_client
+    from app.data.providers.schwab_concurrency import schwab_request_lock
+    from app.services.ticket_broker import fetch
+    client=get_schwab_client()
+    with schwab_request_lock():
+        session=session_at(time.time())
+        if not session or session.session_date!=day:
+            raise ValueError("Outside session")
+        return fetch(client,client.get_quote,"$NDX")
+
+
+def index_tick(price,stamp,now,opening):
+    if type(price) not in (int,float) or not 0<price<float("inf"):
+        return "invalid price"
+    if type(stamp) not in (int,float) or not 0<stamp<float("inf"):
+        return "missing timestamp"
+    if stamp>now:
+        return "future timestamp"
+    if stamp<opening or now-stamp>15:
+        return "stale timestamp"
+    return "verified"
+
+
+def verified_index(root,session,slot,data,audit):
+    price,at,contracts=data
+    now=time.time()
+    opening=session.market_open.timestamp()
+    audit["chain_spot"]=index_tick(price,at,now,opening)
+    if audit["chain_spot"]=="verified":
+        audit["spot_source"]="chain"
+        return data
+    if (int(now)//300!=slot or now>=min(slot*300+90,session.market_close.timestamp()-1200)
+            or not (root/"enabled").is_file() or (root/"pause-auto-paper").exists()):
+        return 0,0,contracts
+    audit["quote_check"]="request failed"
+    payload=ndx_quote(session.session_date)
+    item=payload.get("$NDX") or {}
+    if item.get("symbol")!="$NDX" or item.get("assetMainType")!="INDEX":
+        audit["quote_check"]="unverified index identity"
+        return 0,0,contracts
+    if item.get("realtime") is not True or item.get("delayed") is True:
+        audit["quote_check"]="delayed or unverified"
+        return 0,0,contracts
+    quote=item.get("quote") or {}
+    price=quote.get("lastPrice")
+    ms=quote.get("tradeTime")
+    stamp=ms/1000 if type(ms) in (int,float) else None
+    audit["quote_check"]=index_tick(price,stamp,time.time(),opening)
+    if audit["quote_check"]!="verified":
+        return 0,0,contracts
+    audit["spot_source"]="index last"
+    return price,stamp,contracts
+
+
 def ndx_books(data,day,*,dte=0,audit=None):
     underlying=data.get("underlying") or {}
     if (data.get("symbol")!="$NDX" or underlying.get("symbol")!="$NDX"
@@ -100,7 +156,8 @@ def ndx_books(data,day,*,dte=0,audit=None):
                         q["volatility"]/100,q["quoteTimeInLong"]/1000,min(q["bidSize"],q["askSize"])))
     if not contracts:
         raise ValueError("No verified same-day PM options")
-    return data["underlyingPrice"],underlying["quoteTime"]/1000,contracts
+    ms=underlying.get("quoteTime")
+    return data.get("underlyingPrice"),ms/1000 if type(ms) in (int,float) else 0,contracts
 
 
 def snapshot(root,symbol,slot,day,audit=None):
@@ -193,6 +250,8 @@ async def scan(root,symbol,session,slot):
         try:
             if audit is not None:
                 data=await index_snapshot(root,session,slot,audit)
+                if data:
+                    data=await asyncio.to_thread(verified_index,root,session,slot,data,audit)
             else:
                 data=await asyncio.to_thread(snapshot,root,symbol,slot,session.session_date)
             if not data:

@@ -2731,6 +2731,8 @@
         const audit=r.index_filters
         if (audit?.books || audit?.metadata) {
           add(body,'h3','NDX · Latest scan filters')
+          if (audit.chain_spot) add(body,'p','Chain price · '+audit.chain_spot+
+            (audit.quote_check?' · Separate index quote · '+audit.quote_check:''))
           add(body,'p',!audit.books?'Chain screening incomplete':audit.pm_books+' PM contracts · '+(!audit.in_window?'Outside entry hours':
             !audit.fresh_spot?'Index price stale or invalid · no contracts evaluated':
             audit.eligible_books+' eligible quotes · '+audit.strategies+' qualifying strategies'))

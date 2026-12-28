@@ -34,6 +34,7 @@ def index_chain():
 def scan(tmp_path, monkeypatch):
     (tmp_path/"enabled").touch()
     monkeypatch.setattr(p,"time",SimpleNamespace(time=lambda:NOW))
+    monkeypatch.setattr(p,"ndx_quote",Mock(return_value={}))
     ask=AsyncMock(return_value={"bear_call":"include"})
     monkeypatch.setattr(p.ai,"ask",ask)
     def run(*responses):
@@ -144,3 +145,48 @@ def test_completed_position_is_separate(tmp_path):
     result=p.open_holdings(tmp_path,T+21)
     assert not result["positions"]
     assert len(result["closed"])==1 and result["closed"][0]["net"]==12.5
+
+
+def test_index_last_rescues_stale_chain(scan,monkeypatch):
+    raw=index_chain()
+    raw["underlying"]["quoteTime"]=0
+    lookup=Mock(return_value={"$NDX":dict(symbol="$NDX",assetMainType="INDEX",realtime=True,
+                   quote=dict(tradeTime=NOW*1000-250,lastPrice=600))})
+    monkeypatch.setattr(p,"ndx_quote",lookup)
+    state,data,n,chain,ask=scan(raw)
+    assert state=="reviewed" and n==1 and ask.await_count==1
+    lookup.assert_called_once_with(DAY)
+    assert data["_index"]["spot_source"]=="index last"
+
+
+@pytest.mark.parametrize("bad",[
+    dict(realtime=False),dict(delayed=True),dict(symbol="QQQ"),dict(assetMainType="EQUITY"),
+    dict(quote=dict(lastPrice=600,tradeTime=NOW*1000-16000)),
+    dict(quote=dict(lastPrice=600,quoteTime=NOW*1000)),
+    dict(quote=dict(lastPrice=600,tradeTime=NOW*1000+1)),
+    dict(quote=dict(lastPrice=0,tradeTime=NOW*1000))])
+def test_reject_unsafe_index_quote(scan,monkeypatch,bad):
+    raw=index_chain()
+    raw["underlying"].pop("quoteTime")
+    item=dict(symbol="$NDX",assetMainType="INDEX",realtime=True,
+              quote=dict(tradeTime=NOW*1000,lastPrice=600))
+    item.update(bad)
+    monkeypatch.setattr(p,"ndx_quote",Mock(return_value={"$NDX":item}))
+    state,data,n,_,ask=scan(raw)
+    assert state=="no eligible candidates" and n==0 and not ask.await_count
+    assert not data["_index"]["fresh_spot"]
+
+
+def test_index_last_never_retries_chain(scan,monkeypatch):
+    raw=index_chain()
+    raw["underlying"]["quoteTime"]=0
+    lookup=Mock(side_effect=error(502))
+    monkeypatch.setattr(p,"ndx_quote",lookup)
+    state,data,n,chain,ask=scan(raw)
+    assert chain.call_count==lookup.call_count==1 and n==0 and not ask.await_count
+    assert state=="data unavailable · HTTP 502"
+
+
+def test_no_extra_request_for_fresh_index(scan):
+    scan(index_chain())
+    p.ndx_quote.assert_not_called()

@@ -598,3 +598,7 @@ The first green-node assertion used a stabilized probability below the selected 
 ## 2026-12-28 NDX filters and closed paper fills
 
 Base dba4df5. Production e10e070 did not retain first-failure counts or display automatic Holdings. Through 10:10 Eastern, eight NDX screens returned no match and one request failed. The first-failure data cannot be inferred retrospectively. Open and closed summaries reconciled with the ledger. Compared 160 isolated synthetic screens against dba4df5, identical outputs including 250 qualifying strategies. 70 focused tests, Firefox 320/768/1280 and 19,313 full tests with 25 subtests passed, two warnings in 145.26 seconds. Evidence in ~/Downloads/NDX-filters. The user moved the approved single deployment into the session and the scheduled after-close restart was canceled.
+
+## NDX index price verification
+
+At 10:15 Eastern release 8c35be9 observed 64 PM contracts and an unverified spot during entry hours. No candidate reached strategy checks. The new fallback is restricted to one real-time $NDX quote outside chain retries, with no change to contract or risk checks. 63 targeted tests, Firefox 320/768/1280 and isolated regression passed, 19,324 tests, 25 subtests, two warnings in 145.87 seconds. Evidence in ~/Downloads/NDX-filters/spot*.txt. Require subsequent real-session verification. No changes to stop or profit thresholds.
