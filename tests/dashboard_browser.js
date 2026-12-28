@@ -193,7 +193,8 @@
       trades:[]}})
     if (url.startsWith('/dashboard/discovery-bars?')) {
       const symbol=new URL(url,location.href).searchParams.get('symbol')
-      return Response.json({symbol,bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
+      return Response.json({symbol,prices:{close:{price:98.76,at:Date.parse('2026-12-24T18:00:00Z')},
+        premarket:{price:99.12,at:Date.parse('2026-12-28T12:00:00Z')},after:null},windows:[],bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
     }
     if (url.startsWith('/dashboard/decision-desk')) {
       const row={rank:1,score:52.5,expiry:'2026-12-15',strategy:'bear_call',legs:[{symbol:'TEST',strike:500}],
@@ -401,6 +402,10 @@
     press('Start live prices')
     await tick()
     check(streams.length===1 && last.includes('/live/SPY?') && last.includes('strategies=bull_put'),'snapshot stream')
+    const strip=document.querySelector('.priceMap .sessionStrip')
+    check(strip?.textContent.includes('Last close$98.76') && strip.textContent.includes('13:00 ET') &&
+      strip.textContent.includes('Premarket$99.12') && strip.textContent.includes('After hours—Unavailable'),'session prices')
+    layout('session prices')
     check(document.querySelector('.priceMap .marketPrice')?.textContent==='100.00' &&
       document.querySelector('.priceMap').textContent.includes('HISTORY · VIEW ONLY'),'history before first scan')
     press('Close')

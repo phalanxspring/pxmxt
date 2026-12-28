@@ -440,3 +440,5 @@ Paper orders includes QQQ integration status with six response indicators and ma
 RDP guard follow-up · See [document 24](24-qwen-power.md). Windows task update required before physical verification.
 
 [Bounded wake recovery](24-qwen-power.md) adds reachability checks, packet retries and agent plus inference verification. Keep automatic hibernation off until physical recovery is reliable.
+
+[Discovery session prices](16-trading-platform-technical-reference.md#discovery-session-prices--december-2026) adds regular close, premarket and after-hours minute-bar readings above the chart. Paper and live execution controls unchanged.

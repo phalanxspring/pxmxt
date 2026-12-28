@@ -10,7 +10,7 @@ _lock = Lock()
 _last = -float("inf")
 
 
-def normalize(payload,symbol,now):
+def normalize(payload,symbol,now,*,full=False):
     if payload.get("symbol")!=symbol or not isinstance(payload.get("candles"),list):
         raise ValueError("Invalid price history")
     bars = {}
@@ -25,7 +25,8 @@ def normalize(payload,symbol,now):
         if t in bars:
             raise ValueError("Ambiguous bar")
         bars[t] = [t,o,h,l,c,v]
-    return [bars[t] for t in sorted(bars)[-1500:]]
+    keys=sorted(bars)
+    return [bars[t] for t in (keys if full else keys[-1500:])]
 
 
 def fetch(symbol,now):
@@ -41,7 +42,7 @@ def fetch(symbol,now):
     return SchwabMarketDataProvider._json_response(response)
 
 
-def recent(symbol):
+def recent(symbol,*,full=False):
     global _last
     if not re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,14}",symbol):
         return []
@@ -49,6 +50,8 @@ def recent(symbol):
     cached = _cache.get(symbol)
     cutoff = int(time.time()*1000)-7*86400000
     fallback = [row for row in cached[1] if row[0]>=cutoff] if cached else []
+    if not full:
+        fallback=fallback[-1500:]
     if not _lock.acquire(blocking=False):
         return fallback
     try:
@@ -60,14 +63,48 @@ def recent(symbol):
             return fallback
         _last = stamp
         now = datetime.now(timezone.utc)
-        rows = normalize(fetch(symbol,now),symbol,int(now.timestamp()*1000))
+        rows = normalize(fetch(symbol,now),symbol,int(now.timestamp()*1000),full=True)
         if not rows and fallback:
             return fallback
         if len(_cache)>=16 and symbol not in _cache:
             _cache.pop(next(iter(_cache)))
         _cache[symbol] = (stamp,rows)
-        return rows
+        return rows if full else rows[-1500:]
     except Exception:
         return fallback
     finally:
         _lock.release()
+
+
+def sessions(rows,now):
+    """Latest completed traded minutes, with exchange-calendar boundaries."""
+    from app.market_calendar import get_market_session, MarketCalendar
+    from app.market_time import EXCHANGE_TIMEZONE as eastern
+    today=now.astimezone(eastern).date()
+    prices=dict(close=None,premarket=None,after=None)
+    windows=[]
+    ms=lambda dt:int(dt.timestamp()*1000)
+    indexed={r[0]:r for r in rows if r[5]>0 and r[0]+60000<=ms(now)}
+    for offset in range(-7,9):
+        day=today+timedelta(days=offset)
+        session=get_market_session(MarketCalendar.NYSE,day)
+        if not session:
+            continue
+        start,end=ms(session.market_open),ms(session.market_close)
+        early=ms(datetime.combine(day,datetime.min.time(),eastern)+timedelta(hours=4))
+        late=early+16*3600000
+        for a,b in ((early,start),(end,late)):
+            if b>=ms(now):
+                windows.append([a,b])
+        if early>ms(now):
+            continue
+        for name,a,b in (("premarket",early,start),("close",end-60000,end),("after",end,late)):
+            if (b if name=="close" else a)>ms(now):
+                continue
+            # Avoid silently substituting an older day if this session has no bars.
+            prices[name]=None
+            for t in range(b-60000,a-1,-60000):
+                if t in indexed:
+                    prices[name]=dict(price=indexed[t][4],at=t+60000)
+                    break
+    return dict(prices=prices,windows=windows)

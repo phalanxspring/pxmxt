@@ -45,3 +45,5 @@ Maintained December 13, 2026. Start with 14-current-development-checkpoint.md, 1
 [Qwen power management](24-qwen-power.md) starts in Monitor only. Windows pairing, user activity veto, S3 and S4 recovery require physical verification. The earlier successful wake was from full shutdown per the operator. No live execution changes.
 
 [Bounded wake recovery](24-qwen-power.md) adds reachability checks, packet retries and agent plus inference verification. Keep automatic hibernation off until physical recovery is reliable.
+
+[Discovery session prices](16-trading-platform-technical-reference.md#discovery-session-prices--december-2026) adds regular close, premarket and after-hours minute-bar readings above the chart. Paper and live execution controls unchanged.

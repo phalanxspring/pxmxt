@@ -662,7 +662,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 #manualSchwab button,.connections article button{margin:6px 6px 0 0;max-width:100%;white-space:normal}
 
 /* The price tape and analysis occupy fixed tracks regardless of incoming content. */
-.priceMap:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,29%);height:clamp(350px,45svh,520px);background:#080607;border:1px solid #5a252c;margin:12px 0;overflow:hidden;overflow-anchor:none;container-type:inline-size}
+.priceMap:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,29%);height:clamp(420px,calc(45svh + 70px),590px);background:#080607;border:1px solid #5a252c;margin:12px 0;overflow:hidden;overflow-anchor:none;container-type:inline-size}
 .mapPlot,.mapAnalysis{min-width:0;min-height:0;padding:18px;overflow-wrap:anywhere}
 .mapPlot{display:grid;grid-template-rows:auto 1fr auto 36px;background:linear-gradient(180deg,#15080a,#080607)}
 .mapHeader,.mapAxis{display:flex;justify-content:space-between;align-items:center;gap:8px;font:12px var(--mono);color:#eab8b8}
@@ -686,7 +686,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .mapAnalysis button,.mapAnalysis select{max-width:100%;margin:6px 0}
 .mapAnalysis select{width:100%}
 @media(max-width:1080px){
- .priceMap:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-rows:320px 225px;height:547px}
+ .priceMap:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-rows:390px 225px;height:617px}
  .mapAnalysis{border:0;border-top:1px solid #5a252c}
  .mapPlot,.mapAnalysis{padding:12px}
  .mapHeader strong{font-size:17px}
@@ -712,7 +712,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .exitPanel details { margin-top:12px }
 
 /* Discovery chart. Keep interaction inside the plot without trapping page scroll. */
-.priceMap .mapPlot{position:relative;background:#0b090b;grid-template-rows:30px 38px 38px minmax(0,1fr) 32px;overflow:hidden}
+.priceMap .mapPlot{position:relative;background:#0b090b;grid-template-rows:30px 70px 38px 38px minmax(0,1fr) 32px;overflow:hidden}
 .mapPlot .mapGraph{margin:6px 62px 24px 9px;touch-action:pan-y;cursor:crosshair;user-select:none;isolation:isolate}
 .mapPlot .mapGrid{border-color:#332328;pointer-events:none}
 .mapPlot .mapGrid span,.marketPrice span,.marketCross span{position:absolute;left:calc(100% + 4px);right:auto;transform:translateY(-50%);font:11px var(--mono);color:#deabab;white-space:nowrap}
@@ -730,17 +730,17 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .marketCross span{top:var(--cy);background:#48363a}
 .mapPlot .mapHeader,.mapPlot>small{overflow:hidden}
 .mapPlot .mapNode[aria-pressed=true]{z-index:3}
-.curveInset{position:absolute;left:12px;top:105px;width:min(335px,calc(100% - 84px));z-index:4;background:#120b0df5;border:1px solid #a83645;box-shadow:0 8px 26px #000a}
+.curveInset{position:absolute;left:12px;top:175px;width:min(335px,calc(100% - 84px));z-index:4;background:#120b0df5;border:1px solid #a83645;box-shadow:0 8px 26px #000a}
 .curveInset button{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;color:#ff9496}
 .curveBody{padding:6px 9px;font:12px/1.4 var(--mono);max-height:185px;overflow:auto}
 .curveBody strong{color:#ffe0dc}
 .curveBody svg{display:block;width:100%;height:80px}
 .curveLegend{display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:#ffadad}
 @media(max-width:600px){
- .priceMap .mapPlot{padding:6px;grid-template-rows:28px 36px 41px minmax(0,1fr) 34px}
+ .priceMap .mapPlot{padding:6px;grid-template-rows:28px 70px 36px 41px minmax(0,1fr) 34px}
  .marketTools button{font-size:11px;padding:4px}
  .marketOHLC{font-size:11px}
- .curveInset{top:105px;left:5px;width:calc(100% - 70px)}
+ .curveInset{top:175px;left:5px;width:calc(100% - 70px)}
  .curveBody{max-height:139px}
  .curveBody svg{height:53px}
  .mapHeader span{font-size:10px}
@@ -776,3 +776,13 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .memoryCards .memoryCell{display:grid;gap:4px;padding-top:12px;margin-top:12px;border-top:1px solid #5e3034}
 .memoryCards .memoryCell span{color:#ffabad;font:13px var(--mono)}
 .qqqReadiness .sessionBody{overflow-anchor:none}
+.sessionStrip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#120a0c;border-block:1px solid #682c32;font:12px var(--mono);color:#ffbabb}
+.sessionStrip>div{display:grid;align-content:center;gap:2px;min-width:0;padding-inline:8px}
+.sessionStrip>div+div{border-left:1px solid #58262b}
+.sessionStrip strong{font-size:16px;color:#ff7579}
+.sessionStrip time{font-size:11px;color:#edb3b6}
+@container (max-width:470px){
+ .sessionStrip>div{padding-inline:3px;font-size:11px}
+ .sessionStrip strong{font-size:13px}
+ .sessionStrip time{font-size:10px;line-height:12px}
+}

@@ -406,9 +406,12 @@ def historical_qqq(owner: Owner):
 
 
 @router.get("/discovery-bars")
-def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str = Depends(paired)):
-    from app.services.discovery_chart import recent
-    return JSONResponse(dict(symbol=symbol,bars=recent(symbol),execution_allowed=False),
+def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str = Depends(paired), sessions: bool = False):
+    from datetime import datetime,timezone
+    from app.services import discovery_chart as chart
+    rows=chart.recent(symbol,full=True) if sessions else chart.recent(symbol)
+    extra=chart.sessions(rows,datetime.now(timezone.utc)) if sessions else {}
+    return JSONResponse(dict(symbol=symbol,bars=rows[-1500:],execution_allowed=False,**extra),
                         headers={"Cache-Control":"private, no-store"})
 
 

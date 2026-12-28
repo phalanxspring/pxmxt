@@ -1615,21 +1615,51 @@
     if (point.rows.some(r=>r.key===run.selectedKey)) select.value=run.selectedKey
     describe()
   }
+  const sessionTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
+    month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  async function loadSessionPrices(run,state) {
+    state.requested=Date.now()
+    state.fetching=true
+    try {
+      const d=await privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)+'&sessions=true',null,AbortSignal.timeout(15000))
+      if (run!==feed || run.chart!==state || d.symbol!==run.symbol || !Array.isArray(d.bars)) return
+      state.history=d.bars
+      state.prices=d.prices
+      state.windows=d.windows
+      if (!priceMap.hidden && active==='Discovery') refreshView(run,()=>paintMap(run))
+    } catch (e) {
+      if (e===401 && run===feed) disconnect()
+    } finally {
+      state.fetching=false
+      if (run===feed && run.chart===state && !state.history?.length && !run.points?.length)
+        priceMap.textContent='No recent '+run.symbol+' price available. Waiting for live data…'
+    }
+  }
+  function refreshSessionPrices() {
+    const state=feed?.chart,now=Date.now()
+    if (!state || state.fetching || document.hidden || priceMap.hidden || active!=='Discovery' ||
+        now-state.requested<60000 || !state.windows?.some(([a,b])=>a<=now && now<b)) return
+    const rect=priceMap.getBoundingClientRect()
+    if (rect.bottom>0 && rect.top<innerHeight) loadSessionPrices(feed,state)
+  }
+  setInterval(refreshSessionPrices,5000)
+  function sessionStrip(strip,prices) {
+    if (strip.childElementCount && strip.prices===prices) return
+    strip.prices=prices
+    strip.replaceChildren()
+    for (const [key,title] of [['close','Last close'],['premarket','Premarket'],['after','After hours']]) {
+      const cell=add(strip,'div')
+      const entry=prices?.[key]
+      add(cell,'span',title)
+      add(cell,'strong',entry?money(entry.price):'—')
+      add(cell,'time',entry?sessionTime.format(entry.at).replace(',','')+' ET':'Unavailable')
+    }
+  }
   function paintMap(run) {
     if (!run || feed!==run || run.intelligence) return
     priceMap.hidden=false
     const state=run.chart??={minutes:1,count:80,line:false,anchor:null}
-    if (!state.loading) {
-      state.loading=true
-      privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)).then(d=>{
-        if (d.symbol!==run.symbol || !Array.isArray(d.bars)) return
-        state.history=d.bars
-        if (run===feed && run.chart===state && !priceMap.hidden) refreshView(run,()=>paintMap(run))
-      }).catch(()=>{}).finally(()=>{
-        if (run===feed && run.chart===state && !state.history?.length && !run.points?.length)
-          priceMap.textContent='No recent '+run.symbol+' price available. Waiting for live data…'
-      })
-    }
+    if (!state.requested) loadSessionPrices(run,state)
     const historical=!(run.deadline>Date.now()) || run.retrying || !run.points?.length
     const points=historical?[]:run.points
     const bar=state.history?.at(-1)
@@ -1662,6 +1692,8 @@
       const title=add(plot,'div',null,'mapHeader')
       const name=add(title,'strong')
       const badge=add(title,'span')
+      const strip=add(plot,'div',null,'sessionStrip')
+      strip.title='Completed one-minute bar closes · Eastern time · View only'
       const controls=add(plot,'div',null,'marketTools')
       controls.setAttribute('aria-label','Price chart controls')
       const update=()=>paintMap(run)
@@ -1681,7 +1713,7 @@
       graph.tabIndex=0
       graph.setAttribute('aria-label','Price in USD by Eastern time. Drag or use arrows to pan. Plus and minus zoom. End follows latest.')
       const foot=add(plot,'small')
-      plot.chart={name,badge,intervals,style,reset,graph,readout,foot}
+      plot.chart={name,badge,strip,intervals,style,reset,graph,readout,foot}
       graph.onkeydown=e=>{
         if (e.target!==graph) return
         if (e.key==='ArrowLeft') state.pan(-3)
@@ -1708,6 +1740,7 @@
       graph.onpointerleave=()=>state.cursor()
     }
     const {name,badge,intervals,style,reset,graph,readout,foot}=plot.chart
+    sessionStrip(plot.chart.strip,state.prices)
     name.textContent=run.symbol+'  '+money(last.price)
     badge.textContent=historical?'HISTORY · VIEW ONLY':last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
     intervals.forEach((b,i)=>b.setAttribute('aria-pressed',String(state.minutes===[1,5,15,30][i])))

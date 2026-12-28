@@ -176,3 +176,21 @@ def test_power_boundary(public,monkeypatch,tmp_path):
     assert public.post(path,json={"action":"other"},headers=headers).status_code==422
     assert public.post(path,json={"action":"wake"},headers=headers).status_code==202
     assert p.load("command")["action"]=="wake"
+
+
+def test_discovery_session_prices(public,monkeypatch):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import discovery_chart
+    path="/dashboard/discovery-bars?symbol=QQQ&sessions=true"
+    assert public.get(path).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    def bars(symbol,*,full):
+        assert symbol=="QQQ" and full
+        return []
+    monkeypatch.setattr(discovery_chart,"recent",bars)
+    response=public.get(path)
+    data=response.json()
+    assert data["execution_allowed"] is False
+    assert data["prices"]==dict(close=None,premarket=None,after=None)
+    assert data["windows"] and "no-store" in response.headers["cache-control"]

@@ -39,3 +39,30 @@ def test_offline_history_is_symbol_and_time_bounded(monkeypatch):
     assert chart.recent("QQQ")==[last]
     assert chart.recent("SPY")==[]
     assert chart.recent("QQQ")==[last]
+
+
+def test_session_prices():
+    from datetime import datetime
+    def t(s):
+        return datetime.fromisoformat("2026-12-"+s+"-05:00")
+    def row(s,price,v=2):
+        return [int(t(s).timestamp()*1000),price,price,price,price,v]
+    rows=[row("24T09:29",100),row("24T12:59",101),row("24T13:00",102),
+          row("24T20:00",103),row("25T09:20",104),row("28T03:59",105),
+          row("28T04:00",106),row("28T04:01",107,0),row("28T04:02",108)]
+    result=chart.sessions(rows,t("28T04:02"))
+    assert {k:v['price'] for k,v in result['prices'].items()}==dict(close=101,premarket=106,after=102)
+    assert result['prices']['close']['at']==int(t("24T13:00").timestamp()*1000)
+    assert [int(t("28T04:00").timestamp()*1000),int(t("28T09:30").timestamp()*1000)] in result['windows']
+    assert chart.sessions(rows,t("28T04:00"))['prices']['premarket'] is None
+    assert chart.sessions(rows,t("28T15:59"))['prices']['close']['price']==101
+    assert chart.sessions(rows,t("28T16:00"))['prices']==dict(close=None,premarket={'price':108,'at':int(t("28T04:03").timestamp()*1000)},after=None)
+
+
+def test_summer_hours():
+    from datetime import datetime
+    at=datetime.fromisoformat("2026-07-06T20:00:00+00:00")
+    stamp=int(at.timestamp()*1000)
+    prices=chart.sessions([[stamp-60000,1,1,1,1,1],[stamp,2,2,2,2,1]],at)['prices']
+    assert prices['close']==dict(price=1,at=stamp)
+    assert prices['after'] is None

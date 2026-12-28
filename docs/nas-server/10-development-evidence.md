@@ -568,3 +568,7 @@ Base 34d3c18. Fresh paired status remained sessions after reported disconnect. T
 ## Bounded Wake-on-LAN follow-up
 
 Base 50052ec. Targeted tests passed 41 and isolated regression passed 19,268 tests with 25 subtests and two warnings, both exit 0. The local attempt sent subnet UDP 9 twice, subnet UDP 7 once and a limited broadcast UDP 7 fallback when raw Ethernet was denied. No privilege changes. Agent unavailable at 120 seconds. See ~/Downloads/Qwen-wake for test and live attempt logs. Physical hibernation recovery remains unverified. Keep Monitor only.
+
+## Discovery session prices
+
+Base 12bc8cb. 20 targeted tests passed and isolated full regression passed 19,271 tests with 25 subtests and two warnings. Firefox fixtures passed at 320, 768 and 1280 px. Coverage includes authenticated access, legacy response, early close, holiday, summer time, missing and partial bars and zero volume. Evidence in ~/Downloads/Discovery-sessions. No signed-in live chart verified. See document 16 for price semantics.
