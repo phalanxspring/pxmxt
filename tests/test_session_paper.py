@@ -547,3 +547,19 @@ def test_model_exception_remains_distinct(monkeypatch):
     audit={}
     assert not screen("QQQ",SESSION,T,600,T,books(),audit=audit)
     assert audit["candidates"]["bear_call"]=={"pricing or model exception":1}
+
+
+@pytest.mark.parametrize("state,expected",[
+    ("scan rejected 502 · upstream HTTP 429","HTTP 429"),
+    ("unknown upstream detail","ValueError"),
+])
+def test_missing_qqq_sample_diagnostic(tmp_path,monkeypatch,state,expected):
+    import sqlite3
+    monkeypatch.setattr(p,"time",type("Clock",(),{"time":lambda:T+80}))
+    with closing(sqlite3.connect(tmp_path/"samples.sqlite")) as db,db:
+        db.execute("CREATE TABLE samples(slot INTEGER,state TEXT,payload BLOB)")
+        db.execute("INSERT INTO samples VALUES(1,?,NULL)",(state,))
+    asyncio.run(p.scan(tmp_path,"QQQ",SESSION,1))
+    with closing(p.read(tmp_path/p.FILE)) as db:
+        assert db.execute("SELECT state FROM scans").fetchall()==[("data unavailable · "+expected,)]
+        assert not db.execute("SELECT 1 FROM signals").fetchone()

@@ -79,3 +79,13 @@ The first instrumented regular-hours scan passed the 64 PM contracts to the scan
 ### Schwab transport compatibility
 
 The installed OAuth client can use httpx2 even when httpx is installed. Recognize both exception families for scheduled QQQ and NDX diagnostics and the existing bounded transient retry. Keep existing deadlines and retry limits. Never retry authorization errors, rate limits or unclassified failures. Save fixed categories and numeric status only, never response content.
+
+## QQQ net profitability study · December 29
+
+Paper Orders → QQQ · Profitability and Qwen decisions uses the paired read-only session route. The December 29 diagnostic recognizes the scheduled collector's exact upstream HTTP 429 category for missing QQQ payloads. No extra requests, retry or credential handling.
+
+The operational closed-fill replay checks one bullish and one bearish position at most across strategies. Simultaneous entries use modeled net EV then strategy name. A blocked trade does not consume capacity. Compare $15 minimum target and twice estimated costs, an adverse 0.30% move in 15 minutes or reversal with opposite 0.15% moves over 10 and 5 minutes, and positive net expectancy separately and together. Missing price history is excluded from matched regime tests. Net score = (20 × modeled net EV + n × prior mean net) / (20 + n). Prior measured QQQ strategy closes use the execution-history gate of five over three earlier dates within twenty prior scan days. Prior estimates are observational. Never deduct costs again.
+
+Compare 10/15/20% stops at observed pre-exit marks, excluding paths without coverage. Compare 40/45/50/60/75% targets on bounded original target exits with existing protective stops, limited 15–20 minute extension and overlap exclusions. These are independent fixed-entry tests. No replacement trades. Five-minute same-mark approximations miss intrabar moves. No trading is zero exposure and has no win rate.
+
+After the original three QQQ decisions and managed start, run at most one local comparison review per eligible slot. Snapshot prior-slot operational exposure and current pending older signals. Rank by net dollars. Select one eligible strategy or skip. Distinguish mandatory skip, voluntary skip, unavailable and late. Store separate qqq-profit-review-v1.sqlite with candidate summaries and verdicts only. Score fully priced slots against the original Primary includes on the same delayed five-minute outcomes. Slot P/L and managed exits are different experiments. No backdating, retraining, broker actions or changes to active rules, defaults or safeguards.

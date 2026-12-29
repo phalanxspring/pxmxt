@@ -2701,7 +2701,10 @@
     const labels={reward22:'Reward / risk ≥ 22%',reward25:'Reward / risk ≥ 25%',reward35:'Reward / risk ≥ 35%',
       cost25:'Cost ≤ 25% of target',cost50:'Cost ≤ 50% of target',cost75:'Cost ≤ 75% of target',
       direction:'Avoid opposing 15 min move',combined:'22% reward + 50% cost + direction',
-      45:'Take 45% of max gain',60:'Take 60% of max gain'}
+      overlap:'One position per direction',regime:'Avoid reversals and opposing trends',
+      payout:'Target ≥ $15 and twice costs',expectancy:'Positive net expectancy',net_policy:'All four net filters',
+      stop10:'10% risk stop',stop15:'15% risk stop',stop20:'20% risk stop',
+      ...Object.fromEntries([40,45,50,60,75].map(n=>[n,'Take '+n+'% of max gain']))}
     let data,seq=0
     function render() {
       body.replaceChildren()
@@ -2714,16 +2717,39 @@
           keys.map(k=>{
             const r=g.scenarios[k]
             return [labels[k],r.n,r.kept,money(r.base),r.n&&!r.kept?'No trades':money(r.net),
-              r.kept?money(r.delta):'—',r.n?percent(r.original_wins/r.n):'—',r.kept?percent(r.wins/r.kept):'—',
+              r.n?money(r.delta):'—',r.n?percent(r.original_wins/r.n):'—',r.kept?percent(r.wins/r.kept):'—',
               money(r.missed),money(r.avoided),r.missing]
           }),body)
       }
       if (g.closed) {
+        scenario('Net profitability · Entry decisions',['net_policy','overlap','expectancy','payout','regime'])
+        add(body,'p','Closed trades only. One bullish and one bearish position at most in the overlap test. Net expectancy blends modeled EV with prior strategy net P/L after 5 closes over 3 earlier sessions. Prior weight = closes / (20 + closes). Costs already included.')
+        add(body,'p','Avoid opposing 0.30% moves over 15 minutes and reversals of at least 0.15% in each direction over the last 10 then 5 minutes. Missing history is excluded from regime comparisons.')
+        scenario('Tighter stops · Current stop 25% of risk',['stop10','stop15','stop20'])
+        add(body,'p','First observed breach before the original exit. Excludes missing paths and trades without an intervening five-minute mark. No replacement entries. These marks can miss intrabar moves.')
         scenario('Entry filters',['reward22','reward25','reward35','cost25','cost50','cost75','direction','combined'])
         add(body,'p','Direction excludes trades against a QQQ move exceeding 0.10% over three five-minute intervals. Costs use the opening estimate for both sides of the trade.')
-        scenario('Profit targets · Current target 30%',['45','60'])
+        scenario('Profit targets · Current target 30%',['40','45','50','60','75'])
         add(body,'p','Only original target exits can extend. Keep the stop and exit at the first available mark 15–20 minutes later if neither threshold is observed sooner. Five-minute quotes can miss stops. Overlapping entries are removed. Missing paths are excluded from both net figures.')
       } else add(body,'p','No closed operational trades for this selection.')
+      add(body,'h2','Qwen 14B · Net profitability review · All strategies')
+      const reviews=data.reviews||[], priced=reviews.filter(r=>r.net!=null)
+      const total=k=>money(priced.reduce((a,r)=>a+r[k],0))
+      add(body,'p',reviews.length?reviews.length+' reviews · '+reviews.filter(r=>r.pick==='skip').length+' no trade (including '+reviews.filter(r=>r.forced&&r.pick==='skip').length+' required by filters) · '+reviews.filter(r=>!r.pick).length+' unavailable or late · '+priced.length+' fully priced slots':'No recorded net reviews for this date. Older model decisions are not reconstructed.')
+      if(priced.length) add(body,'p','Matched five-minute net · One pick or skip '+total('net')+' · Original Primary includes '+total('primary')+' · Separate from managed fills.')
+      if(reviews.length) {
+        const choice=add(body,'select')
+        choice.setAttribute('aria-label','Net review scan time Eastern')
+        const details=add(body,'div')
+        for(const [i,r] of reviews.entries()) add(choice,'option',new Date(r.slot*300000).toLocaleTimeString('en-US',{timeZone:'America/New_York'})+' ET · '+label(r.pick||'unavailable')).value=i
+        choice.onchange=()=>{
+          const r=reviews[Number(choice.value)]
+          details.replaceChildren()
+          add(details,'p','Decision · '+label(r.pick||'unavailable')+(r.forced?' · No eligible strategy':'')+' · '+label(r.reason)+' · '+(r.net==null?'Outcome unavailable or pending':money(r.net)))
+          table(['Strategy','Net score','Modeled EV','Prior mean','Prior closes','Regime','Exclusions'],r.ranking.map(x=>[label(x.style),money(x.net_score),money(x.modeled_ev),x.prior_mean==null?'—':money(x.prior_mean),x.prior_closes,x.regime,x.blocked.join(', ')||'Eligible']),details)
+        }
+        choice.onchange()
+      }
       add(body,'h2','Qwen 14B · Matched five-minute outcomes')
       const base=g.models.quant
       if (base) {

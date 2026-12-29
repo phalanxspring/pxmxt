@@ -5,11 +5,46 @@ from functools import lru_cache
 import json
 
 from app.market_calendar import MarketCalendar, get_market_session
-from app.services import flow_pairs, session_paper as paper
+from app.services import flow_pairs, session_paper as paper, profit_review
+
+
+TARGETS = (40, 45, 50, 60, 75)
+STOPS = (10, 15, 20)
+
+
+def spot_at(archive, session, slot):
+    if archive is None or slot*300 < session.market_open.timestamp():
+        return None
+    sample = paper.ai.read_sample(archive, slot)
+    if not sample or sample["chain"]["underlying_symbol"] != "QQQ":
+        return None
+    if int(datetime.fromisoformat(sample["at"]).timestamp()) // 300 != slot:
+        return None
+    return sample["chain"]["underlying_price"]
+
+
+def tighter(x, entered, closed, net, pct, books):
+    """Replay observed pre-exit books only. Require continuous five-minute coverage."""
+    observed = False
+    for slot in range(int(entered // 300)+1, int(closed // 300)+1):
+        quotes = books(slot)
+        cash = paper.cross(x["legs"], quotes, False, entered)
+        if cash is None:
+            return None
+        stamp = max(quotes[k][0] for k, _ in x["legs"])
+        if stamp >= closed:
+            break
+        observed = True
+        cost = x["opening_cost"] + sum(.65+paper.impact(*quotes[k][1:]) for k,_ in x["legs"])
+        mark = round(x["cash"] + cash - cost, 2)
+        if mark <= -x["risk"] * pct / 100:
+            return mark
+    return net if observed else None
 
 
 SCENARIOS = ("reward22", "reward25", "reward35", "cost25", "cost50", "cost75",
-             "direction", "combined", "45", "60")
+             "direction", "combined", *(str(n) for n in TARGETS),
+             *(f"stop{n}" for n in STOPS), "overlap", "regime", "payout", "expectancy", "net_policy")
 
 
 def filters(style, signal, prior):
@@ -67,14 +102,22 @@ def summarize(values):
                 avoided=round(sum(max(-x, 0) for x in omitted), 2))
 
 
-def study(rows, prior, books, cutoff):
+def study(rows, prior, books, cutoff, decisions=None):
     cases = {key: [] for key in SCENARIOS}
     busy = {}
     for style, slot, entered, raw, closed, net, reason, signal in rows:
         flags = filters(style, json.loads(signal), prior(slot))
         for key, keep in flags.items():
             cases[key].append((net, net if keep else keep))
-        for pct in (45, 60):
+        x = json.loads(raw)
+        for pct in STOPS:
+            value = tighter(x,entered,closed,net,pct,books) if "risk" in x else None
+            cases[f"stop{pct}"].append((net,value))
+        if decisions is not None:
+            flags = decisions[style,slot]
+            for key, keep in flags.items():
+                cases[key].append((net,net if keep else keep))
+        for pct in TARGETS:
             value = net
             if entered <= busy.get((style, pct), 0):
                 value = False
@@ -104,15 +147,38 @@ def report(root, day):
     path = root / "samples.sqlite"
     with (closing(paper.read(path)) if path.is_file() else nullcontext()) as archive:
         @lru_cache(maxsize=80)
+        def price(slot):
+            return spot_at(archive, session, slot)
+
         def prior(slot):
-            if archive is None or (slot-3)*300 < session.market_open.timestamp():
-                return None
-            sample = paper.ai.read_sample(archive, slot-3)
-            if not sample or sample["chain"]["underlying_symbol"] != "QQQ":
-                return None
-            if int(datetime.fromisoformat(sample["at"]).timestamp()) // 300 != slot-3:
-                return None
-            return sample["chain"]["underlying_price"]
+            return price(slot-3)
+
+        # Decide across strategies before filtering the display. Only prior sessions
+        # contribute executed net history. Ignore future exits when checking overlap.
+        decisions = {}
+        if rows:
+            with closing(paper.read(root / paper.FILE)) as db:
+                profiles = paper.fill_history.profiles(db, "QQQ", str(day))
+            # Rejected trades cannot consume capacity. Resolve simultaneous fills
+            # by descending pre-entry EV, then stable strategy name.
+            busy = {"overlap":{}, "net_policy":{}}
+            ordered = sorted(rows,key=lambda r:(r[2],-json.loads(r[7])["ev"],r[0]))
+            for style,slot,entered,_,closed,_,_,raw in ordered:
+                signal = json.loads(raw)
+                direction = profit_review.side(style)
+                market = profit_review.regime(signal["spot"],price(slot-1),prior(slot))
+                info = profit_review.economics(style,signal,profiles.get(style,{}),market,set())
+                flags = {k:k not in info["blocked"] for k in ("regime","payout","expectancy")}
+                if market == "unknown":
+                    flags["regime"] = None
+                for policy, until in busy.items():
+                    keep = bool(direction) and entered > until.get(direction,0)
+                    if policy=="net_policy":
+                        keep = None if market=="unknown" else keep and all(flags.values())
+                    if keep:
+                        until[direction] = closed
+                    flags[policy] = keep
+                decisions[style,slot] = flags
 
         @lru_cache(maxsize=80)
         def books(slot):
@@ -120,11 +186,11 @@ def report(root, day):
 
         for style in sorted({"all", *pairs["groups"], *(r[0] for r in rows)}):
             subset = [r for r in rows if style == "all" or r[0] == style]
-            scenarios = study(subset, prior, books, min(now, session.market_close.timestamp()-900))
+            scenarios = study(subset, prior, books, min(now, session.market_close.timestamp()-900), decisions)
             group = pairs["groups"].get(style, {})
             groups[style] = dict(closed=len(subset), net=round(sum(r[5] for r in subset), 2),
                                  scenarios=scenarios,
                                  models={k: {m: v for m, v in stats.items() if m != "points"}
                                          for k, stats in group.items() if k != "matched"})
         books.cache_clear()
-    return dict(day=str(day), groups=groups, coverage=pairs["coverage"])
+    return dict(day=str(day), groups=groups, coverage=pairs["coverage"], reviews=profit_review.results(root,day))

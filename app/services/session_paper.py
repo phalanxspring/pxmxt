@@ -160,6 +160,10 @@ def ndx_books(data,day,*,dte=0,audit=None):
     return data.get("underlyingPrice"),ms/1000 if type(ms) in (int,float) else 0,contracts
 
 
+class _RateLimitedSample(ValueError):
+    """The scheduled QQQ collector already received a rate limit for this slot."""
+
+
 def snapshot(root,symbol,slot,day,audit=None):
     if symbol=="NDX":
         return ndx_books(ndx_chain(day),day,audit=audit)
@@ -167,6 +171,11 @@ def snapshot(root,symbol,slot,day,audit=None):
         raise ValueError("Unsupported ticker")
     with closing(read(root/"samples.sqlite")) as db:
         data=ai.read_sample(db,slot)
+        if not data and db.execute(
+            "SELECT 1 FROM samples WHERE slot=? AND payload IS NULL AND state=?",
+            (slot,"scan rejected 502 · upstream HTTP 429"),
+        ).fetchone():
+            raise _RateLimitedSample()
     if not data:
         return None
     at,chain,_=history_options.parse(data)
@@ -261,7 +270,7 @@ async def scan(root,symbol,session,slot):
             if audit is not None:
                 audit["strategies"]=len(best)
         except Exception as exc:
-            category=type(exc).__name__
+            category="HTTP 429" if isinstance(exc,_RateLimitedSample) else type(exc).__name__
             if audit is not None and isinstance(exc,market_http.STATUS):
                 category=f"HTTP {exc.response.status_code}"
             with db:
@@ -320,6 +329,12 @@ async def scan(root,symbol,session,slot):
             if pair:
                 await asyncio.to_thread(managed_study.start,root,session,slot,best,(answers,*pair),
                                         regime,time.time(),payload.get("matched_prior",{}))
+
+                try:
+                    from app.services import profit_review
+                    await profit_review.review(root,session,slot,best,history)
+                except Exception as exc:
+                    LOG.warning("QQQ profit review unavailable (%s)",type(exc).__name__)
 
 
 def fetch_books(names):
