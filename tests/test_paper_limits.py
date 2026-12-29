@@ -50,3 +50,20 @@ def test_comparison_isolation(tmp_path):
         for arm in ("primary","challenger","control"):
             result=limits.evaluate(db,DAY,arm,"long_call",30,dict(daily_loss=100),True)
             assert result==("daily_loss" if arm=="control" else None)
+
+
+def test_session_overlay(tmp_path):
+    path=tmp_path/f"operational-limits-{DAY}.json"
+    caps=dict(daily_loss=15000,open_risk=50000,loss_streak=3,daily_trades=20,correlated=30000)
+    path.write_text(json.dumps(dict(revision=0,**{k:dict(enabled=True,value=v) for k,v in caps.items()})))
+    assert limits.operational_limits(tmp_path,DAY)==caps
+    with closing(paper.ledger(tmp_path)) as db:
+        def gate(day=DAY,managed=False):
+            return limits.block(tmp_path,db,day,"Primary" if managed else "QQQ","bull_put",501,managed)
+        assert gate()=="limit: open risk"
+        assert gate(managed=True) is None
+        assert gate("2026-12-15") is gate("2026-12-17") is None
+        assert limits.load(tmp_path).active()=={}
+        path.write_text("{}")
+        assert gate()=="limit: settings or metrics unavailable"
+        assert gate(managed=True) is None

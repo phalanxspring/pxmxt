@@ -538,7 +538,15 @@ def power_request(request: Request, body: PowerAction, owner: str = Depends(pair
 
 
 def limits_response(settings):
-    return JSONResponse(dict(execution_allowed=False,limits=settings.model_dump()),
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.services.session_paper import ROOT
+    day=str(datetime.now(ZoneInfo("America/New_York")).date())
+    payload=dict(execution_allowed=False,limits=settings.model_dump())
+    caps=paper_limits.operational_limits(ROOT,day)
+    if caps:
+        payload["operational_session"]=dict(day=day,caps=caps)
+    return JSONResponse(payload,
                         headers={"Cache-Control":"private, no-store"})
 
 

@@ -2872,6 +2872,8 @@
   function portfolioLimits() {
     const box=add(results,'details',null,'autoSession portfolioLimits')
     const title=add(box,'summary','Portfolio safeguards · Automatic paper trading')
+    const special=add(box,'p','')
+    special.hidden=true
     add(box,'p','Entry checks only. QQQ and NDX share one book. Each managed QQQ comparison has its own limits using the same settings. Manual tickets and exits are unaffected.')
     add(box,'p','Daily limits reset each trading session. Loss and streak stops stay tripped for that session at the saved threshold. Open exposure is checked again at every fill.')
     const status=add(box,'strong','')
@@ -2929,6 +2931,14 @@
         const data=await privateRead('paper-limits',request,AbortSignal.timeout(10000))
         if (token!==login || !box.isConnected) return
         saved=data.limits
+        const session=data.operational_session
+        special.hidden=!session
+        if (session) {
+          const labels=fields.filter(([key])=>key in session.caps).map(([key,label])=>
+            label+' '+session.caps[key]/(label.includes('($)')?100:1))
+          special.textContent=session.day+' ET · Operational only · '+labels.join(' · ')+
+            '. Expires after this session. Shared settings below can only tighten these caps.'
+        }
         let count=0
         for (const {key,toggle,amount,scale} of inputs) {
           const item=saved[key]
@@ -2938,6 +2948,10 @@
         }
         title.textContent='Portfolio safeguards · '+count+' of 5 enabled'
         status.textContent=(request?'Saved · ':'')+(count?'Checked limits apply to new paper fills.':'All off · Entering a value alone does not enable a limit.')
+        if (session) {
+          title.textContent='Portfolio safeguards · Operational '+Object.keys(session.caps).length+' session limits · '+count+' shared'
+          status.textContent='Shared settings · '+count+' of 5 enabled'
+        }
         form.hidden=false
         save.hidden=false
       } catch(e) {

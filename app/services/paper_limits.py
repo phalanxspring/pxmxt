@@ -123,9 +123,23 @@ def evaluate(db,day,symbol,style,risk,limits,managed):
     return None
 
 
+def operational_limits(root, day):
+    """Optional local one-session entry caps, indexed by exchange date."""
+    from datetime import date
+    session=date.fromisoformat(day).isoformat()
+    try:
+        raw=(root/f"operational-limits-{session}.json").read_bytes()
+    except FileNotFoundError:
+        return {}
+    return Settings.model_validate_json(raw).active()
+
+
 def block(root,db,day,symbol,style,risk,managed):
     try:
         limits=load(root).active()
+        if not managed:
+            for key,value in operational_limits(root,day).items():
+                limits[key]=min(value,limits.get(key,value))
         if not limits:
             return None
         reason=evaluate(db,day,symbol,style,risk,limits,managed)
