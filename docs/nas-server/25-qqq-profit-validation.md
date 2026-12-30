@@ -48,3 +48,14 @@ node review/check_costs.cjs "$d/QQQ-Execution.html"
 - For protective stops, use the first available synchronized crossing in a full subsequent five-minute slot ending within fifteen minutes, before same-strategy reentry or the scheduled wind-down. Report available marks separately. Incomplete paths cannot establish maximum recovery, execution, or the benefit of changing stops.
 
 Outstanding work includes missing-signal lineage, competing liquidity, intratrade paths, joint risk, independent validation and authenticated dashboard integration. No app imports the offline viewer or changes trading settings.
+
+## Signal and entry-cost replay
+
+Run `python -m review.qqq_gates "$ROOT" 2026-12-01 2026-12-29 > "$OUT/gates.json"` using the project environment and private output directory. The cutoff is fixed at December 29, 2026. The study reads completed QQQ simulation ledgers and does not export settings.
+
+- Link by portfolio, exchange date, strategy and slot. Count saved signal states separately from closed receipts. Expirations and failed rechecks have no assumed return. A scan blocked before insertion has no signal row and is outside this denominator. The saved state does not identify which individual recheck failed.
+- Verify instrument sides, signal-to-entry cash drift, quote timing, leg synchronization, crossed prices, recorded costs and trigger-to-exit drift. Invalid evidence is excluded and counted. Opening information can be used for a simulated fill-time veto only. Actual exit prices, latency and slippage are outcomes.
+- Estimate the cost of reversing the opening fill immediately at the same book by adding the full bid/ask width in dollars across all legs to twice the opening fee and modeled impact. This is a screening estimate. Recorded net already includes execution costs. Never subtract the estimate or signed drift from it again.
+- Compare all verified closes against a positive terminal EV at decision or entry, two or more displayed contracts on both sides, immediate unwind cost below the stop, cost at most half the target, and cost below the stop after adding one cent per leg per side. Combined requires the last two conditions and displayed depth. Terminal EV and managed exit P/L have different endpoints.
+- Report retained and omitted trades, avoided losses, missed gains, net return, stressed net and break-even additional cents per leg per side. Negative break-even values mean a cost reduction would be required. No retained observations means unavailable. Group by day and strategy within each portfolio. Never pool overlapping portfolios as independent evidence.
+- These exploratory thresholds were selected after viewing aggregate outcomes. The replay holds fills and exits fixed, with no replacements, queue priority, dynamic stops or capital reuse. Test on untouched dates and measure realistic spread execution before considering promotion. Low maintenance and all operational behavior stay unchanged.
