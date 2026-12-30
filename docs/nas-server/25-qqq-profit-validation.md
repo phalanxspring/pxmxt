@@ -341,3 +341,57 @@ The available two-session window supports descriptive reconciliation only.
 The date restriction must be revisited with permission before a prospective
 run on newer ledgers. Synthetic leakage and gap tests verify the machinery,
 not its predictive performance. No service imports this offline study.
+
+## L.1301–1650 forward regime, decision and execution checks
+
+Run once per completed Eastern session after the closing archive flush. From
+2026-12-30 onward the authorized closing task uses the following command.
+
+```bash
+umask 077
+.venv/bin/python -m review.qqq_forward_cost ~/.local/share/pxmxt-paper/qqq-research \
+  ~/Downloads/QQQ-forward-cost YYYY-MM-DD
+```
+
+Check for a dated file before running. Preserve the first report. Inspect
+missing inputs separately and never overwrite used history. Training uses
+up to 20 prior published forward reports created before the target open.
+The historical December 28–29 check is separate and cannot train this model.
+No service imports these modules. No live allocation, Qwen prompts, trading
+rules, quote subscriptions or risk settings change.
+
+For each complete QQQ grid use the last six completed five-minute bars before
+the decision slot. Compare absolute 30-minute log return with the root sum
+of squared log changes to identify rising, falling or range conditions.
+Compare realized variation with the prior same-slot median to split elevated
+and quiet periods. Use the last 60 complete historical sessions, at least
+40 same-slot observations with forward outcomes, and five matching peers.
+Predict next half-hour realized volatility with the median and reversal
+probability with a smoothed frequency. Reversal means opposite signed return,
+not a closing loss. Evaluate both against same-time history on identical
+points. Lower MAE and Brier scores are better. Weight sessions equally and
+use exploratory five-day block intervals. Adjacent horizons overlap.
+A late bar archive leaves regimes unknown, never inferred from later bars.
+This is an as-of reconstruction from completed archives. Vendor revisions
+and the original availability of bars are not verified. Do not infer that
+a retrospective label was present in the Qwen prompt.
+
+Compare managed arms only on shared cases where every arm explicitly skipped
+or has a verified close for the same legs. Count the first disqualifying
+state per case. A skipped policy holds cash. Busy, missing or blocked actions
+do not become skips. Report divergence from Control and net after another
+cent per leg per side. Overlap, capacity and selection bias limit inference.
+Separately evaluate hypothetical cost-buffer, quiet-only and calibrated
+subsets of existing QQQ fills. No replacements or profits on unseen trades.
+
+For each arm separately, group decision-to-fill and trigger-to-exit latency
+by source and delay (up to one second, up to three seconds, longer). Positive
+drift means adverse dollars per leg. Quote cross-checks require a complete
+one-second snapshot after 250 ms, through the recorded fill and within the
+bounded replay window. No snapshot means unavailable. Quotes and simulator
+share a data feed and are not independent broker confirmations. After five
+complete prior reports with at least 20 receipts, use the median of daily
+75th percentile drifts per leg separately for entry and exit, floored at
+zero. Score the forecast by 75th percentile pinball loss against zero.
+The extra buffer only selects entries. Recorded net already contains costs.
+No validation result authorizes policy promotion.
