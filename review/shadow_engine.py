@@ -322,6 +322,16 @@ def step(engine,folder,now):
             status["regime_study"]=engine.last_regime
         except Exception as ex:
             status["errors"]["regime_study"]=type(ex).__name__
+    status["profit_study"]="scheduled"
+    if session and str(day)>="2026-12-31" and status["phase"] in ("regular","closed"):
+        try:
+            from review import profit_shadow
+            if now-getattr(engine,"last_profit",0)>=60 or not (folder/f"profit-{day}.json").exists():
+                profit_shadow.update(engine,folder,session,now,report)
+                engine.last_profit=now
+            status["profit_study"]=engine.last_profit
+        except Exception as ex:
+            status["errors"]["profit_study"]=type(ex).__name__
     save(folder,"status.json",status)
     return delay
 
