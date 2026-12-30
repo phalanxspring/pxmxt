@@ -69,6 +69,9 @@ def predict(points,training,start,length):
     usable = [b for b in training if len(b)==length][-120:]
     if len(usable)<forecast.MIN_PRIOR:
         return dict(status="short history",dates=len(usable),forecasts=[])
+    if start not in points and any(t > start for t in points):
+        return dict(status="missing opening midpoint", dates=len(usable), forecasts=[],
+                    scored=0, model_mae=None, baseline_mae=None)
     forecasts = []
     for n in range(6,length-forecast.HORIZON+1):
         slot = start+300*n
@@ -183,6 +186,7 @@ class Engine:
         self.cached = {}
         self.prices = None
         self.vol = None
+        self.trials = {}
 
     def load_seconds(self,start,end):
         # The recorder flushes ten seconds at a time. Retain only this day's captures.
@@ -228,6 +232,7 @@ class Engine:
         if day!=self.day:
             self.day,self.data,self.cached,self.prices,self.vol = day,{}, {},None,None
         until = min(now,end)
+        self.trials = {}
         out = dict(day=str(day),at=now,phase="closed" if now>=end else "regular",
                    errors={},portfolios={})
         def attempt(name,fn):
@@ -257,6 +262,7 @@ class Engine:
             groups,issues = data
             for arm in (("operational",) if file==edge.FILE else arms):
                 rows = groups[arm]
+                self.trials[arm] = rows
                 if issues[arm]:
                     out["errors"][arm+" receipts"]="invalid evidence"
                 out["portfolios"][arm] = dict(invalid=issues[arm],execution=execution(rows),
@@ -301,6 +307,21 @@ def step(engine,folder,now):
             delay=15 if now<end+120 else 60
         else:
             status["phase"]="settled"
+    # Independent stream of research outputs. A failure cannot erase the base report.
+    from review import regime_shadow
+    status["regime_study"]="scheduled"
+    if session and day>=regime_shadow.FIRST and status["phase"] in ("regular","closed"):
+        path=f"regime-{day}.json"
+        try:
+            if now-getattr(engine,"last_regime",0)>=60 or not (folder/path).is_file():
+                research=regime_shadow.study(engine,session,now,engine.trials)
+                if set(research["portfolios"])!=set(ARMS):
+                    raise ValueError("incomplete ledgers")
+                save(folder,path,research)
+                engine.last_regime=now
+            status["regime_study"]=engine.last_regime
+        except Exception as ex:
+            status["errors"]["regime_study"]=type(ex).__name__
     save(folder,"status.json",status)
     return delay
 

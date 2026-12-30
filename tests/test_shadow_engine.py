@@ -22,6 +22,10 @@ def test_volatility_point_in_time():
     points.update({OPEN+i*300:130. for i in range(7,13)})
     later=s.predict(points,history,OPEN,78)["forecasts"][0]
     assert first["vol_bp"]==later["vol_bp"] and later["realized_bp"]>0
+    missing = s.predict({t:v for t,v in points.items() if t != OPEN},history,OPEN,78)
+    assert missing["status"] == "missing opening midpoint"
+    assert missing["forecasts"] == [] and missing["scored"] == 0
+    assert s.predict({},history,OPEN,78)["status"] == "waiting for seven consecutive quotes"
     del points[OPEN+300]
     assert not any(v["slot"]==OPEN+1800 for v in s.predict(points,history,OPEN,78)["forecasts"])
     assert not s.predict(points,history,OPEN,42)["forecasts"]
