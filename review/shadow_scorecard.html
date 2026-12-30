@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>NASDAQ · Shadow studies</title>
+<style>
+body{background:#09090c;color:#efeff2;font:15px system-ui;margin:4vw auto;padding:0 4vw;max-width:1220px}
+header{border-top:3px solid #ff4052;padding:18px 0;letter-spacing:2px;font:bold 13px monospace;color:#ff6976}
+h1{font-size:clamp(26px,4vw,42px);margin:6px 0}p,small{color:#bdbcc6;line-height:1.6}
+select{background:#17171d;color:inherit;padding:9px;border:1px solid #56565d;margin:6px 18px 6px 6px}
+section{overflow:auto;margin:22px 0;border:1px solid #34343b}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+th,td{padding:13px;text-align:right;border-bottom:1px solid #303037}
+th{background:#1a191e;color:#fda2ab;font-size:13px}td:first-child,th:first-child{text-align:left}
+strong{color:#ff7c88}#issues{white-space:pre-line;max-height:140px;overflow:auto;color:#ffbd8c}
+</style>
+<header>NASDAQ / RESEARCH &nbsp; • &nbsp; PAPER ONLY</header>
+<h1>Shadow model scorecard</h1>
+<p>Positive changes favor the alternative. Volatility measures reduction in forecast error in basis points.
+Other rows show hypothetical net dollars. Portfolios and rules overlap and cannot be added together.</p>
+<label>Portfolio<select id="arm"><option>operational</option><option>primary</option><option>control</option><option>challenger</option></select></label>
+<label>Session<select id="period"><option value="">All completed sessions</option></select></label>
+<strong id="status"></strong>
+<section><table><thead id="head"></thead><tbody id="rows"></tbody></table></section>
+<div id="issues"></div>
+<p>Execution compares filtered entries with recorded trades. Allocation compares adaptive and fixed risk budgets.
+Adaptive exits compare matched triggers with recorded exits at one second of simulated delay.
+Stress adds one cent per leg per side to both entry policies, or per alternative exit leg for stops.</p>
+<small>Review requires at least 20 complete sessions, a positive lower 95% block-bootstrap bound and, for trade studies, positive alternative net and stressed improvement. Exploratory only. No trading rules change.</small>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+for(const day of Object.keys(data.days).reverse())el('period').add(new Option(day,day));
+function row(parent,values,tag='td'){
+ const r=el(parent).insertRow();
+ for(const value of values){const c=document.createElement(tag);c.textContent=value;r.append(c)}
+}
+const num=n=>n==null?'—':n.toFixed(2);
+function draw(){
+ const arm=el('arm').value,day=el('period').value;
+ const show=k=>k.startsWith(arm+' ')||k==='QQQ volatility';
+ const dates=day?[day]:Object.keys(data.days);
+ el('head').replaceChildren();el('rows').replaceChildren();
+ el('status').textContent=dates.length?dates.length+' session(s)':'Awaiting completed session';
+ row('head',day?['Study','Sample','Control','Alternative','Change','Stress Δ']:
+ ['Study','Sessions','Sample','Mean change','95% interval','Stress Δ total','Evidence'],'th');
+ const issues=[];
+ for(const d of dates){
+  for(const [k,r] of Object.entries(data.days[d])){
+   if(k==='gap')issues.push(d+' · '+r);
+   else if((show(k)||k===arm)&&r.status)issues.push(d+' · '+k+' · '+r.status);
+  }
+ }
+ for(const [key,r] of Object.entries(day?data.days[day]:data.summary)){
+  if(!show(key))continue;
+  const vol=key==='QQQ volatility',name=key.replace(arm+' ','').replaceAll('_',' ')+(vol?' (bp)':' ($)');
+  if(day){
+   if(r.n)row('rows',[name,r.n,num(r.original),num(r.alternative),num((r.alternative-r.original)*(vol?-1:1)),num(r.stress)]);
+  }else row('rows',[name,r.sessions,r.observations,num(r.mean),r.interval?.map(num).join(' to ')??'—',num(r.stress),r.review?'Review':'Hold']);
+ }
+ el('issues').textContent=issues.join('\n');
+}
+el('arm').onchange=el('period').onchange=draw;draw();
+</script></html>

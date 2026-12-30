@@ -173,3 +173,35 @@ The service checks the exchange calendar, warms history before open and polls ex
 4. Allocation. Compare fixed and loss-adjusted $500, $750 and $1,000 overlap limits separately per portfolio. Sum adverse joint scenarios by underlying, never mix QQQ and NDXP spot prices. Unresolved positions continue consuming modeled capital. Excluded trade outcomes are not recycled into the portfolio.
 
 Operational QQQ and NDXP share one experiment. Primary, control and challenger QQQ portfolios stay separate. Daily reconstruction may include earlier observations after a worker restart. It is not proof that a score was available before a paper order. No promotion is authorized. The standard hosted dashboard and authenticated report archive do not read these files. Reconcile them privately with the closing study before considering a future UI release.
+
+## Private four-model scorecard
+
+Use the private aggregate JSON from review.paper_close for each completed session,
+named close-YYYY-MM-DD.json. Generate a standalone viewer from a bounded date range
+(up to 367 calendar dates) as the unprivileged research user. Start with the first
+forward session and use an exchange-local end date. Never commit generated files.
+
+```bash
+umask 077
+mkdir -p ~/Downloads/QQQ-scorecard
+.venv/bin/python -m review.shadow_scorecard ~/.local/share/pxmxt-shadow/results \
+  ~/Downloads/QQQ-close-replay 2026-12-30 2026-12-30 > ~/Downloads/QQQ-scorecard/QQQ-Scorecard.html
+```
+
+Only completed NYSE sessions with a snapshot at least one minute past close can
+contribute. Inspect daily gaps before reading averages. Reconciliation checks
+counts, net and wins against the separate close calculation on the same ledgers.
+It does not prove receipt identity or independent fills. The stop study also
+matches the one-second triggered subset and rejects missing trigger fills.
+A no-trigger session supplies no stop effect. Gaps within sampled paths remain
+possible. Forecast error uses the available scored midpoint paths, not broker fills.
+A session with no accepted trades under a filter contributes zero dollars only
+when the recorded portfolio has closed trades and the filter skipped them all.
+
+The review flag is a conservative research screen. Require a matched observation
+every session in the range, at least 20 sessions, and a positive lower bound on
+mean improvement using the exploratory five-session circular block bootstrap.
+For money comparisons also require positive alternative net and positive total
+stressed change. No correction for multiple comparisons. Inspect independent
+forward evidence and missing paths before considering any promotion. The private
+viewer has no network calls or link to strategy settings.
