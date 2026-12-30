@@ -1,0 +1,20 @@
+[Unit]
+Description=NASDAQ isolated four-model paper research
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/pxmxt-shadow/current
+ExecStart=%h/trading-platform/.venv/bin/python -B -m review.shadow_engine %h/.local/share/pxmxt-paper/qqq-research %h/.local/share/pxmxt-shadow/results
+UMask=0077
+Nice=15
+CPUQuota=30%
+MemoryMax=640M
+TasksMax=16
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONNOUSERSITE=1
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

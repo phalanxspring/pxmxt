@@ -98,7 +98,19 @@ def test_private_sqlite_replay(tmp_path):
         for t in range(T+2,T+15):
             both={**books(t),**{k.replace("QQQ   ","NDXP  "):v for k,v in books(t).items()}}
             db.execute("UPDATE seconds SET body=? WHERE at=?",(json.dumps(both),t))
+    from review import shadow_engine as shadow
+    engine=shadow.Engine(tmp_path)
+    session=shadow.get_market_session(shadow.MarketCalendar.NYSE,DAY)
     before={f:f.read_bytes() for f in tmp_path.iterdir()}
+    live=engine.evaluate(session,T+30)
+    assert set(live["portfolios"])==set(shadow.ARMS)
+    for arm,data in live["portfolios"].items():
+        n=2 if arm=="operational" else 1
+        assert data["invalid"]==0
+        assert data["execution"]["recorded"]["accepted"]==n
+        assert data["adaptive"]["closed"]["rules"]["adaptive"]["common"]==n
+        assert data["allocation"]["fixed_500"]["accepted"]==n
+    assert shadow.Engine(tmp_path).evaluate(session,T+30)==live
     result=s.study(tmp_path,DAY,DAY)
     assert result["status"]=="observations available"
     assert len(result["portfolios"])==4
