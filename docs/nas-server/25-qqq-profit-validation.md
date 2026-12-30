@@ -119,3 +119,29 @@ Run `python -m review.qqq_forecast "$ROOT" "$START" "$END" > "$OUT/forecast.json
 - Volatility means the square root of summed squared five-minute log returns over the next half hour in basis points, without annualization. Compare median neighbor prediction against same-time historical median and persistence by mean absolute error. Reversal means touching the session opening price within the next half hour when absolute log movement from the open is at least 0.001. Compare the neighbor touch rate shrunk toward ten baseline observations against all prior paths rescaled to today's distance from the open. Use squared probability error. Calibration bins are pooled in 20 percentage point bands. Losses average within date then across dates. Positive baseline-minus-model differences indicate improvement. Exploratory intervals resample five-session blocks, not independent overlapping windows.
 - Replay verified QQQ bear call and bull put receipts separately per portfolio. This measures a deterministic overlay on filled selections only. It cannot recover unfilled or skipped alternatives, change Qwen weights or identify the effect of Qwen alone. For an out-of-the-money short strike, cost score equals one minus estimated immediate liquidation cost with one extra cent per leg each way divided by the profit target. Volatility score additionally subtracts the shortfall of directional strike distance relative to forecast volatility, capped at one. Combined score discounts the remaining distance buffer by the larger of neighbor strike touch frequency or adverse opening-price reversal probability. Scores are exploratory indices, not probabilities. At or beyond strike all scores are minus one.
 - Keep at most one positive score per slot. Report no result for empty selections. Separately force one choice per multi-candidate slot solely to compare ranking on identical observations. Entry quotes may be asynchronous across alternatives. This is a retrospective diagnostic and cannot serve as an executable backtest. Stress subtracts one additional cent per leg on both sides from recorded net. Retain the existing policy until independent net improvement, missingness review, and explicit authorization.
+
+## Matched context and portfolio risk lab
+
+These offline tools accept previously authorized local archives ending no later than December 29, 2026. Keep all inputs and outputs private. No application imports or trading hooks.
+
+```bash
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+nice -n 15 python -m review.qqq_context "$ROOT" "$END" > "$OUT/context.json"
+nice -n 15 python -m review.qqq_allocation "$ROOT" "$START" "$END" > "$OUT/risk.json"
+python -m review.qqq_risk_view "$OUT/context.json" "$OUT/risk.json" > "$OUT/QQQ-Risk.html"
+node review/check_risk.cjs "$OUT/QQQ-Risk.html"
+```
+
+Run the Node harness only on trusted local outputs. Each matched forecast uses identical earlier dates and QQQ inputs in both arms. The extra inputs are the advancing share, median and dispersion of 15-minute log changes for at least 100 non-QQQ basket names, or two dated futures changes at aligned completed boundaries, or both. Require four contiguous closing observations for each feature. Pair selection reuses prior-session volume thresholds and source availability. Never forward-fill missing futures. Archive availability, vendor mix and a retrospectively selected basket can bias comparisons. Intervals use the previous five-session block method on paired daily loss differences. They are exploratory, unadjusted for testing several variants. Insufficient dates leave intervals absent.
+
+Replay each simulation separately in recorded entry order. Release capital only when an accepted position has closed. Compare fixed overlapping risk budgets of $500, $750 and $1,000 with variants that reduce the remaining budget by negative cumulative realized daily net and reject a joint modeled loss above 75% of that budget. Profits cannot increase the original limit. Each accepted entry is a snapshot using the latest candidate's reference spot for all active contracts, original individual IVs, remaining time, European zero-carry pricing and twice the opening cost estimate. Shock spot together by ±1% and ±2%, adding five IV points on shocked paths. Report peak absolute net delta, gamma, vega per volatility point, stressed loss and gross modeled risk across accepted entries. The gross risk proxy is not broker margin. No continuous portfolio monitoring, early exercise, collateral offsets, changed opportunity set or replacement trades are implied.
+
+The offline viewer compares retained fills, gross and stress rejections, recorded net and extra friction. The extra cent per leg each way affects P/L only. The displayed win rate and drawdown remain the unmodified cost case. No policies are promoted.
+
+## Remaining evidence and integration work
+
+- L.1251–1450 requires prospective time-aligned fill coverage, partial and competing fills, and market-regime validation on previously unseen sessions. The one-second archive cannot recover historical missing legs or guarantee complex-book executions.
+- L.1451–1650 requires matched adaptive exits, actual margin evidence and prospective decision variants. Saved Qwen choices cannot reconstruct omitted candidate outcomes or identify causal improvements in model quality.
+- L.1651–1700 requires independent nested validation, correction for multiple comparisons and a defensible counterfactual dataset before adaptive allocation or reinforcement learning.
+- L.1701–1800 remains an offline UI. Authenticated integration, full rejected-candidate lineage, accessibility checks and live dashboard regression need a separate approved release. No service or policy change is part of this study.

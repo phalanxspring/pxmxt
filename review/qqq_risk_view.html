@@ -1,0 +1,47 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>QQQ · Portfolio risk lab</title>
+<style>
+*{box-sizing:border-box}body{margin:3vh auto;padding:0 4vw;max-width:1200px;background:#0a090b;color:#faf5f4;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}
+header{border-top:4px solid #ff374e;padding:18px 0}h1,h2,p{margin:0 0 10px}h1{font-size:clamp(28px,4vw,43px)}h2{font-size:21px}
+b,th{color:#ff7984}p,small{color:#d0bfc3}section{border-top:1px solid #66323b;padding:18px 0;overflow:auto}
+select{background:#25151a;color:white;font:inherit;padding:8px;border:1px solid #91535a}label{display:inline-block;margin:4px 16px 4px 0}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #39252a;white-space:nowrap;text-align:right;padding:9px}td:first-child,th:first-child{text-align:left}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(152px,1fr));gap:1px;background:#502229;margin:14px 0}
+#tiles div{background:#1b1115;padding:12px}strong{font-size:24px;display:block}input{accent-color:#ff384f}
+</style>
+<header><b>QQQ　 /　 OFFLINE RESEARCH</b><h1>Portfolio risk lab</h1>
+<p id="period"></p>
+<label>Portfolio <select id="arm"></select></label>
+<label>Loss budget <select id="policy"></select></label>
+<label><input type="checkbox" id="stress"> Extra 1¢ per leg each way</label></header>
+<section aria-live="polite"><h2>Allocation replay</h2><div id="tiles"></div>
+<p>Fixed budgets cap overlapping modeled losses. Adaptive budgets also deduct realized daily losses and limit joint stress loss to 75% of the remaining budget. Rejected trades have no replacements.</p>
+<table><thead><tr><th>Policy</th><th>Fills</th><th>Skipped</th><th>Net P/L</th><th>Base win rate</th><th>Base drawdown</th><th>Peak risk</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+<section><h2>Peak exposure at accepted entries</h2><p id="greeks"></p>
+<small>Absolute peaks may occur at different times. Joint shocks move QQQ by ±1% or ±2% with IV up five points. These estimates use entry volatility and a shared reference price. They do not establish broker margin.</small></section>
+<section><h2>Does market context improve the forecast?</h2>
+<p>Each comparison uses identical dates and windows. Lower error is better. Reversal error measures the probability of returning to the opening price within 30 minutes.</p>
+<table><thead><tr><th>Context</th><th>Metric</th><th>Dates</th><th>QQQ alone</th><th>With context</th><th>Improvement interval</th></tr></thead><tbody id="models"></tbody></table></section>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const el=id=>document.getElementById(id), {context,risk}=JSON.parse(el("data").textContent);
+const usd=n=>n==null?"—":n.toLocaleString("en-US",{style:"currency",currency:"USD"});
+function row(id,values){const r=el(id).insertRow();for(const v of values)r.insertCell().textContent=v}
+for(const key of Object.keys(risk))el("arm").add(new Option(key==="QQQ"?"Operational":key,key));
+for(const key of Object.keys(risk.QQQ.policies))el("policy").add(new Option(key,key));
+function draw(){
+ const p=risk[el("arm").value],pol=p.policies,selected=pol[el("policy").value],metric=el("stress").checked?"stressed":"net";
+ el("period").textContent=p.sessions+" paper sessions · Context archive through "+context.end+" · Portfolios overlap";
+ el("tiles").textContent="";el("rows").textContent="";
+ for(const [label,value] of [["Net P/L",usd(selected[metric])],["Change vs recorded",selected[metric]==null?"—":usd(selected[metric]-pol.Recorded[metric])],["Gross limit skips",selected.vetoes.gross],["Stress limit skips",selected.vetoes.stress]]){
+  const box=document.createElement("div"),v=document.createElement("strong");box.textContent=label;v.textContent=value;box.append(v);el("tiles").append(box)}
+ for(const [key,v] of Object.entries(pol))row("rows",[key,v.kept,v.vetoes.gross+v.vetoes.stress,usd(v[metric]),v.win_rate==null?"—":(100*v.win_rate).toFixed(1)+"%",usd(v.drawdown),usd(v.peaks?.gross)]);
+ const g=selected.peaks;el("greeks").textContent=g?"Delta "+g.delta+" shares  ·  Gamma "+g.gamma+" shares/$  ·  Vega "+usd(g.vega)+"/IV point  ·  Joint stress loss "+usd(g.worst_loss):"No retained trades";
+}
+for(const id of ["arm","policy","stress"])el(id).onchange=draw;
+draw();
+for(const key of ["breadth","futures","both"])for(const [name,v] of Object.entries(context[key].metrics))
+ row("models",[key,name==="volatility"?"Volatility · bp":"Reversal · Brier",v.dates,v.qqq.toFixed(5),v.augmented.toFixed(5),v.interval?v.interval.map(n=>n.toFixed(5)).join(" to "):"Under 20 dates"]);
+</script></html>
