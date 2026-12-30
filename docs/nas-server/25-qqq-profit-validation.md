@@ -27,3 +27,24 @@ Only pass trusted locally generated reports to the Node test harness. The viewer
 7. **L.1701–1800**. Standalone black and red scenario preview with time, IV and slippage sliders, curve, matrix, portfolio comparison and scenario audit. Next add authenticated read-only integration, preserved selections, complete rejected-candidate lineage, accessibility and browser regression. Retain existing inspection and chart behavior.
 
 No threshold above authorizes changing any portfolio. Require prospective independent sessions, net advantage after execution stress, uncertainty bounds, documented failures and explicit review before considering a policy change.
+
+## Completed-session execution audit
+
+Run offline with a private output directory. The approved data cutoff is December 29, 2026.
+
+```bash
+umask 077
+d=~/Downloads/QQQ-1251-followup
+mkdir -p "$d"
+.venv/bin/python -m review.qqq_audit ~/.local/share/pxmxt-paper/qqq-research 2026-12-01 2026-12-29 > "$d/study.json"
+.venv/bin/python -m review.qqq_costs "$d/study.json" > "$d/QQQ-Execution.html"
+node review/check_costs.cjs "$d/QQQ-Execution.html"
+```
+
+- Compare recorded signed cash, initial cost, final cost and net against both saved books. Require displayed size, positive two-sided prices, synchronized legs and quotes by fill time. Separate midpoint, half-spread per crossing, per-leg fees and simulator impact. Drift is already reflected in book prices. The slider scales impact only. Reconciliation checks simulator arithmetic and cannot verify real fills.
+- Use only opening cost estimates in forecast features. Missing estimates exclude a forecast while realized receipts stay in the ledger.
+- Compare the three managed arms on common cases with a close or explicit skip in every arm. The skip contributes zero. Separate avoided losses and missed gains from other differences. Capacity and prior decisions select this subset. Neither these deltas nor the fixed-horizon study replace total managed results.
+- Require complete regular-session five-minute grids. Compare the prefix before each signal slot to twenty closest earlier sessions of equal length by standardized return, three-bar momentum and range. Measure the underlying closing price against a median and empirical 10th–90th percentile interval. Repeated entries can share observations. This historical reconstruction lacks as-of revision provenance. Separate terminal shocks sum per-trade hypothetical expiry payoffs for analog-eligible entries at fixed relative moves with opening friction estimates. They do not model a feasible concurrent portfolio.
+- For protective stops, use the first available synchronized crossing in a full subsequent five-minute slot ending within fifteen minutes, before same-strategy reentry or the scheduled wind-down. Report available marks separately. Incomplete paths cannot establish maximum recovery, execution, or the benefit of changing stops.
+
+Outstanding work includes missing-signal lineage, competing liquidity, intratrade paths, joint risk, independent validation and authenticated dashboard integration. No app imports the offline viewer or changes trading settings.

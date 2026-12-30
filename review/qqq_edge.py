@@ -107,12 +107,17 @@ def attribution(root,start,end):
 
 
 def features(r):
-    return [r["ev"]/r["risk"],r["cost"]/r["risk"],r["risk"],r["legs"]]
+    return [r["ev"]/r["risk"],2*r["x"]["opening_cost"]/r["risk"],r["risk"],r["legs"]]
 
 
 def forecast(train, row):
     """Managed net-positive endpoint, distinct from expiry POP. Prior dates only."""
-    past = [r for r in train if r["day"] < row["day"]][-500:]
+    def available(r):
+        v = r["x"].get("opening_cost")
+        return finite(v) and v >= 0
+    if not available(row):
+        return None
+    past = [r for r in train if r["day"] < row["day"] and available(r)][-500:]
     local = [r for r in past if r["style"]==row["style"]]
     if len(local)<20 or len({r["day"] for r in local})<10:
         return None

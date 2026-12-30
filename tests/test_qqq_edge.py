@@ -73,11 +73,13 @@ def test_upcoming_dates_blocked(tmp_path,func):
 
 def test_walk_forward_and_sparse_samples():
     rows=[dict(day=str(DAY-timedelta(days=50-i)),style="bear_call",risk=100+i,
-               cost=3+i%3,net=12 if i%3 else -10,ev=i%7,legs=2,x={}) for i in range(40)]
+               cost=3+i%3,net=12 if i%3 else -10,ev=i%7,legs=2,x={"opening_cost":(3+i%3)/2}) for i in range(40)]
     assert e.forecast(rows[:19],rows[20]) is None
     f=e.forecast(rows,rows[25])
     assert f["training_count"]==25 and f["q25_return"] is not None
     rows[25]["net"]=-100000
+    for row in rows:
+        row["cost"] = row["x"]["cost"] = 500
     assert e.forecast(rows,rows[25])==f
     assert 0<=f["boosted"]<=1
     assert e.walk(rows)["eligible"]==20

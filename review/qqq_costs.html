@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>QQQ • Execution review</title>
+<style>
+*{box-sizing:border-box}body{background:#09090b;color:#f7f2ef;font:16px/1.5 system-ui;margin:4vh auto;padding:0 4vw;max-width:1200px}
+header,section{border-top:1px solid #543238;padding:18px 0}header{border-top:4px solid #fa374c}b,output{color:#ff6975}h1,h2,p{margin:0 0 10px}small,p{color:#c2b4b6}
+h1{font-size:clamp(26px,4vw,44px)}h2{font-size:19px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{padding:10px;text-align:right;border-bottom:1px solid #302127;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+section{overflow:auto}input{accent-color:#ff4154;width:min(350px,80vw);vertical-align:middle}label{display:block;margin-bottom:14px}strong{font-size:22px}th{color:#ff818c}
+</style>
+<header><b>QQQ　 /　 PAPER RESEARCH</b><h1>What survived execution?</h1><small id="period"></small></header>
+<section><h2>From midpoint to net P/L</h2><p>Each portfolio stands alone. Midpoint P/L assumes fills halfway between bid and ask.</p>
+<label>Simulated slippage multiplier　<input type="range" id="scale" min="0" max="2" step=".05" value="1"> <output id="factor"></output></label>
+<table><thead><tr><th>Portfolio</th><th>Verified</th><th>Midpoint</th><th>Spread</th><th>Fees</th><th>Slippage ×1</th><th>Recorded net</th><th>Scenario net</th></tr></thead><tbody id="cost"></tbody></table></section>
+<section><h2>After a protective stop</h2><p>First eligible later mark within 15 minutes. Missing marks stay excluded. These are hypothetical exits.</p>
+<table><thead><tr><th>Portfolio</th><th>Stops</th><th>Priced later</th><th>At least flat</th><th>Change vs stop</th></tr></thead><tbody id="exit"></tbody></table></section>
+<section><h2>Saved Qwen decisions vs control</h2><p>Includes only decisions with a recorded close or explicit skip in every arm. The matched subset can differ sharply from total portfolio results.</p>
+<table><thead><tr><th>Arm</th><th>Matched</th><th>Excluded</th><th>Loss avoided</th><th>Profit missed</th><th>Other entries</th><th>Net difference</th></tr></thead><tbody id="pair"></tbody></table></section>
+<script type="application/json" id="data">__REPORT__</script>
+<script>
+const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent);
+const usd=v=>v==null?'—':v.toLocaleString('en-US',{style:'currency',currency:'USD'});
+function row(id,values){
+ const tr=el(id).insertRow();
+ for(const v of values)tr.insertCell().textContent=v;
+}
+el('period').textContent=data.start+' — '+data.end+'   •   Completed simulations only   •   Offline';
+function render(){
+ const m=Number(el('scale').value);
+ el('factor').textContent=m.toFixed(2)+'×';
+ el('cost').textContent='';
+ el('exit').textContent='';
+ for(const [key,p] of Object.entries(data.portfolios)){
+ const name=key==='QQQ'?'Operational':key, c=p.counts,d=p.dollars;
+ row('cost',[name,(c.verified||0)+' / '+(p.coverage.closed||0),usd(d.midpoint),usd(-d.crossing||0),usd(-d.fees||0),usd(-d.impact||0),usd(d.net),usd(c.verified?d.net+(1-m)*d.impact:null)]);
+ row('exit',[name,c.stops||0,c.later_marks||0,c.recovered_to_flat_or_better??'—',usd(d.later_mark_delta)]);
+ }
+}
+el('scale').oninput=render;render();
+for(const [arm,v] of Object.entries(data.vs_control))row('pair',[arm,v.matched||0,v.excluded||0,usd(v.avoided_loss||0),usd(-v.forgone_profit||0),usd(v.participation_delta||0),usd(v.delta)]);
+</script></html>
