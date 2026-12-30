@@ -14,12 +14,12 @@ def close_time(day):
     return s.market_close.timestamp() if s else None
 
 
-def contract(row):
+def contract(row, *, root_symbol="QQQ"):
     x=row["x"]
     legs=[]
     for (symbol,sign),iv in zip(x["legs"],x["ivs"],strict=True):
         q=parse_option_symbol(symbol)
-        if (q.root!="QQQ" or str(q.expiration)!=row["day"] or sign not in (-1,1)
+        if (root_symbol not in ("QQQ","NDXP") or q.root!=root_symbol or str(q.expiration)!=row["day"] or sign not in (-1,1)
                 or not 0<iv<10):
             raise ValueError("Nonstandard input")
         legs.append(dict(kind=q.option_type,strike=float(q.strike),units=100*sign,iv=iv))

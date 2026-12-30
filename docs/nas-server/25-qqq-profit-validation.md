@@ -145,3 +145,18 @@ The offline viewer compares retained fills, gross and stress rejections, recorde
 - L.1451–1650 requires matched adaptive exits, actual margin evidence and prospective decision variants. Saved Qwen choices cannot reconstruct omitted candidate outcomes or identify causal improvements in model quality.
 - L.1651–1700 requires independent nested validation, correction for multiple comparisons and a defensible counterfactual dataset before adaptive allocation or reinforcement learning.
 - L.1701–1800 remains an offline UI. Authenticated integration, full rejected-candidate lineage, accessibility checks and live dashboard regression need a separate approved release. No service or policy change is part of this study.
+
+## Post-close one-second reconciliation
+
+Run only for an authorized session in the project environment, with private output storage.
+
+```bash
+umask 077
+python -m review.paper_close "$ROOT" "$DAY" > "$OUT/close-$DAY.json"
+```
+
+This is a separate offline reader. The exchange calendar must identify a session and its scheduled close must have passed by one minute, including short sessions. Existing historical study cutoffs still apply to their original commands. No writes to the dashboard archive, inference, order actions or policy exports. A scheduled chat reconciliation may invoke this reader without changing the hosted app.
+
+The operational summary combines QQQ and NDX using NDXP option identities only for NDX. Its symbols section breaks down both ticker groups within the operational simulation. Primary, control and challenger are independent QQQ portfolios. Reconcile closed count, recorded net, wins and coverage with ledger totals before interpreting matched cases. Missing archives and absent ledgers have explicit status. Empty results or absent samples cannot establish zero impact.
+
+For each ticker or managed arm, execution holds the other side fixed and reports entry or exit drift on common 1, 3 and 5 second delayed marks. Never add these estimates to each other or to stop results. For each stop alternative report trigger count, unpriced triggers at one second and matched net change after modeled costs. Compare the same trades across delays via matched_delays. Stressed change adds one extra cent per exit contract leg. Stop replay cannot infer later recovery after the original exit trigger. The 250 ms scenario is a minimum latency on one-second captures. Missing data near rapid exits and after unsubscribe can bias the priced subset. Keep previous five-minute recovery comparisons separate.

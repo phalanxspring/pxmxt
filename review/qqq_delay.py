@@ -56,9 +56,9 @@ def summarize(rows):
                 recorded_net=round(sum(net for _,_,net in rows),2))
 
 
-def receipt(r, decided, signal):
+def receipt(r, decided, signal, root_symbol="QQQ"):
     gates(r,decided,signal)
-    contract(r)
+    contract(r,root_symbol=root_symbol)
     waterfall(r)
     x = r["x"]
     if (not all(e.finite(x[k]) for k in ("trigger","trigger_net","entry_delay","exit_delay","exit_drift"))
@@ -71,7 +71,7 @@ def receipt(r, decided, signal):
                 exit=r["net"]-x["cash"]+x["opening_cost"])
 
 
-def replay(rows, signals, lookup):
+def replay(rows, signals, lookup, *, root_symbol="QQQ"):
     timing = defaultdict(list)
     outcomes = defaultdict(Counter)
     paired = defaultdict(list)
@@ -83,7 +83,7 @@ def replay(rows, signals, lookup):
         next_entry[key] = r["entered"]
         try:
             decided,terms = signals[key+(r["slot"],)]
-            original = receipt(r,decided,json.loads(terms))
+            original = receipt(r,decided,json.loads(terms),root_symbol)
         except (KeyError,TypeError,ValueError,OverflowError):
             invalid += 1
             continue
@@ -91,7 +91,7 @@ def replay(rows, signals, lookup):
         for side in ("entry","exit"):
             delay = x[side+"_delay"]
             bucket = "up to 1s" if delay<=1 else "1 to 3s" if delay<=3 else "over 3s"
-            source = "stream" if x[side+"_source"]=="stream" else "other"
+            source = "stream" if x.get(side+"_source")=="stream" else "other"
             event = delay,x[side+"_drift"],r["net"]
             for group in (side, side+" "+source, side+" "+bucket):
                 timing[group].append(event)

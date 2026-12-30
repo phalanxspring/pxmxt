@@ -87,10 +87,29 @@ def test_private_sqlite_replay(tmp_path):
                 db.execute("insert into signals values(?,?,?,?,?,?,'entered')",(*args,T,json.dumps(x)))
                 db.execute("insert into trials values(?,?,?,?,?,?,?,?,'protective stop')",
                            (*args,T+1,json.dumps(x),-16.6,T+16))
+    from review import paper_close
+    with sqlite3.connect(tmp_path/s.edge.FILE) as db:
+        ndx=json.dumps(x).replace("QQQ   ","NDXP  ")
+        key=(str(DAY),"NDX","bear_call",T//300)
+        db.execute("insert into signals values(?,?,?,?,?,?,'entered')",(*key,T,ndx))
+        db.execute("insert into trials values(?,?,?,?,?,?,?,?,'protective stop')",
+                   (*key,T+1,ndx,-16.6,T+16))
+    with sqlite3.connect(tmp_path/s.ARCHIVE) as db:
+        for t in range(T+2,T+15):
+            both={**books(t),**{k.replace("QQQ   ","NDXP  "):v for k,v in books(t).items()}}
+            db.execute("UPDATE seconds SET body=? WHERE at=?",(json.dumps(both),t))
     before={f:f.read_bytes() for f in tmp_path.iterdir()}
     result=s.study(tmp_path,DAY,DAY)
     assert result["status"]=="observations available"
     assert len(result["portfolios"])==4
+    close=paper_close.report(tmp_path,DAY)
+    op=close["portfolios"]["operational"]
+    assert op["closed"]==2 and op["recorded_net"]==-33.2
+    assert op["symbols"]["NDX"]["execution"]["common_sample"]["entry"]["n"]==1
+    assert op["symbols"]["QQQ"]["closed"]==1
+    assert len(close["portfolios"])==4
+    for p in close["portfolios"].values():
+        assert p["rules"]["adaptive"]["by_delay"]["1"]["delta"]==0
     for p in result["portfolios"].values():
         assert p["rules"]["adaptive"]["common"]==1
     assert all(f.read_bytes()==v for f,v in before.items())
@@ -116,3 +135,15 @@ def test_unmatched_never_part_of_common_sample():
     assert s.observe(row(),T+2,(T+2.2,{},{}))[0]=="absent_leg"
     assert s.observe(row(),T+2,(T+2.2,{}, {A:"stale"}))[0]=="feed_gap"
     assert s.observe(row(),T+2,(T+3,{},{}))[0]=="bad_clock"
+
+
+def test_close_time_guard():
+    from review import paper_close
+    from datetime import timedelta
+    for day,hour in [(DAY,16),(date(2026,11,27),13)]:
+        at=datetime(day.year,day.month,day.day,hour,tzinfo=s.edge.ET)
+        with pytest.raises(ValueError):
+            paper_close.eligible(day,at+timedelta(seconds=59))
+        assert paper_close.eligible(day,at+timedelta(minutes=1))
+    with pytest.raises(ValueError):
+        paper_close.eligible(date(2026,12,25),at+timedelta(days=100))
