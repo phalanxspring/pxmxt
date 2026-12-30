@@ -205,3 +205,24 @@ For money comparisons also require positive alternative net and positive total
 stressed change. No correction for multiple comparisons. Inspect independent
 forward evidence and missing paths before considering any promotion. The private
 viewer has no network calls or link to strategy settings.
+
+## L.1701–1800 dashboard checkpoint
+
+Document 23 covers the paired scorecard publisher and panel. The dashboard
+uses a rolling 20-trading-session review window independently of the selected
+P/L period. The standalone viewer still uses its entire selected period.
+Each policy and portfolio is assessed separately. Volatility is shared across
+portfolios. More needed equals 20 minus consecutive matched sessions ending
+on the latest report. Missing sessions and no-trigger outcomes interrupt the
+streak. A full window is necessary but does not guarantee review. Positive
+net, stress and uncertainty criteria still apply. Only the final unpriced
+forecast whose 30-minute horizon ends exactly at close is omitted because
+regular midpoint slots stop five minutes before close. Missing prices on
+earlier issued forecasts still invalidate that day's volatility score.
+
+This completes authenticated aggregate scorecard integration only. Rejected
+candidate lineage before shortlist selection cannot be reconstructed from
+aggregate scan counts. Full scenario controls and prospective decision
+variants remain separate work. Preserve forward validation, margin, fill
+quality and multiple-search requirements above. Do not promote any policy
+from dashboard flags.

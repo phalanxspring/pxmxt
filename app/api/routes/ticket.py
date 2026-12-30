@@ -484,6 +484,17 @@ def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pat
                         headers={"Cache-Control":"private, no-store"})
 
 
+@router.get("/shadow-scorecard")
+def shadow_scorecard(owner: str = Depends(paired)):
+    from app.services import shadow_dashboard
+    try:
+        card = shadow_dashboard.load()
+    except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+        raise HTTPException(503, "Shadow scorecard unavailable.") from None
+    return JSONResponse(dict(execution_allowed=False, scorecard=card),
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/closing-reports")
 def closing_reports(owner: str = Depends(paired), day: date | None = None):
     import sqlite3

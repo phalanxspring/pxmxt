@@ -75,8 +75,11 @@ def stop(p, ledger, total, errors):
     return dict(n=row["n"], original=x, alternative=y, stress=row["stressed_delta"])
 
 
-def forecast(v):
-    rows = v["forecasts"]
+def forecast(v, close):
+    # Regular-session midpoint samples exclude the closing instant. Never drop
+    # an interior hole or replace the absent endpoint with a different price.
+    rows = [r for r in v["forecasts"] if not (
+        number(r["slot"]) + 1800 == close and r["realized_bp"] is None)]
     require(count(v["scored"]) == len(rows) > 0)
     require(len({r["slot"] for r in rows}) == len(rows))
     def mae(key):
@@ -107,7 +110,7 @@ def session_rows(folder, evidence, day, close, now):
         require(s["phase"] == "closed" and close+60 <= number(s["at"]) <= now)
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
         return {"gap": "missing or incomplete shadow close"}
-    add("QQQ volatility", lambda: forecast(s["volatility"]))
+    add("QQQ volatility", lambda: forecast(s["volatility"], close))
     try:
         actual = read(evidence / f"close-{day}.json", day)
         require(datetime.fromisoformat(actual["close"]).timestamp() == close and

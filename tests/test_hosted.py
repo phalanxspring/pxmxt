@@ -290,3 +290,25 @@ def test_qqq_profit_boundary(public,monkeypatch,tmp_path):
     assert result.json()["execution_allowed"] is False
     assert "no-store" in result.headers["cache-control"]
     assert result.json()["profitability"]["day"]=="2026-12-28"
+
+
+def test_private_shadow_card(public, monkeypatch, tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import shadow_dashboard as ui
+    from review.publish_scorecard import aggregate
+    import json
+    path = '/dashboard/shadow-scorecard'
+    monkeypatch.setattr(ui, "FILE", tmp_path/"card.json")
+    assert public.get(path).status_code == 401
+    assert public.post(path).status_code == 405
+    monkeypatch.setitem(app.dependency_overrides, paired, lambda: 'paired')
+    assert public.get(path).json() == dict(execution_allowed=False, scorecard=None)
+    data = aggregate({"2026-12-29": {"gap": "missing or invalid paper close"}})
+    ui.FILE.write_text(json.dumps(data))
+    response = public.get(path)
+    assert "no-store" in response.headers["cache-control"]
+    assert response.json() == dict(execution_allowed=False, scorecard=data)
+    ui.FILE.write_text('{"secret":"private-record"}')
+    response = public.get(path)
+    assert response.status_code == 503 and 'private-record' not in response.text

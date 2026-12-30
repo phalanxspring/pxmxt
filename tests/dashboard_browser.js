@@ -172,6 +172,11 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url==='/dashboard/shadow-scorecard') {
+      const row={n:2,original:4,alternative:13,stress:7}
+      return Response.json({execution_allowed:false,scorecard:{days:{'2026-12-17':Object.fromEntries(['QQQ volatility','execution half_target','execution buffered','allocation 500','allocation 750','allocation 1000','adaptive 1s'].map(k=>[k==='QQQ volatility'?k:'operational '+k,row]))},
+        progress:{'operational execution half_target':{matched:15,consecutive:12,lower:null,state:'coverage gap'}}}})
+    }
     if (url.startsWith('/dashboard/closing-reports')) {
       const days=['2026-12-17','2026-12-16']
       const day=url.includes('?day=')?url.split('=')[1]:days[0]
@@ -518,6 +523,17 @@
     window.confirm=previousConfirm
     layout('portfolio limits')
     limitsBox.open=false
+    const card=get('results').querySelector('.shadowCard')
+    card.open=true
+    for(let i=0;i<25 && !card.querySelector('table');i++) await tick()
+    check(card.textContent.includes('$9.00') && card.textContent.includes('15 / 20') &&
+      card.querySelector('tbody').rows[1].cells[2].textContent==='8' && locked(),'shadow scorecard')
+    const detail=card.querySelector('[aria-label="Daily breakdown"]')
+    detail.value='adaptive 1s'
+    detail.dispatchEvent(new Event('change'))
+    check(card.textContent.includes('Daily detail · Adaptive exit'),'shadow selection')
+    layout('shadow scorecard')
+    card.open=false
     const archive=get('results').querySelector('.closingArchive')
     archive.open=true
     for(let i=0;i<25 && !archive.querySelector('svg');i++) await tick()

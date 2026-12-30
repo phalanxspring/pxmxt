@@ -2369,6 +2369,86 @@
     setTimeout(poll,5000)
   }
   const comparisonRange={}
+  const shadowPrefs={arm:'operational',period:'20',study:'execution half_target'}
+  function shadowReport() {
+    const box=add(results,'details',null,'autoSession shadowCard')
+    add(box,'summary','Shadow models · Net profitability and qualification')
+    const bar=add(box,'div',null,'pairFilter')
+    function select(key,title,choices) {
+      const control=add(bar,'select')
+      control.setAttribute('aria-label',title)
+      for (const [value,name] of choices) control.add(new Option(name,value))
+      control.value=shadowPrefs[key]
+      control.onchange=()=>{shadowPrefs[key]=control.value;render()}
+      return control
+    }
+    const studies=[['QQQ volatility','Volatility · QQQ'],['execution half_target','Execution · Half target'],
+      ['execution buffered','Execution · Buffered'],['allocation 500','Allocation · $500'],
+      ['allocation 750','Allocation · $750'],['allocation 1000','Allocation · $1,000'],['adaptive 1s','Adaptive exit · 1s']]
+    const arm=select('arm','Shadow portfolio',[['operational','Operational · QQQ + NDXP'],
+      ['primary','Primary · QQQ'],['control','Control · QQQ'],['challenger','Challenger · QQQ']])
+    const period=select('period','Profitability lookback',[['5','5 sessions'],['20','20 sessions'],['60','60 sessions'],['366','All archived']])
+    const study=select('study','Daily breakdown',studies)
+    button(bar,'Refresh',load)
+    const status=add(bar,'strong','')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    let card,version=0
+    const key=id=>id==='QQQ volatility'?id:arm.value+' '+id
+    const fmt=(x,vol)=>x==null?'—':vol?x.toFixed(3)+' bp':money(x)
+    function render() {
+      const top=body.scrollTop
+      body.replaceChildren()
+      const days=Object.keys(card?.days||{}).sort().slice(-Number(period.value))
+      status.textContent=days.length?'Through '+days.at(-1)+' ET':'Awaiting first closing report'
+      add(body,'p','Shadow estimates only. Entry filters compare with recorded trades, allocation with fixed limits, and adaptive exits with matched recorded exits. Do not add overlapping results.')
+      add(body,'h2','Qualification · latest 20 trading sessions')
+      table(['Model / variant','Matched','More needed¹','Lower 95% bound','Status'],studies.map(([id,name])=>{
+        const p=card?.progress[key(id)]
+        return [name,(p?.matched??0)+' / 20',20-(p?.consecutive??0),fmt(p?.lower,id==='QQQ volatility'),p?.state??'Awaiting close']
+      }),body)
+      add(body,'p','¹ Minimum additional consecutive matched sessions, assuming no new gaps. A gap must roll out of the window. Review requires a positive lower bound on average improvement and, for trades, positive net and stressed improvement. No automatic promotion.')
+      if (!days.length) return
+      const sample=(id,d)=>card.days[d][key(id)]
+      const values=(id,rows)=>{
+        if (!rows.length) return ['—','—','—','—']
+        const vol=id==='QQQ volatility'
+        const sum=k=>rows.reduce((a,r)=>a+r[k],0)/(vol?rows.length:1)
+        const a=sum('original'),b=sum('alternative')
+        return [fmt(a,vol),fmt(b,vol),fmt(vol?a-b:b-a,vol),vol?'—':money(sum('stress'))]
+      }
+      add(body,'h2','Net results · '+days[0]+' to '+days.at(-1))
+      table(['Study','Matched days','Control','Alternative','Improvement','Stressed Δ'],studies.map(([id,name])=>{
+        const rows=days.map(d=>sample(id,d)).filter(r=>r.n)
+        return [name,rows.length+' / '+days.length,...values(id,rows)]
+      }),body)
+      add(body,'p','Dollar totals include modeled costs. Stress adds 1¢ per leg per side to both policies, or per alternative exit leg for stops. Volatility shows average daily forecast error in basis points. Lower error is better and has no direct P/L. An unpriced forecast ending exactly at the close is excluded.')
+      const id=study.value
+      add(body,'h2','Daily detail · '+study.selectedOptions[0].textContent)
+      table(['Session ET','Sample','Control','Alternative','Improvement','Stressed Δ','Evidence'],days.reverse().map(day=>{
+        const row=sample(id,day)
+        return [day,row.n,...values(id,row.n?[row]:[]),row.status||'Matched']
+      }),body)
+      body.scrollTop=top
+    }
+    async function load() {
+      const id=++version, login=token
+      status.textContent='Loading…'
+      try {
+        const response=await privateRead('shadow-scorecard',null,AbortSignal.timeout(10000))
+        if (id!==version || !box.isConnected || login!==token) return
+        card=response.scorecard
+        render()
+      } catch(e) {
+        if (id!==version || !box.isConnected || login!==token) return
+        if (e===401) return disconnect()
+        card=undefined
+        body.replaceChildren()
+        status.textContent='Scorecard unavailable · Refresh to retry'
+      }
+    }
+    box.ontoggle=()=>{if(box.open) load()}
+  }
   function closingReport() {
     const box=add(results,'details',null,'autoSession closingArchive')
     add(box,'summary','End-of-day reports · Qwen performance')
@@ -3047,7 +3127,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();portfolioLimits();closingReport();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
+      if (!fills) {sessionReport();portfolioLimits();closingReport();shadowReport();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

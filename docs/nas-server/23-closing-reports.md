@@ -27,3 +27,20 @@ Paper orders offers a read-only single-session study via the paired paper-sessio
 - The separate fixed-horizon study benchmarks all fully matched quant candidates against each saved Qwen review. Use the same opening and closing observations for each arm. Missing decisions or prices never count as skips. Include-all is a selection benchmark without capacity constraints. Compare per-trade results alongside totals because abstaining more can reduce losses. The result measures selection on this sample, without retraining or attributing causality.
 
 Thresholds explored on December 28 are retrospective. Confirm on unseen sessions before any changes to active policy.
+
+## Four-model scorecard
+
+Paper orders → Shadow models · Net profitability and qualification. The signed-in
+paired owner can request GET /dashboard/shadow-scorecard. The server reads only a
+bounded private aggregate. Missing publication shows an awaiting-close state.
+Bad schema or inconsistent progress produces an unavailable message. The browser
+retains portfolio, lookback and daily study choices while navigating in the same
+page. Reopen or refresh after publication. No automatic polling or order action.
+
+After saving the dated private close JSON described in document 25, run
+`umask 077` and `.venv/bin/python -m review.publish_scorecard YYYY-MM-DD`
+from the repository using the completed NYSE date. This atomically replaces
+~/Downloads/QQQ-scorecard/dashboard.json. Check the through date, missing
+sessions and per-variant totals against the private closing study. No raw
+positions, recommendations, identifiers or market data are served. A late
+archive correction requires republishing through the latest completed date.
