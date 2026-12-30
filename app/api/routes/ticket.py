@@ -500,7 +500,7 @@ def closing_reports(owner: str = Depends(paired), day: date | None = None):
 
 class PowerAction(BaseModel):
     model_config = ConfigDict(strict=True,extra="forbid")
-    action: Literal["monitor","keep","auto","wake","sleep","hibernate","shutdown","shutdownnow"]
+    action: Literal["monitor","keep","auto","autosleep","wakeonly","wake","sleep","hibernate","shutdown","shutdownnow"]
     confirm: bool = False
 
 
@@ -523,14 +523,14 @@ def power_request(request: Request, body: PowerAction, owner: str = Depends(pair
     status=power.load("status")
     if not power.fresh(status,time.time(),10):
         raise HTTPException(503)
-    if body.action in (*power.DOWN,"auto") and not body.confirm:
+    if body.action in (*power.DOWN,"auto","autosleep","wakeonly") and not body.confirm:
         raise HTTPException(409)
     if body.action=="shutdownnow":
         if status.get("shutdown_now") is not True or status["mode"]=="keep":
             raise HTTPException(409)
     elif body.action in power.DOWN and (status["reason"]!="Eligible" or status["mode"]=="keep"):
         raise HTTPException(409)
-    if body.action=="auto" and (status["guard"] in ("offline","unknown") or not status["work"]):
+    if body.action in ("auto","autosleep") and (status["guard"] in ("offline","unknown") or not status["work"]):
         raise HTTPException(409)
     power.save("command",dict(id=uuid.uuid4().hex,action=body.action,at=time.time()))
     return JSONResponse(dict(execution_allowed=False,queued=True),status_code=202,

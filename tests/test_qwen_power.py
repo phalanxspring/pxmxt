@@ -141,3 +141,37 @@ def test_immediate_confirmation(clock):
             with pytest.raises(HTTPException) as exc:
                 power_request(request,body,"owner")
             assert exc.value.status_code==409
+
+
+@pytest.mark.parametrize("mode",["autosleep","wakeonly"])
+def test_scheduled_wake_modes(clock,monkeypatch,mode):
+    clock.mode=mode
+    clock.agent="unlocked"
+    assert clock.tick(True)=="none"
+    clock.agent="ready"
+    assert clock.tick(True)==("sleep" if mode=="autosleep" else "none")
+    clock.last={}
+    clock.contact=0
+    clock.online="unreachable"
+    monkeypatch.setattr(p,"market",lambda dt:True)
+    sent=[]
+    monkeypatch.setattr(p,"wake",lambda:sent.append(True))
+    assert clock.tick(True)=="none"
+    assert sent==[True]
+
+
+@pytest.mark.parametrize("mode",["wakeonly","autosleep"])
+def test_mode_owner_confirmation(clock,mode):
+    from app.api.routes.ticket import PowerAction,power_request
+    from fastapi import HTTPException
+    request=SimpleNamespace(headers={"x-dashboard":"qwen-power"})
+    p.save("status",dict(at=p.time.time(),guard="offline",work=None))
+    with pytest.raises(HTTPException):
+        power_request(request,PowerAction(action=mode),"owner")
+    if mode=="autosleep":
+        with pytest.raises(HTTPException):
+            power_request(request,PowerAction(action=mode,confirm=True),"owner")
+    p.save("status",dict(at=p.time.time(),guard="ready",work={"enabled":True}))
+    assert power_request(request,PowerAction(action=mode,confirm=True),"owner").status_code==202
+    assert clock.tick()=="none"
+    assert clock.mode==mode

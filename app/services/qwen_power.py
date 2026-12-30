@@ -21,7 +21,7 @@ HOME=Path.home()/".local/share/qwen-power"
 PC="192.168.0.167"
 NAS="192.168.0.5"
 DOWN=("sleep","hibernate","shutdown","shutdownnow")
-MODES=("monitor","auto","keep")
+MODES=("monitor","auto","keep","autosleep","wakeonly")
 BLOCKS=("ready","unlocked","recent","sessions","workload","override","unknown","cooldown")
 
 
@@ -199,7 +199,7 @@ class Controller:
                      and work.get("active")==0 and work.get("queues")==dict(news=0,flow=0,backfill=0)
                      and 0<=work.get("last",now+1)<=now and 0<=work.get("demand",now+1)<=now)
         since=now-self.last.get("at",0)
-        if (self.mode in ("auto","keep") and wanted and self.online=="unreachable"
+        if (self.mode in ("auto","keep","autosleep","wakeonly") and wanted and self.online=="unreachable"
                 and self.agent=="offline" and since>=600):
             self.start_wake(now)
         send="none"
@@ -214,8 +214,8 @@ class Controller:
         elif self.request and (now>self.request[1] or reason!="Eligible"):
             self.notice="Blocked · "+reason
             self.request=None
-        elif poll and reason=="Eligible" and (self.request or self.mode=="auto"):
-            send=self.request[0] if self.request else "hibernate"
+        elif poll and reason=="Eligible" and (self.request or self.mode in ("auto","autosleep")):
+            send=self.request[0] if self.request else ("sleep" if self.mode=="autosleep" else "hibernate")
             self.record(now,send)
         if self.worker is not None and self.worker.poll() is not None:
             rc=self.worker.returncode
@@ -227,6 +227,9 @@ class Controller:
         if (result.get("start",0)>=self.last.get("at",0) and result.get("at",0)>0
                 and fresh(result,now,3600) and self.notice!="Mode updated"):
             notice=result["message"]
+        if (self.worker is None and self.online=="listed" and self.agent!="offline"
+                and self.last.get("action")=="wake" and now-self.last["at"]>240):
+            notice="PC online · model listed · prior wake unconfirmed" if self.notice=="Wake unverified" else "PC online · model listed"
         save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
              work=work if fresh(work,now) else None,reason=reason,notice=notice,last=self.last))
         return send

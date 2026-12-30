@@ -14,7 +14,7 @@ import time
 HOME = Path.home()/".local/share/qwen-power"
 PC = "192.168.0.167"
 SOURCE = "192.168.0.5"
-MAC = bytes.fromhex("2cf05d9e7ab9")
+MAC = bytes.fromhex("000af79f7d88")
 MODEL = "qwen/qwen3-14b"
 MAGIC = b"\xff"*6 + MAC*16
 SCHEDULE = (0, 15, 30, 60)
@@ -87,20 +87,27 @@ def model(infer=False):
 def run(emit):
     start = time.monotonic()
     index = 0
+    next_send = 0
     seen = checked = tested = passed = warned = False
     while time.monotonic()-start < 240:
         state = model()
         paired = agent()
-        if not seen and (paired or state!="offline" or network()):
+        reachable = paired or state!="offline" or network()
+        if reachable and not seen:
             seen = True
-            emit("PC reachable · retries stopped")
+            emit("PC reachable · retries paused")
         elapsed = time.monotonic()-start
-        if not seen and index < len(SCHEDULE) and elapsed >= SCHEDULE[index]:
+        if not reachable and seen:
+            emit("Reachability lost · resuming wake checks")
+            seen = passed = tested = False
+        if not reachable and index < len(SCHEDULE) and elapsed >= next_send:
             try:
                 emit(transmit(index))
             except OSError:
                 emit("Packet send failed")
             index += 1
+            if index < len(SCHEDULE):
+                next_send = elapsed + SCHEDULE[index] - SCHEDULE[index-1]
         if elapsed>=120 and not checked:
             checked = True
             emit("Windows agent responding" if paired else "Waiting for Windows agent")
@@ -109,7 +116,7 @@ def run(emit):
             passed = model(True)=="verified"
             emit("Inference verified" if passed else "Inference unverified")
         if passed and paired:
-            emit("Wake verified · agent and Qwen responding")
+            emit("Wake verified · agent and Qwen responding" if index else "Already online · agent and Qwen responding")
             return 0
         if elapsed>=180 and not tested and not warned:
             warned = True

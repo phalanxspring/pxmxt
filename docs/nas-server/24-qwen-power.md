@@ -35,3 +35,9 @@ The worker checks the agent at 120 seconds and reports missing inference at 180 
 ## Shutdown Now · December 28
 
 System health offers a separate, confirmed manual action. Update the controller before installing the new Windows agent. The button stays disabled until a signed poll confirms a locked console alone or a vacant console with exactly one disconnected user. This action skips elapsed idle and quiet periods only. Sleep, hibernation and ordinary shutdown retain their timers. Keep awake, protected market hours, missing model, stale telemetry, pending jobs and NAS-managed inference still block it. After confirmation the controller waits for a new queue sample and a signed eligible poll. Windows rechecks the session immediately before requesting non-forced shutdown. Unrelated inference outside the NAS scheduler and unsaved background work may be interrupted. Sent means dispatched, not verified off.
+
+## Manual and scheduled wake · December 29
+
+System Health → Qwen power management. Manual cancels scheduling. Wake PC requests one bounded check. Auto wake only uses the protected window and demand rules without automatic power-down. Auto wake + sleep requests guarded S3 sleep only with a locked console and the existing Windows workload veto. Auto wake + hibernate preserves the previous Auto mode. Confirm a physical round trip for the chosen state before enabling automatic power-down. A full shutdown test cannot verify sleep or hibernation. A cold boot may still require local sign-in to start inference.
+
+Superseding the earlier retry policy, temporary reachability pauses retries. If reachability disappears during the four-minute check, the remaining attempts resume with minimum spacing of 15, 15 and 30 seconds. An already-online model is distinguished from recovery after a packet. Standby link lights and successful sends do not establish firmware wake support.

@@ -194,7 +194,7 @@
     }
     if (url.startsWith('/dashboard/paper-session?profitability=')) {
       const day=new URL(url,location.href).searchParams.get('profitability')
-      const scenarios=Object.fromEntries(['reward22','reward25','reward35','cost25','cost50','cost75','direction','combined','45','60'].map(k=>
+      const scenarios=Object.fromEntries(['reward22','reward25','reward35','cost25','cost50','cost75','direction','combined','40','45','50','60','75','net_policy','overlap','expectancy','payout','regime','stop10','stop15','stop20'].map(k=>
         [k,{n:3,missing:1,kept:k==='reward35'?0:2,wins:1,original_wins:1,base:-2,net:3,delta:5,missed:0,avoided:5}]))
       const models=Object.fromEntries(['quant','primary','control','challenger'].map(k=>
         [k,{trades:2,skips:1,rate:.5,net:k==='quant'?-7:4,average:2}]))
@@ -540,7 +540,7 @@
     const profitBox=get('results').querySelector('.profitStudy')
     profitBox.open=true
     for(let i=0;i<20 && !profitBox.querySelector('table');i++) await tick()
-    check(profitBox.querySelectorAll('tbody tr').length===14 && profitBox.textContent.includes('No trades') &&
+    check(profitBox.querySelectorAll('tbody tr').length===25 && profitBox.textContent.includes('No trades') &&
       profitBox.textContent.includes('$11.00'),'profitability alternatives')
     layout('profitability alternatives')
     const profitFilter=profitBox.querySelector('select')
@@ -640,7 +640,7 @@
         const power=get('results').querySelector('.qwenPower')
         for(let i=0;i<10 && !power.textContent.includes('Windows guard');i++) await tick()
         check(power.textContent.includes('Windows guard unlocked') &&
-          [...power.querySelectorAll('button')].filter(b=>b.disabled).length===4 && locked(),'guarded PC power')
+          [...power.querySelectorAll('button')].filter(b=>b.disabled).length===5 && locked() && power.textContent.includes('Auto wake only') && power.textContent.includes('Auto wake + sleep'),'guarded PC power')
         press('Manual Schwab Reconnect')
         await tick()
         const manual=get('manualSchwab'), field=manual.querySelector('input')
