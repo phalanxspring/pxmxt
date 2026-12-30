@@ -2810,7 +2810,16 @@
         out.replaceChildren()
         const g=groups[select.value],l=g.learning,saved=r.managed.latest
         add(out,'p',g.cases+' candidates · '+g.matched+' matched outcomes · '+l.days+' paired days · '+g.memory+' with prior examples')
-        add(out,'small','Separate one-contract portfolios. Each waits for all three decisions before seeking a fresh fill. Closed P/L excludes open and unresolved trades.')
+        add(out,'small','Separate one-contract portfolios. Closed P/L excludes open and unresolved trades.')
+        const d=g.agreement
+        if (d?.ranked) {
+          add(out,'h3','Independent choices · Low maintenance')
+          add(out,'p','Primary · Qwen net expectancy and past results. Control · Highest positive modeled net EV, no AI. Challenger · Qwen stress review using flow, futures, volatility, reversals and costs.')
+          add(out,'p',d.split+' disagreements / '+d.reviewed+' complete decisions · '+(d.ranked-d.reviewed)+' incomplete · '+d.settled+' settled splits')
+          if (d.settled) table(['Portfolio','Net on settled splits','Difference vs Control'],
+            g.arms.map(a=>[label(a.arm),money(d.net[a.arm]),money(d.delta[a.arm])]),out)
+          add(out,'small','Different picks or skips count as disagreements. Settled splits require a closed trade and only closed trades or explicit skips ($0). Blocked and missing outcomes are excluded. Results are descriptive. Earlier shared-candidate sessions appear only in overall totals.')
+        }
         const series=g.arms.flatMap((a,i)=>a.points.length?[{name:label(a.arm),color:arms[i][2],dash:arms[i][3],style:arms[i][4],
           points:a.points.map(([d,v])=>[Date.parse(d),v])}]:[])
         if (series.length) chart(add(out,'div',null,'plots'),series,
@@ -2820,7 +2829,7 @@
         table(['Portfolio','Skipped','Loss avoided','Profit missed','Entry and exit states','Exits'],
           g.arms.map(a=>[label(a.arm),a.states.skip||0,money(a.avoided),money(a.missed),
             ...[a.states,a.exits].map(m=>Object.entries(m).map(([k,v])=>label(k)+' × '+v).join(' · ')||'—')]),out)
-        add(out,'small','Avoided losses and missed profits use another portfolio’s closed result on the same candidate. They are excluded from net P/L.')
+        add(out,'small','Avoided losses and missed profits cover legacy shared candidates only. They are excluded from net P/L.')
         add(out,'h3','Shadow learning · Matched days')
         add(out,'p',Object.entries(g.regimes).map(([k,v])=>label(k)+' × '+v).join(' · '))
         const band=x=>x.low==null?'—':money(x.low)+' to '+money(x.high)

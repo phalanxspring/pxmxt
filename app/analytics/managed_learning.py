@@ -74,7 +74,7 @@ def performance(events,arm):
             exits[x["exits"][arm]]+=1
         if state in ("closed","skip"):
             days[x["day"]]+=x["net"].get(arm,0)
-        if state=="skip" and x["net"]:
+        if state=="skip" and x["net"] and not x.get("picks"):
             # Same clock, legs and book. Count a shared counterfactual only once.
             other=next(iter(x["net"].values()))
             avoided+=max(-other,0)
@@ -99,6 +99,20 @@ def performance(events,arm):
                 exits=dict(exits),points=points)
 
 
+def disagreement(items, arms):
+    """Compare only complete ranked choices. Zero for deliberate skips, never missing fills."""
+    ranked = [x for x in items if x.get("picks")]
+    reviewed = [x for x in ranked if all(x["picks"].get(a) is not None for a in arms)]
+    split = [x for x in reviewed if len(set(x["picks"].values())) > 1]
+    settled = [x for x in split if x["net"] and all(
+        (x["states"][a] == "closed" and a in x["net"]) or
+        (x["states"][a] == "skip" and x["picks"][a] == 0) for a in arms)]
+    net = {a: round(sum(x["net"].get(a, 0) for x in settled), 2) for a in arms}
+    return dict(ranked=len(ranked), reviewed=len(reviewed), split=len(split),
+                settled=len(settled), net=net,
+                delta={a: round(v-net["control"], 2) for a,v in net.items()})
+
+
 def summarize(events,arms):
     groups=defaultdict(list)
     for x in events:
@@ -116,7 +130,7 @@ def summarize(events,arms):
             matched+=1
             for i,arm in enumerate(arms):
                 totals[x["day"]][i]+=x["net"].get(arm,0)
-        result[style]=dict(cases=len(items),matched=matched,regimes=dict(regimes),
+        result[style]=dict(cases=len(items),agreement=disagreement(items,arms),matched=matched,regimes=dict(regimes),
             memory=sum(x["memory"] for x in items),arms=[performance(items,a) for a in arms],
             learning=learn([totals[d] for d in sorted(totals)],arms))
     return result

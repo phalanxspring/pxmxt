@@ -118,7 +118,7 @@ def scenario(style,buy,sell,spot,seconds,*,counts=None):
                 stop=round(.25*risk,2),oldest=min(q.at for q,_ in legs))
 
 
-def screen(symbol,session,now,spot,spot_at,contracts,*,audit=None):
+def screen(symbol,session,now,spot,spot_at,contracts,*,audit=None,pool=None):
     end=session.market_close.timestamp()
     in_window=session.market_open.timestamp()<=now<end-1200
     fresh=0<=now-spot_at<=15 and 0<spot<math.inf
@@ -148,6 +148,9 @@ def screen(symbol,session,now,spot,spot_at,contracts,*,audit=None):
             return
         if x:
             x["oldest"]=min(x["oldest"],spot_at)
+            if pool is not None:
+                pool.setdefault(style, []).append(dict(x, strike_offsets=[
+                    round(q.strike-spot, 4) for q in (buy, sell) if q]))
             def score(item):
                 return .7*item["pop"]+.3*math.tanh(item["ev"]/item["risk"])
             if style not in best or score(x)>score(best[style]):

@@ -232,7 +232,8 @@
       const params=new URL(url,'https://example.invalid').searchParams
       const arm=net=>({net,trades:1,skips:0,wins:1,losses:0,flat:0,rate:1,average:net,points:[['2026-12-15',1],['2026-12-16',net]]})
       const group={matched:1,primary:arm(13),control:arm(7),challenger:arm(12)}
-      const managedExample={cases:3,matched:2,memory:0,regimes:{flat:3},arms:['primary','control','challenger'].map((k,i)=>({
+      const managedExample={agreement:{ranked:3,reviewed:2,split:1,settled:1,
+        net:{primary:4,control:0,challenger:3},delta:{primary:4,control:0,challenger:3}},cases:3,matched:2,memory:0,regimes:{flat:3},arms:['primary','control','challenger'].map((k,i)=>({
         ...arm(10+i),arm:k,rolling:10+i,drawdown:0,states:{closed:1},exits:{'profit target':1},missed:0,avoided:0})),
         learning:{days:1,walk:{days:0,low:null},intervals:[]}}
       const managed={groups:{all:managedExample,bear_call:managedExample},
@@ -627,6 +628,9 @@
     for(let i=0;i<20 && !study.querySelector('svg');i++) await tick()
     check(study.querySelectorAll('polyline').length===3 && study.textContent.includes('collecting') &&
       study.textContent.includes('Walk-forward') && study.textContent.includes('Profit missed'),'managed portfolios')
+    check(study.textContent.includes('1 disagreements / 2 complete decisions') &&
+      study.textContent.includes('Difference vs Control') && study.textContent.includes('$4.00') && locked(),
+      'managed policy disagreement')
     layout('orders')
     study.open=false
     await tick()

@@ -98,7 +98,7 @@ def managed(root, day):
                     elif state not in ("entered","expired signal","failed recheck","already active",
                                         "pending","missing signal"):
                         state = "unknown outcome"
-                elif state not in ("skip","expired","busy","capacity"):
+                elif state not in ("skip","expired","busy","capacity","no review"):
                     state = "unknown outcome"
                 counts[arm][style][state] += 1
     return counts

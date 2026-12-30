@@ -563,3 +563,33 @@ def test_missing_qqq_sample_diagnostic(tmp_path,monkeypatch,state,expected):
     with closing(p.read(tmp_path/p.FILE)) as db:
         assert db.execute("SELECT state FROM scans").fetchall()==[("data unavailable · "+expected,)]
         assert not db.execute("SELECT 1 FROM signals").fetchone()
+
+
+@pytest.mark.parametrize("selected", ["primary", "control", "challenger"])
+def test_managed_single_vote_routing(tmp_path, monkeypatch, selected):
+    from app.services import flow_context, flow_pairs, managed_study, profit_review
+    from review.managed_agreement import audit
+
+    (tmp_path / "enabled").touch()
+    context = dict(at=T+80, days=15, classified=8, qwen_reviewed=15,
+                   coverage_flags=9, futures_vs_book="oppose", next_5m_up=13)
+    monkeypatch.setattr(flow_context, "evidence", lambda *_: context)
+    clock = type("Clock", (), {"time": lambda: T+80})
+    monkeypatch.setattr(p, "time", clock)
+    monkeypatch.setattr(flow_pairs, "time", clock)
+    monkeypatch.setattr(p, "snapshot", lambda *_: (600, T+80, books(T+80)))
+    monkeypatch.setattr(profit_review, "review", AsyncMock())
+    ask = AsyncMock(side_effect=[{"bear_call": "include" if arm == selected else "skip"}
+                                 for arm in managed_study.ARMS])
+    monkeypatch.setattr(p.ai, "ask", ask)
+    asyncio.run(p.scan(tmp_path, "QQQ", SESSION, int(T)//300))
+    assert ask.await_count == 3
+    assert len({call.args[1] for call in ask.await_args_list}) == 3
+    with closing(p.read(tmp_path / p.STUDY)) as db:
+        assert db.execute("SELECT symbol FROM signals").fetchall() == [(selected,)]
+    report = audit(tmp_path, DAY)
+    assert report["split_with_signal"] == 1
+    assert report["signal_mismatches"] == report.get("routing_errors", 0) == 0
+    with closing(p.ledger(tmp_path, p.STUDY)) as db, db:
+        db.execute("UPDATE signals SET symbol='wrong'")
+    assert audit(tmp_path, DAY)["signal_mismatches"] == 2

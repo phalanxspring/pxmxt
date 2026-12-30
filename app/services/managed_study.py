@@ -25,15 +25,19 @@ def signature(session,slot,x):
 
 
 def outcomes(db,day,match=None):
-    criteria=" AND c.regime=? AND c.style=? AND c.signature=?" if match else ""
-    return db.execute("""SELECT arm,day,slot,net,style,regime,signature FROM (
-        SELECT t.symbol AS arm,c.day,c.slot,t.net,c.style,c.regime,c.signature,
-               row_number() OVER (PARTITION BY t.symbol,c.style,c.regime,c.signature
-                                  ORDER BY c.slot DESC) AS seq
+    # Legacy rows use one common signature. Ranked menus can select different risk bands.
+    criteria=" AND regime=? AND style=? AND signature=?" if match else ""
+    return db.execute("""WITH resolved AS (
+        SELECT t.symbol AS arm,c.day,c.slot,t.net,c.style,c.regime,
+               CASE WHEN json_type(c.signature)='object'
+                    THEN json_extract(c.signature,'$.'||t.symbol) ELSE c.signature END AS signature
         FROM cases c JOIN trials t ON t.slot=c.slot AND t.style=c.style AND t.day=c.day
         WHERE c.day<? AND t.closed IS NOT NULL AND t.reason IN
         ('profit target','protective stop','session close') AND t.net IS NOT NULL
-        AND t.symbol IN ('primary','control','challenger')""" + criteria +
+        AND t.symbol IN ('primary','control','challenger'))
+        SELECT arm,day,slot,net,style,regime,signature FROM (
+            SELECT *,row_number() OVER (PARTITION BY arm,style,regime,signature
+                                        ORDER BY slot DESC) AS seq FROM resolved WHERE 1=1""" + criteria +
         ") WHERE seq<=? ORDER BY slot DESC",(str(day),*(match or ()),WINDOW))
 
 
@@ -104,7 +108,7 @@ def discovery(root,at,spot,details,rows):
     return [dict(item,strategy=k[0],ranks=ranks[k]) for k,item in history.items()]
 
 
-def start(root,session,slot,best,answers,regime,now,memory):
+def start(root,session,slot,best,answers,regime,now,memory,*,menu=None,choices=None,metrics=None):
     if (not (root/"enabled").is_file() or (root/"pause-auto-paper").exists()
             or (root/"pause-ai").exists() or int(now)//300!=slot):
         return
@@ -119,12 +123,33 @@ def start(root,session,slot,best,answers,regime,now,memory):
         for style,x in best.items():
             if db.execute("SELECT 1 FROM cases WHERE slot=? AND style=?",(slot,style)).fetchone():
                 continue
-            decisions=[a.get(style) for a in answers]
-            if len(decisions)!=3 or any(v not in ("include","skip") for v in decisions):
-                continue
+            ranked=menu is not None
+            if ranked:
+                picks={arm:choices[arm].get(style) for arm in ARMS}
+                if any(i is not None and (type(i) is not int or not 0<=i<=len(menu[style]))
+                       for i in picks.values()):
+                    raise ValueError("Invalid managed choice")
+                evidence=dict(version=2,picks=picks,options=metrics[style])
+                keys={arm:signature(session,slot,menu[style][i-1]) for arm,i in picks.items() if i}
+            else:
+                decisions=[a.get(style) for a in answers]
+                if len(decisions)!=3 or any(v not in ("include","skip") for v in decisions):
+                    continue
+                picks={arm:int(v=="include") for arm,v in zip(ARMS,decisions)}
+                evidence=memory.get(style)
+                keys=signature(session,slot,x)
             states={}
-            legs={n for n,_ in x["legs"]}
-            for arm,choice in zip(ARMS,decisions):
+            # Rotate first access to the shared ten-leg reserve by scan.
+            order=ARMS[slot%3:]+ARMS[:slot%3] if ranked else ARMS
+            for arm in order:
+                index=picks[arm]
+                if index is None:
+                    states[arm]="no review"
+                    continue
+                if ranked:
+                    x=menu[style][max(0,index-1)]
+                legs={n for n,_ in x["legs"]}
+                choice="include" if index else "skip"
                 state=choice
                 if now>=end-1200 or not 0<=now-x["oldest"]<=15:
                     state="expired"
@@ -138,12 +163,11 @@ def start(root,session,slot,best,answers,regime,now,memory):
                         state="capacity"
                     else:
                         db.execute("INSERT INTO signals VALUES(?,?,?,?,?,?,'pending')",
-                                   (day,arm,style,slot,now,encode(x)))
+                                   (day,arm,style,slot,now,encode(dict(x,managed_pick=index) if ranked else x)))
                         names.update(legs)
                 states[arm]=state
             db.execute("INSERT INTO cases VALUES(?,?,?,?,?,?,?)",
-                       (slot,day,style,regime,encode(signature(session,slot,x)),
-                        encode(memory.get(style)),encode(states)))
+                       (slot,day,style,regime,encode(keys),encode(evidence),encode(states)))
 
 
 def observations(db,start,end):
@@ -151,8 +175,12 @@ def observations(db,start,end):
     for slot,day,style,regime,states,memory in db.execute(
             "SELECT slot,day,style,regime,states,memory FROM cases WHERE day BETWEEN ? AND ? ORDER BY slot",
             (str(start),str(end))):
+        info=json.loads(memory or "null") or {}
+        ranked=info.get("version")==2
         events.append(dict(slot=slot,day=day,style=style,regime=regime,states=json.loads(states),
-                           memory=memory!="null",net={},exits={}))
+                           picks=info.get("picks") if ranked else None,
+                           memory=any("prior_primary" in o for o in info["options"]) if ranked else bool(info),
+                           net={},exits={}))
     lookup={(x["slot"],x["style"]):x for x in events}
     for slot,style,arm,state,net,closed,reason in db.execute("""SELECT s.slot,s.style,s.symbol,
             s.state,t.net,t.closed,t.reason FROM signals s LEFT JOIN trials t

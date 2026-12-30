@@ -255,6 +255,8 @@ async def scan(root,symbol,session,slot):
             if not db.execute("INSERT OR IGNORE INTO scans VALUES(?,?,?,'interrupted',NULL)",
                               (day,symbol,slot)).rowcount:
                 return
+        from app.services import managed_policy
+        pool={} if symbol=="QQQ" and session.session_date>=managed_policy.START else None
         audit={} if symbol=="NDX" else None
         try:
             if audit is not None:
@@ -266,7 +268,7 @@ async def scan(root,symbol,session,slot):
             if not data:
                 raise ValueError("Missing sample")
             evaluated=time.time()
-            best=await asyncio.to_thread(screen,symbol,session,evaluated,*data,audit=audit)
+            best=await asyncio.to_thread(screen,symbol,session,evaluated,*data,audit=audit,**({"pool":pool} if pool is not None else {}))
             if audit is not None:
                 audit["strategies"]=len(best)
         except Exception as exc:
@@ -279,6 +281,7 @@ async def scan(root,symbol,session,slot):
                             symbol,slot))
             return
         answers={}
+        history={}
         context=None
         if best and not (root/"pause-ai").exists():
             metrics={k:{m:x[m] for m in ("risk","gain","pop","ev","cost","stop","target")}
@@ -330,18 +333,27 @@ async def scan(root,symbol,session,slot):
             await asyncio.to_thread(managed_status.record,root,"paper",
                 [item for style,item in payload["matched_prior"].items()
                  if answers.get(style) in ("include","skip")])
+        pair=None
         if context and answers:
             from app.services import flow_pairs
-            pair=await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)
-            if pair:
-                await asyncio.to_thread(managed_study.start,root,session,slot,best,(answers,*pair),
-                                        regime,time.time(),payload.get("matched_prior",{}))
-
-                try:
-                    from app.services import profit_review
-                    await profit_review.review(root,session,slot,best,history)
-                except Exception as exc:
-                    LOG.warning("QQQ profit review unavailable (%s)",type(exc).__name__)
+            try:
+                pair=await flow_pairs.compare(root,slot,day,context,best,answers,instruction,payload,fields)
+            except Exception as exc:
+                LOG.warning("Fixed comparison unavailable (%s)",type(exc).__name__)
+        if pool is not None:
+            try:
+                await managed_policy.run(root,session,slot,pool,context,history)
+            except Exception as exc:
+                LOG.warning("Managed policy unavailable (%s)",type(exc).__name__)
+        elif pair:
+            await asyncio.to_thread(managed_study.start,root,session,slot,best,(answers,*pair),
+                                    regime,time.time(),payload.get("matched_prior",{}))
+        if pair:
+            try:
+                from app.services import profit_review
+                await profit_review.review(root,session,slot,best,history)
+            except Exception as exc:
+                LOG.warning("QQQ profit review unavailable (%s)",type(exc).__name__)
 
 
 def fetch_books(names):
@@ -435,6 +447,9 @@ def apply_event(root,raw,now,source,day,end,filename):
                     continue
                 y=reprice(x,books,now,end)
                 state="failed recheck"
+                if (y and filename==STUDY and symbol=="control"
+                        and "managed_pick" in x and y["ev"]<=0):
+                    y=None
                 if y:
                     blocked=paper_limits.block(root,db,day,symbol,style,y["risk"],filename==STUDY)
                     if blocked:
