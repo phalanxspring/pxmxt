@@ -30,17 +30,29 @@ class GuardTests {
         Check(LocalGuard.Classify(false,0,1,true,m,m,now,true),"sessions");
         Check(LocalGuard.Classify(true,0,1,true,0,m,now,true),"unlocked");
         Check(LocalGuard.Classify(false,4,1,true,0,m,now,true),"unknown");
-        foreach (string start in new[]{"locked","away","unlocked","sessions","unknown","recent","override"})
-        foreach (string finish in new[]{"locked","away","unlocked","sessions","unknown","recent","override"})
-        foreach (string action in new[]{"shutdownnow","shutdown","sleep","hibernate","none"})
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",0,70*m,now,now),"prelogin");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",0,71*m,now,now),"recent");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",0,0,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",0,now+1,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",0,m,now,now+m),"unknown");
+        Check(LocalGuard.SignInScreen(1,2,1,"Console","","",0,m,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,0,"Console","","",0,m,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"RDP","","",0,m,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","user","",0,m,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","domain",0,m,now,now),"unknown");
+        Check(LocalGuard.SignInScreen(1,1,1,"Console","","",m,m,now,now),"unknown");
+        foreach (string start in new[]{"locked","away","unlocked","sessions","unknown","recent","override","prelogin"})
+        foreach (string finish in new[]{"locked","away","unlocked","sessions","unknown","recent","override","prelogin"})
+        foreach (string action in new[]{"shutdownnow","shutdown","sleep","hibernate","none","guardedoff"})
         foreach (bool quiet in new[]{true,false}) {
             bool expected = start==finish && (start=="locked" || start=="away") &&
-                (action=="shutdownnow" || action=="shutdown" || quiet && (action=="hibernate" || action=="sleep" && start=="locked"));
+                (action=="shutdownnow" || action=="shutdown" || quiet && (action=="guardedoff" || action=="hibernate" || action=="sleep" && start=="locked"));
+            if (start=="prelogin") expected=finish==start && quiet && action=="guardedoff";
             if (LocalGuard.MayExecute(action,start,finish,quiet)!=expected)
                 throw new System.Exception(action+" "+start+" "+finish);
         }
         var type=typeof(LocalGuard).GetNestedType("Level1",System.Reflection.BindingFlags.NonPublic);
         if(System.Runtime.InteropServices.Marshal.OffsetOf(type,"disconnect").ToInt32()!=176) throw new System.Exception("layout");
-        System.Console.WriteLine("25 session cases, 490 action combinations and x64 offset passed");
+        System.Console.WriteLine("Session cases, 768 action combinations and x64 offset passed");
     }
 }
