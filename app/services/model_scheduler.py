@@ -5,10 +5,11 @@ from collections import Counter
 import heapq
 import itertools
 import os
-from time import monotonic
+from time import monotonic, time
 
 PRIORITY = {"position_review":0,"assistant":1,"stress":1,"comparison":2,"brief":3,
             "analyst":4,"challenge":4,"arbitration":4,"committee":4,"hypothesis":5,"backfill":6,"news":3,"news_replay":6,"history_review":6}
+BACKGROUND_POWER = frozenset({"news", "news_replay", "backfill", "history_review"})
 DEFAULT = "qwen/qwen3-14b"
 
 
@@ -27,6 +28,7 @@ class Scheduler:
         self.serial = itertools.count()
         self.rejected = 0
         self.power_lock = None
+        self.last_foreground = time()  # Restart begins a fresh protected interval.
         self.last_request = self.last_interactive = 0
 
     def drain(self):
@@ -42,7 +44,6 @@ class Scheduler:
     @asynccontextmanager
     async def reserve(self,name):
         priority = PRIORITY.get(name,4)
-        from time import time
         # In hosted mode all admitted and waiting requests share the NAS shutdown interlock.
         if self.power_lock is None:
             async with self._admit(name,priority):
@@ -61,11 +62,13 @@ class Scheduler:
                 async with self._admit(name,priority):
                     yield
             finally:
+                # Record completion before releasing the shared shutdown interlock.
+                if name not in BACKGROUND_POWER:
+                    self.last_foreground = time()
                 os.utime(lock.fileno(),None)
 
     @asynccontextmanager
     async def _admit(self,name,priority):
-        from time import time
         self.last_request = time()
         if priority <= 1:
             self.last_interactive = self.last_request

@@ -75,7 +75,7 @@ async def heartbeat():
                     update=time.monotonic()+15
                 stats=scheduler.status()
                 save("work",dict(at=time.time(),sampled=sampled,interlock=scheduler.power_lock is not None,queues=queues,active=stats["active"]+stats["waiting"],
-                     last=scheduler.last_request,demand=scheduler.last_interactive,
+                     last=scheduler.last_request,foreground=scheduler.last_foreground,demand=scheduler.last_interactive,
                      enabled=(ROOT/"enabled").exists() and not (ROOT/"pause-ai").exists()
                      and bool(os.getenv("DASHBOARD_QWEN_HOST"))))
         except Exception:
@@ -111,7 +111,12 @@ def wake():
                             stdin=subprocess.DEVNULL)
 
 
-def policy(now,work,mode,window,online,agent,idle):
+def split_idle(now,work,mode):
+    stamp=work.get("foreground")
+    return mode=="autodown" and type(stamp) in (float,int) and 0<stamp<=now
+
+
+def policy(now,work,mode,window,online,agent,idle,quiet=0):
     if mode=="keep":
         return True,"Keep awake"
     if not fresh(work,now) or not work.get("enabled"):
@@ -129,7 +134,12 @@ def policy(now,work,mode,window,online,agent,idle):
         return False,"Model unavailable"
     if agent!="ready":
         return False,"PC guard · "+agent
-    if now-max(idle,work["last"])<1800:
+    if split_idle(now,work,mode):
+        if now-max(idle,work["foreground"],work["demand"])<1800:
+            return False,"Idle grace period"
+        if now-max(quiet,work["last"])<300:
+            return False,"Background cooldown"
+    elif now-max(idle,quiet,work["last"])<1800:
         return False,"Idle grace period"
     return False,"Eligible"
 
@@ -142,6 +152,7 @@ class Controller:
         self.lease=None
         self.mode=load("mode").get("mode","monitor")
         self.idle=time.time()
+        self.quiet=0
         self.instant=False
         self.agent="offline"
         self.contact=0
@@ -170,13 +181,13 @@ class Controller:
         self.notice=action+" sent · awaiting verification"
         self.request=None
 
-    def claim_idle(self,now):
+    def claim_idle(self,now,cooldown=1800):
         import fcntl
         try:
             lock=(HOME/"inference.lock").open("a")
             try:
                 fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                if now-os.fstat(lock.fileno()).st_mtime<1800:
+                if now-os.fstat(lock.fileno()).st_mtime<cooldown:
                     return False
                 self.lease=(lock,time.monotonic()+20)
                 return True
@@ -198,8 +209,12 @@ class Controller:
             self.agent="offline"
         work=load("work")
         window=market(datetime.fromtimestamp(now,timezone.utc))
-        if not fresh(work,now) or work.get("active") or sum(work.get("queues",{}).values()) or window:
+        if not fresh(work,now) or not work.get("enabled") or window:
             self.idle=now
+        if work.get("active") or sum(work.get("queues",{}).values()):
+            self.quiet=now
+            if not split_idle(now,work,self.mode):
+                self.idle=now
         command=load("command")
         if fresh(command,now,30) and command.get("id")!=load("seen").get("id"):
             save("seen",dict(id=command["id"]))
@@ -217,7 +232,9 @@ class Controller:
                 self.notice="Checking safeguards"
             else:
                 self.notice="Blocked by Keep awake"
-        wanted,reason=policy(now,work,self.mode,window,self.online,self.agent,self.idle)
+        # Manual power requests keep their existing full grace period.
+        policy_mode="monitor" if self.request else self.mode
+        wanted,reason=policy(now,work,policy_mode,window,self.online,self.agent,self.idle,self.quiet)
         # Only an authenticated new-agent poll can attest to a safe session during cooldown.
         immediate = (self.instant and self.agent in ("ready","recent") and now-self.contact<20
                      and self.mode!="keep" and not window and self.online=="listed"
@@ -253,7 +270,8 @@ class Controller:
             if self.prepare is None or now-self.prepare>25:
                 self.prepare=now
                 save("prepare",dict(at=now))
-            elif self.prepare<=work["sampled"] and now-work["sampled"]<20 and self.claim_idle(now):
+            elif self.prepare<=work["sampled"] and now-work["sampled"]<20 and self.claim_idle(
+                    now,300 if split_idle(now,work,self.mode) else 1800):
                 send="guardedoff"
                 self.record(now,send)
                 self.prepare=None

@@ -231,3 +231,52 @@ def test_inference_excludes_power_transition(clock):
                 pytest.fail("request admitted during shutdown")
         clock.lease[0].close()
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("stage",["news","news_replay","backfill","history_review","assistant","position_review","comparison","unknown"])
+def test_power_completion_classification(clock,stage):
+    import asyncio
+    from app.services.model_scheduler import Scheduler
+    scheduler=Scheduler()
+    scheduler.power_lock=p.HOME/"inference.lock"
+    scheduler.last_foreground=1
+    async def exercise():
+        async with scheduler.reserve(stage):
+            assert not clock.claim_idle(p.time.time(),300)
+    asyncio.run(exercise())
+    background=stage in {"news","news_replay","backfill","history_review"}
+    assert (scheduler.last_foreground==1)==background
+
+
+@pytest.mark.parametrize("case",["pass","interactive","foreground","busy","queue","cooldown","stale",
+                                 "active_lock","recent_lock","legacy","windows","market","missing_queue"])
+def test_background_cooldown(clock,case,monkeypatch):
+    import os,fcntl
+    now=p.time.time()
+    clock.mode="autodown"
+    server=SimpleNamespace(key=b'x'*32,used={},control=clock)
+    def poll(i,label="vstrictready"):
+        text=f"{int(now)} {i:032x} {label}"
+        return p.Server.process(server,(text+" "+p.sign(server.key,"poll "+text)).encode()).split()[0]
+    work=dict(enabled=True,at=now,sampled=now-1,last=now-310,foreground=now-1900,
+              demand=0,queues=dict(news=0,flow=0,backfill=0),active=0,interlock=True)
+    p.save("work",work)
+    with (p.HOME/"inference.lock").open("a") as f:
+        os.utime(f.fileno(),(now-310,now-310))
+        assert poll(1)==b"none" and clock.prepare
+        work["sampled"]=p.time.time()
+        if case=="interactive": work["demand"]=now-900
+        if case=="foreground": work["foreground"]=now-900
+        if case=="busy": work["active"]=1
+        if case=="queue": work["queues"]["news"]=1
+        if case=="cooldown": work["last"]=now-295
+        if case=="stale": work["at"]=now-8
+        if case=="active_lock": fcntl.flock(f,fcntl.LOCK_SH)
+        if case=="recent_lock": os.utime(f.fileno(),None)
+        if case=="legacy": del work["foreground"]
+        if case=="market": monkeypatch.setattr(p,"market",lambda dt:True)
+        if case=="missing_queue": del work["queues"]["news"]
+        p.save("work",work)
+        assert poll(2,"vsessions" if case=="windows" else "vstrictready")==(
+            b"guardedoff" if case=="pass" else b"none")
+        if clock.lease: clock.lease[0].close()
