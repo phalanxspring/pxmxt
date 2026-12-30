@@ -64,7 +64,62 @@ public static class LocalGuard {
         if (other=="none") return local=="locked" ? "locked" : "unknown";
         return local=="vacant" && other=="away" ? "away" : "sessions";
     }
+    // Session 0 cannot use GetLastInputInfo to infer console inactivity.
+    // Windows sends the initial global presence value and subsequent changes.
+    internal sealed class PresenceTimer {
+        public int value=-1;
+        long since=-1,last=-1;
+        int console=-1;
+        public void Reset() { since=last=-1; console=-1; }
+        public void Notify(int state) {
+            value=state;
+            if (value!=1 && value!=2) Reset();
+        }
+        public string Observe(int id,long ms) {
+            if (value!=1 && value!=2) { Reset(); return value==0 ? "recent" : "unknown"; }
+            if (console!=id || last<0 || ms<last || ms-last>30000) since=ms;
+            console=id;
+            last=ms;
+            return ms-since>=1800000 ? "prelogin" : "recent";
+        }
+    }
+    static readonly PresenceTimer presence=new PresenceTimer();
+    static readonly System.Diagnostics.Stopwatch elapsed=System.Diagnostics.Stopwatch.StartNew();
+    static readonly Guid globalPresence=new Guid("786E8A1D-B427-4344-9207-09E70BDCBEA9");
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    delegate uint NotifyCallback(IntPtr context,uint kind,IntPtr data);
+    static readonly NotifyCallback onPresence=Receive;
+    static IntPtr registration,subscription;
+    static bool registered;
+    [DllImport("powrprof.dll")]
+    static extern uint PowerSettingRegisterNotification(ref Guid setting,uint flags,IntPtr recipient,out IntPtr handle);
+    public static bool WatchPresence() {
+        if (subscription!=IntPtr.Zero) return registered;
+        try {
+            Guid setting=globalPresence;
+            // Keep the native callback structure and delegate alive for this task's lifetime.
+            subscription=Marshal.AllocHGlobal(2*IntPtr.Size);
+            Marshal.WriteIntPtr(subscription,Marshal.GetFunctionPointerForDelegate(onPresence));
+            Marshal.WriteIntPtr(subscription,IntPtr.Size,IntPtr.Zero);
+            registered=PowerSettingRegisterNotification(ref setting,2,subscription,out registration)==0 && registration!=IntPtr.Zero;
+        } catch { registered=false; }
+        return registered;
+    }
+    internal static int DecodePresence(uint kind,IntPtr data) {
+        if (kind!=0x8013 || data==IntPtr.Zero || Marshal.ReadInt32(data,16)!=4 ||
+            !globalPresence.Equals((Guid)Marshal.PtrToStructure(data,typeof(Guid)))) return -1;
+        int value=Marshal.ReadInt32(data,20);
+        return value>=0 && value<=2 ? value : -1;
+    }
+    static uint Receive(IntPtr context,uint kind,IntPtr data) {
+        int value=-1;
+        try { value=DecodePresence(kind,data); } catch { value=-1; }
+        lock(presence) { presence.Notify(value); }
+        return 0;
+    }
+    public static void ResetPresence() { lock(presence) { presence.Reset(); } }
     // Only a connected empty console with no other interactive sessions can enter this path.
+    static bool usedPresence;
     public static string ScreenEvidence="unchecked";
     public static string SignInScreen(int expected,int observed,int state,string station,string user,
                                       string domain,long logon,long input,long now,long wall) {
@@ -72,8 +127,15 @@ public static class LocalGuard {
             +" empty="+(user=="" && domain=="" && logon==0)+" validInput="+(input>0 && input<=now)
             +" validClock="+(now>0 && wall>0 && Math.Abs(now-wall)<=TimeSpan.FromSeconds(15).Ticks);
         if (expected<=0 || observed!=expected || state!=1 || !String.Equals(station,"Console",StringComparison.OrdinalIgnoreCase)
-            || user!="" || domain!="" || logon!=0 || input<=0 || input>now || wall<=0
+            || user!="" || domain!="" || logon!=0 || input<0 || input>now || now<=0 || wall<=0
             || Math.Abs(now-wall)>TimeSpan.FromSeconds(15).Ticks) return "unknown";
+        if (input==0) {
+            lock(presence) {
+                usedPresence=registered;
+                ScreenEvidence+=" zeroInput=True subscribed="+registered+" presence="+presence.value;
+                return registered ? presence.Observe(expected,elapsed.ElapsedMilliseconds) : "unknown";
+            }
+        }
         return now-input<TimeSpan.FromMinutes(30).Ticks ? "recent" : "prelogin";
     }
     static string CheckEmpty(int id) {
@@ -118,6 +180,13 @@ public static class LocalGuard {
     }
     public static string State() { return State(false); }
     public static string State(bool immediate) {
+        usedPresence=false;
+        ScreenEvidence="unchecked";
+        string state=InspectAll(immediate);
+        if ((state!="recent" && state!="prelogin") || !usedPresence) ResetPresence();
+        return state;
+    }
+    static string InspectAll(bool immediate) {
         int console=WTSGetActiveConsoleSessionId(), n;
         IntPtr p;
         if (console<=0 || !WTSEnumerateSessionsW(IntPtr.Zero,0,1,out p,out n)) return "unknown";
@@ -212,13 +281,17 @@ $client=[Net.Http.HttpClient]::new($handler)
 $client.Timeout=[TimeSpan]::FromSeconds(4)
 $quiet=[Diagnostics.Stopwatch]::StartNew()
 $suspendQuiet=[Diagnostics.Stopwatch]::StartNew()
+$null=[LocalGuard]::WatchPresence()
+$previousEvidence=''
 $previousState='initial'
 $gap=[Diagnostics.Stopwatch]::StartNew()
 while ($true) {
     try {
+        if ($gap.Elapsed.TotalSeconds -gt 30) { [LocalGuard]::ResetPresence() }
         $sessionState=Get-SessionGuard
-        if ($previousState -ne $sessionState -and [LocalGuard]::ScreenEvidence -ne 'unchecked') {
+        if (($previousState -ne $sessionState -or $previousEvidence -ne [LocalGuard]::ScreenEvidence) -and [LocalGuard]::ScreenEvidence -ne 'unchecked') {
             try {
+                $previousEvidence=[LocalGuard]::ScreenEvidence
                 $note = "$([DateTime]::UtcNow.ToString('o')) $sessionState $([LocalGuard]::ScreenEvidence)"
                 Set-Content -LiteralPath (Join-Path $base 'sign-in-status.txt') -Value $note -Encoding ASCII
             } catch { }
@@ -287,6 +360,6 @@ while ($true) {
                 if (-not [LocalGuard]::SetSuspendState([byte]($action -eq 'hibernate'),0,0)) { throw 'Suspend failed' }
             }
         }
-    } catch { $quiet.Restart(); $suspendQuiet.Restart() }
+    } catch { [LocalGuard]::ResetPresence(); $quiet.Restart(); $suspendQuiet.Restart() }
     Start-Sleep -Seconds 10
 }

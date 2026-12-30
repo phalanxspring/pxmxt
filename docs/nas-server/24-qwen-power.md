@@ -52,8 +52,14 @@ Verify the published installer hash independently and run -Update in a fresh ele
 
 ## Empty sign-in screen after unattended startup
 
-Previously, a vacant console with no other session always resulted in unknown. The agent now checks that case separately. The console must still be connected with the same ID, empty account and domain, no recorded logon and consistent WTS timestamps showing at least 30 minutes without input. GetLastInputInfo from the SYSTEM service would only observe its own session. Missing or zero input times remain a veto. No active remote sessions are allowed. The existing disconnected-session policy is separate.
+Previously, a vacant console with no other session always resulted in unknown. The agent now checks that case separately. The console must still be connected with the same ID, empty account and domain, no recorded logon and consistent WTS timestamps showing at least 30 minutes without input. GetLastInputInfo from the SYSTEM service would only observe its own session. Missing, negative or future timestamps block shutdown. An explicit zero timestamp requires the independent check below. No active remote sessions are allowed. The existing disconnected-session policy is separate.
 
 Only the guarded automatic action is eligible on that screen, even when the controller shows manual buttons. Windows still requires five continuous quiet minutes, a fresh matching final state and the original power and CPU/GPU checks. A final local TCP check blocks commands during RDP and Qwen connections. NAS inference locking and queue checks are unchanged. A user can select Keep awake before long-running tasks.
 
 When the empty-screen check runs, the Windows agent can save the latest state change and field validity flags to Program Files/NasdaqQwenPower/sign-in-status.txt. No account names or keystrokes are saved. Check the timestamp before interpreting it. Re-test from a full boot without signing in. Do not infer success from a dispatch alone.
+
+### Zero last-input time on an empty console
+
+The SYSTEM task subscribes to [Windows global presence](https://learn.microsoft.com/en-us/windows/win32/power/power-setting-guids). Only a verified vacant console with a zero last-input timestamp can use this fallback. Require 30 continuous minutes in NotPresent or Inactive across Windows sessions, followed by the existing five quiet minutes. Present or unknown notifications, a change of console, observation gaps over 30 seconds or polling errors reset the timer. Registration failure or no initial notification keeps shutdown blocked.
+
+The diagnostic records zeroInput, subscribed and presence when this path runs. Presence -1 is unknown, 0 is present, 1 is absent and 2 is inactive. The local C# harness exercises callback decoding, timers, session rules and 768 action combinations. Verify notification delivery on Windows after an unattended boot before considering the physical test complete.

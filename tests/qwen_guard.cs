@@ -41,6 +41,42 @@ class GuardTests {
         Check(LocalGuard.SignInScreen(1,1,1,"Console","user","",0,m,now,now),"unknown");
         Check(LocalGuard.SignInScreen(1,1,1,"Console","","domain",0,m,now,now),"unknown");
         Check(LocalGuard.SignInScreen(1,1,1,"Console","","",m,m,now,now),"unknown");
+        var timer=new LocalGuard.PresenceTimer();
+        Check(timer.Observe(1,0),"unknown");
+        timer.Notify(0);
+        Check(timer.Observe(1,0),"recent");
+        timer.Notify(1);
+        for (int t=0;t<1800000;t+=10000) Check(timer.Observe(1,t),"recent");
+        timer.Notify(2);
+        Check(timer.Observe(1,1800000),"prelogin");
+        timer.Notify(0); timer.Notify(1);
+        Check(timer.Observe(1,1800001),"recent");
+        Check(timer.Observe(1,3600001),"recent");
+        for (int t=3600001;t<5400001;t+=10000) Check(timer.Observe(1,t),"recent");
+        Check(timer.Observe(1,5400001),"prelogin");
+        Check(timer.Observe(2,5400002),"recent");
+        timer.Notify(-1);
+        Check(timer.Observe(2,5400003),"unknown");
+        timer.Notify(2);
+        Check(timer.Observe(2,5400004),"recent");
+        timer.Reset();
+        Check(timer.Observe(2,5400005),"recent");
+        var data=System.Runtime.InteropServices.Marshal.AllocHGlobal(24);
+        try {
+            System.Runtime.InteropServices.Marshal.StructureToPtr(new System.Guid("786E8A1D-B427-4344-9207-09E70BDCBEA9"),data,false);
+            System.Runtime.InteropServices.Marshal.WriteInt32(data,16,4);
+            foreach(int v in new[]{0,1,2,3,-2}) {
+                System.Runtime.InteropServices.Marshal.WriteInt32(data,20,v);
+                if(LocalGuard.DecodePresence(0x8013,data)!=(v>=0 && v<=2 ? v : -1)) throw new System.Exception("presence");
+            }
+            System.Runtime.InteropServices.Marshal.WriteInt32(data,20,1);
+            if(LocalGuard.DecodePresence(0,data)!=-1) throw new System.Exception("wrong type");
+            System.Runtime.InteropServices.Marshal.WriteInt32(data,16,3);
+            if(LocalGuard.DecodePresence(0x8013,data)!=-1) throw new System.Exception("wrong size");
+            System.Runtime.InteropServices.Marshal.WriteInt32(data,16,4);
+            System.Runtime.InteropServices.Marshal.WriteInt32(data,0,0);
+            if(LocalGuard.DecodePresence(0x8013,data)!=-1) throw new System.Exception("wrong GUID");
+        } finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(data); }
         foreach (string start in new[]{"locked","away","unlocked","sessions","unknown","recent","override","prelogin"})
         foreach (string finish in new[]{"locked","away","unlocked","sessions","unknown","recent","override","prelogin"})
         foreach (string action in new[]{"shutdownnow","shutdown","sleep","hibernate","none","guardedoff"})
@@ -53,6 +89,6 @@ class GuardTests {
         }
         var type=typeof(LocalGuard).GetNestedType("Level1",System.Reflection.BindingFlags.NonPublic);
         if(System.Runtime.InteropServices.Marshal.OffsetOf(type,"disconnect").ToInt32()!=176) throw new System.Exception("layout");
-        System.Console.WriteLine("Session cases, 768 action combinations and x64 offset passed");
+        System.Console.WriteLine("Presence timing, callback decoding, session cases, 768 action combinations and x64 offset passed");
     }
 }
