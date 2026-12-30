@@ -332,6 +332,18 @@ def step(engine,folder,now):
             status["profit_study"]=engine.last_profit
         except Exception as ex:
             status["errors"]["profit_study"]=type(ex).__name__
+    status["put_recovery"]="scheduled"
+    if session and str(day)>="2026-12-31" and status["phase"] in ("regular","closed"):
+        try:
+            from review import put_recovery
+            path=f"put-recovery-{day}.json"
+            if now-getattr(engine,"last_put",0)>=60 or not (folder/path).is_file():
+                research=put_recovery.study(engine,session,now)
+                save(folder,path,research)
+                engine.last_put=now
+            status["put_recovery"]=engine.last_put
+        except Exception as ex:
+            status["errors"]["put_recovery"]=type(ex).__name__
     save(folder,"status.json",status)
     return delay
 
