@@ -226,3 +226,26 @@ aggregate scan counts. Full scenario controls and prospective decision
 variants remain separate work. Preserve forward validation, margin, fill
 quality and multiple-search requirements above. Do not promote any policy
 from dashboard flags.
+
+## L.1651–1700 fixed forward replication check
+
+Run `.venv/bin/python -m review.shadow_forward` privately from the checkout.
+It reads the validated closing scorecard only. Save results outside Git with
+umask 077. This optional offline analysis never updates dashboard thresholds.
+Use the 80 NYSE dates beginning 2026-12-30. Initial 20 sessions and the next
+10 replication sessions must separately improve net, stressed differences
+and absolute alternative profitability for a dollar comparison. Volatility
+instead requires lower average daily MAE. Evaluate the final 50 sessions once,
+only after the last closing report. Missing required days invalidate a series.
+No skipping forward, optimizing the horizon or dropping sparse series from
+the 25-test family. Run before the rolling source archive drops the anchor.
+
+For each final paired series, use all 1024 sign assignments of ten consecutive
+five-session block sums. Count ties in the upper tail and use Holm adjustment
+across the 25 one-sided tests. Missing series contribute p=1. The exploratory
+screen requires adjusted p at most 0.05 and passing all three stages. Block
+sign symmetry and independence between blocks are assumptions, not established
+market properties. Daily dashboard visibility and later revisions prevent a
+claim of blinded validation. Keep the rules fixed and treat any edited policy
+as a new experiment. This is not nested hyperparameter optimization or
+authorization to trade. The first 80 sessions cannot yet be evaluated.
