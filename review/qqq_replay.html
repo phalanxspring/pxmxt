@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>QQQ · Replay lab</title>
+<style>
+*{box-sizing:border-box}body{background:#09090b;color:#eeeef3;font:15px system-ui;margin:0;font-variant-numeric:tabular-nums}main{max-width:1290px;margin:auto;padding:24px}header,.row,.cards,.inputs{display:flex;align-items:center;flex-wrap:wrap;gap:16px}header{justify-content:space-between;border-bottom:2px solid #ed3544;padding-bottom:18px}strong{font-size:19px;letter-spacing:.05em}b,.loss{color:#ff6573}.gain{color:#64dfba}small,label,summary{color:#bbbcc6;font-size:13px}h1{margin:22px 0 6px;font-size:28px}p{line-height:1.5;color:#b9b9c6}section,.cards div,details{background:#111115;border:1px solid #34343d;padding:16px}section,details{margin-top:16px}.cards{gap:8px;margin-top:20px}.cards div,.inputs label{flex:1;min-width:144px}.cards span{display:block;font-size:24px;margin-top:6px;font-weight:600}select,button{background:#18181e;color:#eee;border:1px solid #46464e;padding:10px;font:inherit;max-width:100%}button,summary,select{cursor:pointer}button[aria-pressed=true]{background:#a4192d;border-color:#ff5164}input{display:block;width:100%;accent-color:#ec4354}output{color:#fff;float:right}canvas{width:100%;height:335px;touch-action:pan-y}table{width:100%;border-collapse:collapse;font-size:13px;text-align:right}th,td{padding:9px;border-bottom:1px solid #292930}summary{font-weight:600;color:#fff}.scroll{overflow:auto}#legs{color:#efb9bd}#hint{min-height:20px}.inputs{margin:20px 0 8px}h2{font-size:18px}#status{background:#281017;color:#ff9aa6;padding:6px 12px} @media(max-width:600px){main{padding:10px}section{padding:10px}canvas{height:260px}.cards span{font-size:19px}}
+</style>
+<main><header><strong><b>PXMX-T</b>　/　Discovery</strong><span id="status">OFFLINE REPLAY　·　ORDERS DISABLED</span></header>
+<h1>QQQ <small>　Invesco QQQ Trust　/　0DTE</small></h1>
+<p>Completed paper trades · Low maintenance · Fixed historical inputs</p>
+<div class="row"><label>Portfolio　<select id="arm"></select></label><label>Trade　<select id="pick"></select></label><button id="reset">Reset scenario</button></div>
+<div id="cards" class="cards"></div>
+<section><div class="row"><button id="line" aria-pressed="true">Profit curve</button><button id="grid" aria-pressed="false">Time × price</button><span id="legs"></span></div>
+<div class="inputs"><label>Time remaining <output id="t"></output><input type="range" id="mins" min="0" step="1"></label><label>IV shift <output id="v"></output><input type="range" id="vol" min="-10" max="20"></label><label>Extra cost per leg each way <output id="s"></output><input type="range" id="slip" min="0" max="10"></label></div>
+<canvas id="plot" aria-label="Scenario P/L in dollars versus QQQ price. Select Time by price for a data table."></canvas><div class="scroll" id="matrix" hidden></div>
+<p id="hint"></p><small>Red line · selected time　 White dashed · expiration　 Vertical marks · strikes　 Shading · gain or loss</small>
+</section>
+<details open><summary>What changes the result?</summary><p id="why"></p><div id="models" class="scroll"></div>
+<p>Illustrative European values at zero carry, fixed leg IV plus the selected shift, and estimated round-trip costs. The horizontal axis is the underlying price. These are scenarios, not executable quotes. Stress rows use the original entry assumptions and fixed model parameters.</p></details>
+<details><summary>Portfolio evidence</summary><div class="scroll" id="audit"></div><p>Each row stands alone. Closed outcomes only. The estimates exclude open and unresolved trades. No combined portfolio total.</p></details>
+</main>
+<script id="data" type="application/json">__PAYLOAD__</script>
+<script>
+const el=id=>document.getElementById(id), data=JSON.parse(el('data').textContent), arms=Object.keys(data).filter(a=>data[a].cases.length);
+const money=x=>(x<0?'−':'')+'$'+Math.abs(x).toFixed(2), tint=x=>x>=0?'gain':'loss';
+let c,table=false;
+function normal(x){let u=Math.abs(x),k=1/(1+.2316419*u),tail=.39894228*Math.exp(-u*u/2)*k*(.31938153+k*(-.356563782+k*(1.781477937+k*(-1.821255978+k*1.330274429))));return x>=0?1-tail:tail}
+function value(p,m){
+ let net=c.cash-2*c.legs.length*Number(el('slip').value);
+ for(let l of c.legs){
+ let z=(l.kind==='call'?1:-1),w=Math.max(.001,l.iv+Number(el('vol').value)/100)*Math.sqrt(m/525600);
+ let d=w?Math.log(p/l.strike)/w+w/2:0;
+ net+=l.units*(w?z*(p*normal(z*d)-l.strike*normal(z*(d-w))):Math.max(0,z*(p-l.strike)));
+ }return net
+}
+function tab(head,rows){return '<table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'}
+function render(){
+ let m=+el('mins').value,vol=+el('vol').value,sl=+el('slip').value;
+ el('t').textContent=m+' min';el('v').textContent=(vol>0?'+':'')+vol+' pts';el('s').textContent=sl+'¢';
+ el('legs').textContent=c.legs.map(l=>(l.units<0?'Sell ':'Buy ')+l.strike+' '+l.kind).join('  /  ');
+ el('cards').innerHTML=[['Actual paper net',c.realized],['Scenario at '+c.spot.toFixed(2),value(c.spot,m)],['Opening cash after costs',c.cash-2*sl*c.legs.length],['Original risk',c.risk]].map(([a,b],i)=>'<div><small>'+a+'</small><span class="'+(i===3?'':tint(b))+'">'+money(b)+'</span></div>').join('');
+ el('why').textContent='An extra '+sl+'¢ on each side of '+c.legs.length+' leg(s) reduces net P/L by '+money(sl*2*c.legs.length)+'. Historical fills stay unchanged. At expiration the option value depends only on price and strike.';
+ el('models').innerHTML=tab(['Original stress','Mean net','5th percentile'],Object.entries(c.stress).map(([k,r])=>[k,money(r.mean),money(r.p05)]));
+ const span=Math.max(c.spot*.008,...c.legs.map(l=>Math.abs(l.strike-c.spot)+1)),price=f=>c.spot+(2*f-1)*span;
+ const cv=el('plot');cv.hidden=table;el('matrix').hidden=!table;
+ for(let id of ['grid','line'])el(id).setAttribute('aria-pressed',String(table===(id==='grid')));
+ el('hint').textContent=table?'Time remaining in minutes · net dollars':'Move across the curve to inspect a price.';
+ if(table){let times=[...new Set([Math.round(c.minutes),Math.round(.75*c.minutes),Math.round(.5*c.minutes),m,0])].sort((a,b)=>b-a);
+ el('matrix').innerHTML=tab(['QQQ',...times.map(t=>t+'m')],Array.from({length:17},(_,i)=>{let p=price(1-i/16);return [p.toFixed(2),...times.map(t=>{let v=value(p,t);return '<span class="'+tint(v)+'">'+money(v)+'</span>'})]}));return}
+ let w=cv.clientWidth,h=cv.clientHeight,g=cv.getContext('2d');cv.width=w*2;cv.height=h*2;g.scale(2,2);
+ let a=Array.from({length:201},(_,i)=>price(i/200)).concat(c.legs.map(l=>l.strike)).sort((a,b)=>a-b),vals=a.flatMap(p=>[value(p,m),value(p,0)]);
+ let lo=Math.min(-1,...vals),hi=Math.max(1,...vals),X=p=>64+(p-price(0))/(2*span)*(w-96),Y=v=>24+(hi-v)/(hi-lo)*(h-65);
+ g.font='12px system-ui';g.fillStyle='#10231f';g.fillRect(64,24,w-96,Y(0)-24);g.fillStyle='#291419';g.fillRect(64,Y(0),w-96,Y(lo)-Y(0));
+ function line(x,y,u,v,color){g.strokeStyle=color;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke()}
+ for(let i=0;i<=4;i++){let n=lo+i*(hi-lo)/4;line(64,Y(n),w-32,Y(n),'#393940');g.fillStyle='#bbb';g.fillText('$'+n.toFixed(0),3,Y(n)+4)}
+ line(64,Y(0),w-32,Y(0),'#aaa');g.textAlign='center';
+ let steps=w<520?3:8;for(let i=0;i<=steps;i++){let p=price(i/steps);g.fillText(p.toFixed(2),X(p),h-13)}
+ for(let l of c.legs){line(X(l.strike),22,X(l.strike),h-40,'#825054');g.fillText(l.strike,X(l.strike),l.units>0?12:22)}
+ for(let [t,color,dash] of [[0,'#eee',[5,4]],[m,'#ff5262',[]]]){g.beginPath();g.strokeStyle=color;g.lineWidth=2;g.setLineDash(dash);a.forEach(p=>g.lineTo(X(p),Y(value(p,t))));g.stroke()}
+ cv.onpointermove=e=>{let p=price(Math.min(1,Math.max(0,(e.offsetX-64)/(w-96))));el('hint').textContent='QQQ $'+p.toFixed(2)+' · Selected '+money(value(p,m))+' · Expiration '+money(value(p,0))}
+}
+function reset(){c=data[el('arm').value].cases[el('pick').selectedIndex];el('mins').max=Math.floor(c.minutes);el('mins').value=Math.floor(c.minutes/2);el('vol').value=el('slip').value=0;render()}
+function selectArm(){el('pick').replaceChildren(...data[el('arm').value].cases.map((r,i)=>new Option(r.day+' · '+r.style.replace('_',' ')+' · #'+(i+1),i)));reset()}
+el('arm').replaceChildren(...arms.map(a=>new Option(a,a)));el('arm').onchange=selectArm;el('pick').onchange=reset;el('reset').onclick=reset;
+el('line').onclick=()=>{table=false;render()};el('grid').onclick=()=>{table=true;render()};
+for(let id of ['mins','vol','slip'])el(id).oninput=render;
+el('audit').innerHTML=tab(['Portfolio','Closed','Net','Mean net','Win rate','Sessions'],arms.map(a=>{let r=data[a].summary;return [a,r.closed,money(r.net),money(r.expectancy),(100*r.win_rate).toFixed(1)+'%',r.sessions]}));
+selectArm();window.onresize=render;
+</script></html>

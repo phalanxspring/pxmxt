@@ -1,0 +1,29 @@
+# QQQ profitability research and Discovery replay
+
+First offline increment for L.1251–1800. The ranges are work packages. None is a claim that all experiments are validated. Default policy remains Low maintenance. The deployed Qwen 14B stays unchanged. No service imports this review package. No service restart, scheduler, inference, data subscription, risk change, database migration or execution permission is part of this release.
+
+## Run after hours
+
+Use a local directory holding completed simulation ledgers. Keep derived files private and outside Git. Use an end date before today in New York. Missing ledgers are unavailable. Dates are Eastern and inclusive.
+
+```bash
+umask 077
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+nice -n 15 .venv/bin/python -m review.qqq_edge "$ROOT" "$START" "$END" > "$OUT/completed.json"
+nice -n 15 .venv/bin/python -m review.qqq_scenarios "$ROOT" "$START" "$END" > "$OUT/QQQ-Replay.html"
+node review/check_replay.cjs "$OUT/QQQ-Replay.html"
+```
+
+Only pass trusted locally generated reports to the Node test harness. The viewer embeds historical case data, works offline and contains no order action. Opening cash includes twice the recorded opening cost estimate. Time and IV controls use European Black–Scholes with zero carry. Each additional cent per contract per side is one dollar per leg per side. Historical outcomes are already net and never repriced by the controls. The stress table uses terminal Monte Carlo paths with mean entry leg IV, fixed parameters and seed. It is illustrative. It does not reconstruct executable spread fills or exercise behavior. Missing opening assumptions exclude a case from the viewer.
+
+## Ordered delivery and evidence gates
+
+1. **L.1251–1300**. Calculate net expectancy, profit factor, net per $100 modeled risk, worst decile, realized drawdown and counts. Operational QQQ and three synchronized arms remain separate. Closed trades include flats in win rate. Peak risk covers closed trades only. Invalid, open and unresolved observations are counted separately. Next reconcile missing fills and add intratrade excursions.
+2. **L.1401–1450**. Entry and exit latency and signed drift have independent sample counts. Stress adverse fills by 1, 2 and 5 extra cents per leg on each crossing. These are sensitivities, not measured market impact. Partial fills, competing size and complex-book priority need better execution evidence.
+3. **L.1551–1650**. Compare archived Qwen decisions with include-all on matched fixed-horizon observations. Never add them to managed P/L. The delta includes abstention and ignores capacity. Eight matched feature variants need synchronized future decisions. Managed net-positive labels train a pooled Beta-binomial estimate and existing boosted stumps. Pinball regression targets lower-quartile net return per dollar at risk. Fit only earlier dates within each portfolio, most recent 500 records, minimum 20 comparable strategy closes on ten dates. The gate permits scoring only. Report Brier, log loss, quantile coverage and fixed-rule ablations. No same-day training. Expiry POP has a different endpoint. Exploratory 95% intervals resample circular five-session blocks of observed dates after 20 dates. No correction for multiple searches yet. Sparse coverage cannot support promotion.
+4. **L.1301–1400**. Research-only regimes adapter combines existing HMM, GARCH, HAR and tail estimator with a scalar Kalman return filter. It requires ordered daily input and is tested on synthetic dates. Connecting timestamped history to replay, evaluating similar sessions and fitting change points remain open.
+5. **L.1451–1550**. Report observed competing exit fractions on closed cases and peak concurrent modeled risk per portfolio. Integrate recovery paths, censoring, Greek stress, correlated positions and margin before using these for allocation.
+6. **L.1651–1700**. Compare predeclared positive EV and positive prior plus EV filters with all eligible historical fills, no substitutions. Future optimization requires nested time splits, untouched test sessions and correction for repeated searches. Reinforcement learning remains deferred until state, action, fill and counterfactual evidence are adequate.
+7. **L.1701–1800**. Standalone black and red scenario preview with time, IV and slippage sliders, curve, matrix, portfolio comparison and scenario audit. Next add authenticated read-only integration, preserved selections, complete rejected-candidate lineage, accessibility and browser regression. Retain existing inspection and chart behavior.
+
+No threshold above authorizes changing any portfolio. Require prospective independent sessions, net advantage after execution stress, uncertainty bounds, documented failures and explicit review before considering a policy change.
