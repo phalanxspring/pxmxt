@@ -500,7 +500,7 @@ def closing_reports(owner: str = Depends(paired), day: date | None = None):
 
 class PowerAction(BaseModel):
     model_config = ConfigDict(strict=True,extra="forbid")
-    action: Literal["monitor","keep","auto","autosleep","wakeonly","wake","sleep","hibernate","shutdown","shutdownnow"]
+    action: Literal["monitor","keep","auto","autosleep","wakeonly","autodown","wake","sleep","hibernate","shutdown","shutdownnow"]
     confirm: bool = False
 
 
@@ -523,7 +523,7 @@ def power_request(request: Request, body: PowerAction, owner: str = Depends(pair
     status=power.load("status")
     if not power.fresh(status,time.time(),10):
         raise HTTPException(503)
-    if body.action in (*power.DOWN,"auto","autosleep","wakeonly") and not body.confirm:
+    if body.action in (*power.DOWN,"auto","autosleep","wakeonly","autodown") and not body.confirm:
         raise HTTPException(409)
     if body.action=="shutdownnow":
         if status.get("shutdown_now") is not True or status["mode"]=="keep":

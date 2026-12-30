@@ -640,7 +640,7 @@
         const power=get('results').querySelector('.qwenPower')
         for(let i=0;i<10 && !power.textContent.includes('Windows guard');i++) await tick()
         check(power.textContent.includes('Windows guard unlocked') &&
-          [...power.querySelectorAll('button')].filter(b=>b.disabled).length===5 && locked() && power.textContent.includes('Auto wake only') && power.textContent.includes('Auto wake + sleep'),'guarded PC power')
+          [...power.querySelectorAll('button')].filter(b=>b.disabled).length===5 && locked() && power.textContent.includes('Auto wake only') && power.textContent.includes('Auto wake + sleep') && power.textContent.includes('Auto wake + shutdown'),'guarded PC power')
         press('Manual Schwab Reconnect')
         await tick()
         const manual=get('manualSchwab'), field=manual.querySelector('input')

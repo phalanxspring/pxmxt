@@ -26,6 +26,7 @@ class Scheduler:
         self.active = Counter()
         self.serial = itertools.count()
         self.rejected = 0
+        self.power_lock = None
         self.last_request = self.last_interactive = 0
 
     def drain(self):
@@ -41,6 +42,29 @@ class Scheduler:
     @asynccontextmanager
     async def reserve(self,name):
         priority = PRIORITY.get(name,4)
+        from time import time
+        # In hosted mode all admitted and waiting requests share the NAS shutdown interlock.
+        if self.power_lock is None:
+            async with self._admit(name,priority):
+                yield
+            return
+        import fcntl
+        with self.power_lock.open("a") as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.last_request=time()
+                if priority<=1:
+                    self.last_interactive=self.last_request
+                raise RuntimeError("Power transition in progress") from None
+            try:
+                async with self._admit(name,priority):
+                    yield
+            finally:
+                os.utime(lock.fileno(),None)
+
+    @asynccontextmanager
+    async def _admit(self,name,priority):
         from time import time
         self.last_request = time()
         if priority <= 1:

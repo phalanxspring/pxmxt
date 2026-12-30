@@ -68,7 +68,7 @@ public static class LocalGuard {
         if (initial!=final || (final!="locked" && final!="away")) return false;
         // A signed manual shutdown may interrupt background work. Suspend stays strict.
         return action=="shutdownnow" || action=="shutdown" || (quietWorkload &&
-            (action=="hibernate" || (action=="sleep" && final=="locked")));
+            (action=="guardedoff" || action=="hibernate" || (action=="sleep" && final=="locked")));
     }
     public static string Retained(string prior,string next) {
         return prior=="none" && next=="away" ? "away" : "sessions";
@@ -121,6 +121,8 @@ function Get-SessionGuard([bool]$immediate=$false) {
     return [LocalGuard]::State($immediate)
 }
 function Get-SuspendGuard {
+    $tcp = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()
+    if (@($tcp | Where-Object { $_.LocalEndPoint.Port -eq 1234 -and $_.State -in @('Established','SynReceived','CloseWait') }).Count) { return 'workload' }
     $requests = @(& "$env:SystemRoot\System32\powercfg.exe" /requests)
     if ($LASTEXITCODE -ne 0 -or @($requests -match '^None\.$').Count -lt 6 -or
         @($requests -notmatch '^(?:[A-Z]+:|None\.|\s*)$').Count) { return 'workload' }
@@ -201,18 +203,23 @@ while ($true) {
         if ($guard -in @('ready','recent') -and $instant -in @('locked','away')) {
             $guard='fast'+$guard
         } elseif ($guard -eq 'ready') { $guard='unknown' }
+        if ($guard -eq 'fastready' -and $workload -eq 'ready' -and $suspendQuiet.Elapsed.TotalSeconds -ge 300) {
+            $guard='strictready'
+        }
         $nonce=[Guid]::NewGuid().ToString('N')
         $stamp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $msg="$stamp $nonce $guard"
+        $msg="$stamp $nonce v$guard"
         $content=[Net.Http.StringContent]::new("$msg $(Get-Tag "poll $msg")")
         $response=$client.PostAsync('http://192.168.0.5:9123/poll',$content).GetAwaiter().GetResult()
         try {
             $response.EnsureSuccessStatusCode() | Out-Null
             $reply=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         } finally { $response.Dispose(); $content.Dispose() }
-        if ($reply -cnotmatch '^(none|sleep|hibernate|shutdown|shutdownnow) ([0-9a-f]{64})$') { throw 'Invalid response' }
+        if ($reply -cnotmatch '^(none|sleep|hibernate|shutdown|shutdownnow|guardedoff) ([0-9a-f]{64})$') { throw 'Invalid response' }
         $action=$Matches[1]
         if ($Matches[2] -cne (Get-Tag "reply $nonce $action")) { throw 'Authentication failed' }
+        if ($action -eq 'guardedoff' -and $guard -ne 'strictready') { throw 'Guard blocked' }
+        if ($guard -eq 'strictready') { $guard='fastready' }
         $immediate=$action -eq 'shutdownnow'
         if ($immediate -and $guard -notin @('fastready','fastrecent')) { throw 'Guard blocked' }
         if ($action -ne 'none' -and ($immediate -or $guard -eq 'fastready')) {
@@ -230,7 +237,7 @@ while ($true) {
                 Start-Sleep -Seconds 10
                 continue
             }
-            if ($immediate -or $action -eq 'shutdown') {
+            if ($immediate -or $action -in @('shutdown','guardedoff')) {
                 & "$env:SystemRoot\System32\shutdown.exe" /s /t 0
             } else {
                 if (-not [LocalGuard]::SetSuspendState([byte]($action -eq 'hibernate'),0,0)) { throw 'Suspend failed' }

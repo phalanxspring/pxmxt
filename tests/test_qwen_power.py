@@ -143,7 +143,7 @@ def test_immediate_confirmation(clock):
             assert exc.value.status_code==409
 
 
-@pytest.mark.parametrize("mode",["autosleep","wakeonly"])
+@pytest.mark.parametrize("mode",["autosleep","wakeonly","autodown"])
 def test_scheduled_wake_modes(clock,monkeypatch,mode):
     clock.mode=mode
     clock.agent="unlocked"
@@ -175,3 +175,59 @@ def test_mode_owner_confirmation(clock,mode):
     assert power_request(request,PowerAction(action=mode,confirm=True),"owner").status_code==202
     assert clock.tick()=="none"
     assert clock.mode==mode
+
+
+@pytest.mark.parametrize("case",["pass","old","unlock","remote","workload","unknown","manual","keep","market",
+                                 "queue","waiting","missing","recent","stale","no_refresh","no_lock","inference"])
+def test_guarded_shutdown(clock,case,monkeypatch):
+    import os,fcntl
+    now=p.time.time()
+    clock.mode="autodown"
+    server=SimpleNamespace(key=b'x'*32,used={},control=clock)
+    def poll(i,label="vstrictready"):
+        text=f"{int(now)} {i:032x} {label}"
+        return p.Server.process(server,(text+" "+p.sign(server.key,"poll "+text)).encode()).split()[0]
+    work=dict(enabled=True,at=now,sampled=now-1,last=0,demand=0,queues=dict(news=0,flow=0,backfill=0),
+              active=0,interlock=True)
+    p.save("work",work)
+    with (p.HOME/"inference.lock").open("a") as f:
+        os.utime(f.fileno(),(now-1900,now-1900))
+        assert poll(1)==b"none" and clock.prepare
+        if case!="no_refresh": work["sampled"]=p.time.time()
+        if case=="inference": fcntl.flock(f,fcntl.LOCK_SH)
+        if case=="no_lock": work["interlock"]=False
+        if case=="waiting": work["active"]=1
+        if case=="queue": work["queues"]["backfill"]=1
+        if case=="missing": del work["queues"]["flow"]
+        if case=="market": monkeypatch.setattr(p,"market",lambda dt:True)
+        if case=="stale": work["at"]=now-7
+        if case=="recent": work["last"]=now-20
+        if case in ("manual","keep"):
+            p.save("command",dict(id="cancel",action="monitor" if case=="manual" else "keep",at=now))
+        p.save("work",work)
+        label=dict(old="fastready",unlock="vunlocked",remote="vsessions",workload="vfastready",unknown="vunknown").get(case,"vstrictready")
+        assert poll(2,label)==(b"guardedoff" if case=="pass" else b"none")
+        if case=="pass":
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(f,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            assert poll(3)==b"none"
+            clock.lease[0].close()
+
+
+def test_inference_excludes_power_transition(clock):
+    import asyncio,os
+    from app.services.model_scheduler import Scheduler
+    scheduler=Scheduler()
+    scheduler.power_lock=p.HOME/"inference.lock"
+    async def exercise():
+        async with scheduler.reserve("assistant"):
+            os.utime(scheduler.power_lock,(1,1))
+            assert not clock.claim_idle(p.time.time())
+        assert not clock.claim_idle(p.time.time())
+        os.utime(scheduler.power_lock,(1,1))
+        assert clock.claim_idle(p.time.time())
+        with pytest.raises(RuntimeError,match="Power transition"):
+            async with scheduler.reserve("assistant"):
+                pytest.fail("request admitted during shutdown")
+        clock.lease[0].close()
+    asyncio.run(exercise())

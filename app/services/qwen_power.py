@@ -21,7 +21,7 @@ HOME=Path.home()/".local/share/qwen-power"
 PC="192.168.0.167"
 NAS="192.168.0.5"
 DOWN=("sleep","hibernate","shutdown","shutdownnow")
-MODES=("monitor","auto","keep","autosleep","wakeonly")
+MODES=("monitor","auto","keep","autosleep","wakeonly","autodown")
 BLOCKS=("ready","unlocked","recent","sessions","workload","override","unknown","cooldown")
 
 
@@ -58,6 +58,7 @@ def counts(root):
 async def heartbeat():
     from app.services.model_scheduler import scheduler
     from app.services.qqq_history import ROOT
+    scheduler.power_lock=HOME/"inference.lock" if HOME.is_dir() else None
     sampled=update=0
     while True:
         try:
@@ -65,13 +66,15 @@ async def heartbeat():
                 command=load("command")
                 refresh=(command.get("action")=="shutdownnow" and fresh(command,time.time(),35)
                          and command["at"]>sampled)
-                if refresh or time.monotonic()>=update:
+                prepare=load("prepare")
+                if (refresh or time.monotonic()>=update or
+                        (fresh(prepare,time.time(),25) and prepare["at"]>sampled)):
                     started=time.time()
                     queues=await asyncio.to_thread(counts,ROOT)
                     sampled=started
                     update=time.monotonic()+15
                 stats=scheduler.status()
-                save("work",dict(at=time.time(),sampled=sampled,queues=queues,active=stats["active"]+stats["waiting"],
+                save("work",dict(at=time.time(),sampled=sampled,interlock=scheduler.power_lock is not None,queues=queues,active=stats["active"]+stats["waiting"],
                      last=scheduler.last_request,demand=scheduler.last_interactive,
                      enabled=(ROOT/"enabled").exists() and not (ROOT/"pause-ai").exists()
                      and bool(os.getenv("DASHBOARD_QWEN_HOST"))))
@@ -133,6 +136,10 @@ def policy(now,work,mode,window,online,agent,idle):
 
 class Controller:
     def __init__(self):
+        self.strict=False
+        self.updated=False
+        self.prepare=None
+        self.lease=None
         self.mode=load("mode").get("mode","monitor")
         self.idle=time.time()
         self.instant=False
@@ -163,7 +170,26 @@ class Controller:
         self.notice=action+" sent · awaiting verification"
         self.request=None
 
+    def claim_idle(self,now):
+        import fcntl
+        try:
+            lock=(HOME/"inference.lock").open("a")
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                if now-os.fstat(lock.fileno()).st_mtime<1800:
+                    return False
+                self.lease=(lock,time.monotonic()+20)
+                return True
+            finally:
+                if self.lease is None:
+                    lock.close()
+        except OSError:
+            return False
+
     def tick(self,poll=False):
+        if self.lease and time.monotonic()>=self.lease[1]:
+            self.lease[0].close()
+            self.lease=None
         now=time.time()
         if now>=self.next_probe and not poll:
             self.online=probe()
@@ -198,8 +224,14 @@ class Controller:
                      and fresh(work,now,6) and work.get("enabled") is True
                      and work.get("active")==0 and work.get("queues")==dict(news=0,flow=0,backfill=0)
                      and 0<=work.get("last",now+1)<=now and 0<=work.get("demand",now+1)<=now)
+        automatic=(self.mode=="autodown" and self.strict and self.updated and immediate
+                   and reason=="Eligible" and self.request is None and self.worker is None
+                   and self.lease is None and work.get("interlock") is True
+                   and now-work["demand"]>=1800 and 0<=now-work.get("sampled",0)<25)
+        if not automatic:
+            self.prepare=None
         since=now-self.last.get("at",0)
-        if (self.mode in ("auto","keep","autosleep","wakeonly") and wanted and self.online=="unreachable"
+        if (self.mode in ("auto","keep","autosleep","wakeonly","autodown") and wanted and self.online=="unreachable"
                 and self.agent=="offline" and since>=600):
             self.start_wake(now)
         send="none"
@@ -217,6 +249,15 @@ class Controller:
         elif poll and reason=="Eligible" and (self.request or self.mode in ("auto","autosleep")):
             send=self.request[0] if self.request else ("sleep" if self.mode=="autosleep" else "hibernate")
             self.record(now,send)
+        elif automatic and poll:
+            if self.prepare is None or now-self.prepare>25:
+                self.prepare=now
+                save("prepare",dict(at=now))
+            elif self.prepare<=work["sampled"] and now-work["sampled"]<20 and self.claim_idle(now):
+                send="guardedoff"
+                self.record(now,send)
+                self.prepare=None
+                immediate=False
         if self.worker is not None and self.worker.poll() is not None:
             rc=self.worker.returncode
             self.worker=None
@@ -230,6 +271,11 @@ class Controller:
         if (self.worker is None and self.online=="listed" and self.agent!="offline"
                 and self.last.get("action")=="wake" and now-self.last["at"]>240):
             notice="PC online · model listed · prior wake unconfirmed" if self.notice=="Wake unverified" else "PC online · model listed"
+        if self.mode=="autodown" and self.agent!="offline":
+            if not self.updated:
+                notice="Wake only · update Windows agent for automatic shutdown"
+            elif reason=="Eligible" and not self.strict:
+                notice="Waiting for quiet Windows workload"
         save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
              work=work if fresh(work,now) else None,reason=reason,notice=notice,last=self.last))
         return send
@@ -282,13 +328,16 @@ class Server(HTTPServer):
             return
         stamp,nonce,guard,mac=(x.decode() for x in match.groups())
         now=time.time()
-        if (guard not in (*BLOCKS,"fastready","fastrecent") or abs(now-int(stamp))>30 or nonce in self.used
+        label=guard.removeprefix("v")
+        if (label not in (*BLOCKS,"fastready","fastrecent","strictready") or abs(now-int(stamp))>30 or nonce in self.used
                 or not hmac.compare_digest(mac,sign(self.key,"poll "+stamp+" "+nonce+" "+guard))):
             return
         self.used={n:t for n,t in self.used.items() if now-t<65}
         self.used[nonce]=now
-        self.control.instant=guard.startswith("fast")
-        self.control.agent=guard.removeprefix("fast")
+        self.control.updated=guard.startswith("v")
+        self.control.strict=guard=="vstrictready"
+        self.control.instant=label.startswith("fast") or self.control.strict
+        self.control.agent="ready" if self.control.strict else label.removeprefix("fast")
         self.control.contact=now
         action=self.control.tick(True)
         return (action+" "+sign(self.key,"reply "+nonce+" "+action)).encode()

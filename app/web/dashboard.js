@@ -6499,16 +6499,16 @@
     let timer,busy=false
     const valid=()=>box.isConnected && login===token && active==='System health'
     const down=['sleep','hibernate','shutdown']
-    for (const [key,name] of Object.entries({monitor:'Manual',wakeonly:'Auto wake only',autosleep:'Auto wake + sleep',auto:'Auto wake + hibernate',keep:'Keep awake',wake:'Wake PC',
+    for (const [key,name] of Object.entries({monitor:'Manual',autodown:'Auto wake + shutdown',wakeonly:'Auto wake only',autosleep:'Auto wake + sleep',auto:'Auto wake + hibernate',keep:'Keep awake',wake:'Wake PC',
       sleep:'Sleep',hibernate:'Hibernate',shutdown:'Shut down PC',shutdownnow:'Shutdown Now'})) {
       controls[key]=button(bar,name,()=>update(key))
       controls[key].disabled=true
     }
-    add(box,'small','Manual stops scheduling. Wake PC sends a one-time request. Auto wake only never powers down. Auto wakes 75 minutes before the market opens, on interactive demand or 10 queued jobs. Automatic sleep requires a locked console. Both suspend modes require a quiet PC and 30 idle minutes outside the protected window. Keep awake blocks NAS power-down.')
+    add(box,'small','Manual stops scheduling. Auto wake + shutdown requires the updated Windows agent, an unattended session, quiet hardware and 30 idle minutes outside protected hours. Wake PC sends a one-time request. Auto wake only never powers down. Auto wakes 75 minutes before the market opens, on interactive demand or 10 queued jobs. Automatic sleep requires a locked console. Both suspend modes require a quiet PC and 30 idle minutes outside the protected window. Keep awake blocks NAS power-down.')
     async function update(action) {
       if (!valid() || busy) return
-      const confirm=action==='shutdownnow' || down.includes(action) || ['auto','autosleep','wakeonly'].includes(action)
-      if (confirm && !window.confirm(action==='shutdownnow'?'Shut down the Qwen PC without waiting for idle timers? Background jobs and unsaved work may be interrupted.':action==='auto'?'Enable scheduled wake and guarded automatic hibernation?':action==='autosleep'?'Enable scheduled wake and guarded sleep? Verify sleep recovery first.':action==='wakeonly'?'Enable automatic wake without automatic power-down?':
+      const confirm=action==='shutdownnow' || down.includes(action) || ['auto','autosleep','wakeonly','autodown'].includes(action)
+      if (confirm && !window.confirm(action==='shutdownnow'?'Shut down the Qwen PC without waiting for idle timers? Background jobs and unsaved work may be interrupted.':action==='autodown'?'Enable automatic wake and guarded full shutdown? Save work before leaving the PC.':action==='auto'?'Enable scheduled wake and guarded automatic hibernation?':action==='autosleep'?'Enable scheduled wake and guarded sleep? Verify sleep recovery first.':action==='wakeonly'?'Enable automatic wake without automatic power-down?':
         'Request '+action+' on the Qwen PC now? Save your work first.')) return
       busy=true
       clearTimeout(timer)
