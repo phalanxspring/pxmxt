@@ -292,3 +292,52 @@ per side and supplement twice the modeled opening cost. The slider estimates
 never rewrite receipts or scores. Use document 23 for publication. Compare
 coverage before interpreting net differences. No prospective paper policy
 change or evidence of realized improvement follows from these studies.
+
+## L.1651–1700 nested entry-filter study
+
+Run privately with umask 077 and the existing completed QQQ simulation root.
+
+```bash
+.venv/bin/python -m review.qqq_nested "$ROOT" 2026-12-28 2026-12-29 > "$OUT/nested.json"
+```
+
+The command only accepts completed dates through 2026-12-29. It checks the
+entered signal, timestamps, identities, entry and exit cash, modeled costs,
+trigger and net against each receipt. Missing links, pending signals and
+unresolved trades exclude that portfolio date. Invalid ledger rows block
+the portfolio. Operational results cover only QQQ. The three managed arms
+overlap and are not additive. The signal fields available for filtering are
+strategy, positive net EV and whether the stated target exceeds estimated
+round-trip cost plus one extra cent per leg per side. Costs are not deducted
+twice. Realized results and entry books are not signal features.
+
+Descriptive results compare recorded fills, positive EV and the cost buffer.
+The same-count control uses the exact expected net from randomly retaining
+the same number of trades per date and leg count without replacement. The
+activity effect is that expectation less recorded total net. The selection
+effect is filtered net less that expectation. These are accounting contrasts,
+not causal estimates. They do not match risk, time, capital usage or strategy.
+No trades means cash, without evidence of superior selection. A positive
+selection effect can coexist with a loss. Net divided by contract sides gives
+signed headroom in extra cents per side. Drawdown is measured at day ends.
+
+For the separate nested experiment freeze the start date in advance. Use
+20 consecutive exchange sessions and two chronological inner checks (10
+prior then 5 validation, 15 prior then 5 validation). The additional prior
+rule requires 20 earlier trades on ten dates in the strategy and positive
+net after one cent of extra friction per leg per side. Compare all, positive
+EV, cost buffer, prior and prior plus buffer. Maximize stressed net with
+strictly positive results in both inner checks, resolving ties by listed
+order. Otherwise hold cash. Refit the prior on the full 20 dates and freeze
+the choice for the next five sessions. Advance five dates, never overlap
+outer tests or compress missing days. Missing or empty dates block a fold.
+Report observed net, adverse 1/2/5-cent sensitivities, skipped gains and
+avoided losses. Intervals are exploratory five-day block bootstraps of daily
+differences after 20 outer observations, without search correction. Existing
+fixed forward replication is a separate experiment. No replacement orders,
+unseen alternative outcomes or strategy promotion are inferred.
+
+The available two-session window supports descriptive reconciliation only.
+The date restriction must be revisited with permission before a prospective
+run on newer ledgers. Synthetic leakage and gap tests verify the machinery,
+not its predictive performance. No service imports this offline study.
