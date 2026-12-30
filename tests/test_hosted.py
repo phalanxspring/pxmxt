@@ -312,3 +312,25 @@ def test_private_shadow_card(public, monkeypatch, tmp_path):
     ui.FILE.write_text('{"secret":"private-record"}')
     response = public.get(path)
     assert response.status_code == 503 and 'private-record' not in response.text
+
+
+def test_paper_lab_private(public, monkeypatch, tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import paper_lab
+    path = '/dashboard/paper-lab'
+    monkeypatch.setattr(paper_lab, 'FOLDER', tmp_path)
+    assert public.get(path).status_code == 401
+    assert public.post(path).status_code == 405
+    monkeypatch.setitem(app.dependency_overrides, paired, lambda: 'paired')
+    assert public.get(path).json() == dict(execution_allowed=False, days=[], report=None)
+    assert public.get(path+'?day=2026-12-29').status_code == 404
+    assert public.get(path+'?day=invalid').status_code == 422
+    file = tmp_path/'2026-12-29.json'
+    file.write_text('{"day":"2026-12-29","archive":false,"screens":{},"portfolios":{}}')
+    r = public.get(path+'?day=2026-12-29')
+    assert r.json()['execution_allowed'] is False
+    assert 'no-store' in r.headers['cache-control']
+    file.write_text('{"token":"private"}')
+    r = public.get(path)
+    assert r.status_code == 503 and 'private' not in r.text

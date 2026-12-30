@@ -172,6 +172,17 @@
     if (url==='/health' && !options.headers.Authorization) return Response.json({status:'ok'})
     check(options.headers.Authorization === 'Bearer synthetic','header')
     if (expired) return new Response(null,{status:401})
+    if (url.startsWith('/dashboard/paper-lab')) {
+      const day='2026-12-16'
+      const c={entered:1797431500,underlying:'QQQ',style:'bear_call',spot:600,minutes:110,risk:78.6,cash:21.4,realized:11.4,
+        legs:[{units:100,strike:602,kind:'call',iv:.1},{units:-100,strike:601,kind:'call',iv:.1}]}
+      const fills=[{lots:3,ahead:0,orders:1,opened:2,partial:1,no_entry:0,unpriced:0,matched:1,net:15,control:22.8}]
+      return Response.json({execution_allowed:false,days:[day],report:{day,archive:true,
+        portfolios:{operational:{invalid:0,unsettled:0,cases:[c],fills},
+          primary:{invalid:0,unsettled:0,cases:[],fills:[],decisions:{bear_call:{capacity:2}}}},
+        screens:{QQQ:{scans:1,reproduced:1,missing:0,mismatched:0,unavailable:0,books:{eligible:2},
+          decisions:{bear_call:{'net POP below 60%':7}}}}}})
+    }
     if (url==='/dashboard/shadow-scorecard') {
       const row={n:2,original:4,alternative:13,stress:7}
       return Response.json({execution_allowed:false,scorecard:{days:{'2026-12-17':Object.fromEntries(['QQQ volatility','execution half_target','execution buffered','allocation 500','allocation 750','allocation 1000','adaptive 1s'].map(k=>[k==='QQQ volatility'?k:'operational '+k,row]))},
@@ -523,6 +534,28 @@
     window.confirm=previousConfirm
     layout('portfolio limits')
     limitsBox.open=false
+    const lab=get('results').querySelector('.paperLab')
+    lab.open=true
+    for(let i=0;i<30 && !lab.querySelector('svg');i++) await tick()
+    check(lab.querySelectorAll('polyline').length===2 && lab.textContent.includes('net POP below 60%') &&
+      lab.textContent.includes('$22.80') && locked(),'paper lab research')
+    const changeLab=(name,v)=>{
+      const input=lab.querySelector('[aria-label="'+name+'"]')
+      input.value=v
+      input.dispatchEvent(new Event(input.tagName==='INPUT'?'input':'change'))
+    }
+    changeLab('Time left',0)
+    changeLab('Extra cost per leg / side',2)
+    check(lab.textContent.includes('Modeled at reference $13.40') && lab.textContent.includes('Recorded net $11.40'),'scenario costs')
+    changeLab('IV change',10)
+    changeLab('Scan ticker','NDX')
+    check(lab.textContent.includes('Scan ledger unavailable.'),'missing lab ledger')
+    layout('paper lab')
+    changeLab('Simulation portfolio','primary')
+    check(lab.textContent.includes('capacity') && !lab.querySelector('svg'),'managed decisions')
+    changeLab('Simulation portfolio','control')
+    check(lab.textContent.includes('Portfolio ledger unavailable.') && !lab.querySelector('svg'),'clear prior scenario')
+    lab.open=false
     const card=get('results').querySelector('.shadowCard')
     card.open=true
     for(let i=0;i<25 && !card.querySelector('table');i++) await tick()

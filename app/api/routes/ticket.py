@@ -484,6 +484,19 @@ def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pat
                         headers={"Cache-Control":"private, no-store"})
 
 
+@router.get("/paper-lab")
+def paper_lab_report(owner: str = Depends(paired), day: date | None = None):
+    from app.services import paper_lab
+    try:
+        data = paper_lab.load(day)
+    except (OSError, TypeError, ValueError, OverflowError, RecursionError):
+        raise HTTPException(503, "Paper research unavailable.") from None
+    if day and not data["report"]:
+        raise HTTPException(404, "Session unavailable.")
+    return JSONResponse(dict(execution_allowed=False, **data),
+                        headers={"Cache-Control": "private, no-store"})
+
+
 @router.get("/shadow-scorecard")
 def shadow_scorecard(owner: str = Depends(paired)):
     from app.services import shadow_dashboard

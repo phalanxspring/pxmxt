@@ -318,6 +318,13 @@ async def scan(root,symbol,session,slot):
             audit["verdicts"]={style:answers[style] for style in best
                                if answers.get(style) in ("include","skip")}
         finish(db,day,symbol,slot,best,answers,time.time(),session.market_close.timestamp(),audit=audit)
+        # The paper decision is already committed. Never wait on research I/O.
+        try:
+            from app.services.scan_evidence import capture
+            asyncio.get_running_loop().run_in_executor(
+                None, capture, root, symbol, slot, evaluated, data, best, answers)
+        except Exception as exc:
+            LOG.warning("Scan capture skipped (%s)", type(exc).__name__)
         if answers and symbol=="QQQ" and payload.get("matched_prior"):
             from app.services import managed_status
             await asyncio.to_thread(managed_status.record,root,"paper",

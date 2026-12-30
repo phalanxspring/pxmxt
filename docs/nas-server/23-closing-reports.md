@@ -44,3 +44,21 @@ from the repository using the completed NYSE date. This atomically replaces
 sessions and per-variant totals against the private closing study. No raw
 positions, recommendations, identifiers or market data are served. A late
 archive correction requires republishing through the latest completed date.
+
+## Paper research
+
+Open Paper orders → Paper research · Rejections, partial fills and scenarios.
+After the exchange close and the final recorder batch, from the repository run
+
+```bash
+umask 077
+.venv/bin/python -m review.paper_lab ~/.local/share/pxmxt-paper/qqq-research YYYY-MM-DD
+```
+
+Use the completed Eastern date. An atomic private report is published under
+~/Downloads/QQQ-scorecard/lab. The paired GET /dashboard/paper-lab accepts
+an optional day. It serves only the latest 366 published dates. No raw quotes,
+account records or broker credentials are sent to the browser. Verify current
+date, scan coverage, closed cases and unresolved counts against the ledgers.
+The UI retains date, ticker, portfolio and scenario controls in page memory.
+Refresh after publication. Report generation does not run in the dashboard.

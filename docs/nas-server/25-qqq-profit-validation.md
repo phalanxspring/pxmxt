@@ -249,3 +249,46 @@ market properties. Daily dashboard visibility and later revisions prevent a
 claim of blinded validation. Keep the rules fixed and treat any edited policy
 as a new experiment. This is not nested hyperparameter optimization or
 authorization to trade. The first 80 sessions cannot yet be evaluated.
+
+## Screening, package liquidity and scenario integration
+
+The post-decision observer runs after the operational scan transaction commits.
+It stores only normalized QQQ or NDX screening inputs, timestamp, shortlist
+leg identities and include/skip decisions. File limits are 2,048 contracts,
+256 KiB per symbol/slot and the shared disk reserve. On capture it prunes
+expired five-minute slots after 30 days. If collection stops, pruning resumes
+on the next capture. No extra subscriptions. Capture failure cannot change
+selection. Missing historical inputs are not reconstructed from later quotes.
+
+Reapply the scanner offline. Require matching slot, symbol, selections and
+ledger strategy names. Show first failing checks for screened packages, book
+exclusions, qualified runners-up and the operational signal disposition.
+Count per scan, not unique lifetime opportunities. Pre-normalization vendor
+exclusions are outside this sample. Managed states are read separately from
+cases and signals. No hypothetical profit is assigned to a skipped opportunity.
+
+The closing study compares independent 1, 3 and 5 package requests, with
+zero or one contract ahead on each displayed leg. Use only validated closed
+paper receipts. Replay chronologically within each arm and size assumption.
+Wait 250 ms after decision or exit trigger, stop at the recorded fill or
+15 seconds, whichever comes first. Respect the entry cutoff and session close.
+Require every leg sampled less than one second old with at most 250 ms skew.
+Cross the correct side and consume the minimum available complete packages.
+Charge the existing fee and impact estimate per package. Within an arm and
+assumption, previously consumed size at a given contract, side and price
+remains unavailable for that session unless displayed size grows. This is
+deliberately conservative. Queue priority, replenishment, complex-book
+liquidity and actual exchanges' fills cannot be inferred from Level One.
+No-entry counts include gaps and sub-second fills missed by the recorder.
+Omit the entire trade from matched net when any opened units lack exits.
+Control net scales the recorded unit result by the same matched quantity.
+Larger sizes do not pass through live or simulated buying-power gates.
+
+The paired panel uses validated one-package receipts. Spot comes from the
+stored reference, time remaining from the scheduled close, and IVs from the
+stored legs. European zero-carry pricing switches to intrinsic at expiration.
+The parallel IV shift has a 0.1% floor. Additional cents are per contract
+per side and supplement twice the modeled opening cost. The slider estimates
+never rewrite receipts or scores. Use document 23 for publication. Compare
+coverage before interpreting net differences. No prospective paper policy
+change or evidence of realized improvement follows from these studies.

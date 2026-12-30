@@ -2369,6 +2369,156 @@
     setTimeout(poll,5000)
   }
   const comparisonRange={}
+  const labPrefs={day:'',arm:'operational',symbol:'QQQ',pick:'',time:50,iv:0,slip:0}
+  function paperLab() {
+    const box=add(results,'details',null,'autoSession paperLab')
+    add(box,'summary','Paper research · Rejections, partial fills and scenarios')
+    const bar=add(box,'div',null,'pairFilter')
+    const choose=(parent,title,options=[])=>{
+      const control=add(parent,'select')
+      control.setAttribute('aria-label',title)
+      for (const [id,name] of options) control.add(new Option(name,id))
+      return control
+    }
+    const day=choose(bar,'Research date ET')
+    const arm=choose(bar,'Simulation portfolio',[['operational','Operational · QQQ + NDXP'],
+      ['primary','Primary · QQQ'],['control','Control · QQQ'],['challenger','Challenger · QQQ']])
+    arm.value=labPrefs.arm
+    button(bar,'Refresh',()=>load(day.value))
+    const status=add(bar,'strong','')
+    status.setAttribute('role','status')
+    const body=add(box,'div',null,'sessionBody')
+    let data,version=0
+    function render() {
+      body.replaceChildren()
+      if (!data) return
+      const p=data.portfolios[arm.value]
+      add(body,'h2','Completed trade · Scenario explorer')
+      if (p?.cases.length) {
+        const pick=choose(body,'Completed paper trade')
+        for (const c of p.cases) {
+          const strikes=c.legs.map(l=>(l.units>0?'Buy ':'Sell ')+l.strike).join(' / ')
+          pick.add(new Option(stamp(c.entered*1000)+' UTC · '+c.underlying+' '+label(c.style)+' · '+strikes,
+            [c.entered,c.underlying,c.style].join('/')))
+        }
+        if ([...pick.options].some(o=>o.value===labPrefs.pick)) pick.value=labPrefs.pick
+        const controls=add(body,'div',null,'labControls')
+        const sliders={}
+        for (const [k,title,min,max,unit] of [['time','Time left',0,100,'%'],['iv','IV change',-20,20,' pts'],['slip','Extra cost per leg / side',0,10,'¢']]) {
+          const field=add(controls,'label',title+' ')
+          const value=add(field,'strong')
+          const input=add(field,'input')
+          input.type='range';input.min=min;input.max=max;input.value=labPrefs[k]
+          input.setAttribute('aria-label',title)
+          sliders[k]=()=>{value.textContent=labPrefs[k]+unit}
+          input.oninput=()=>{labPrefs[k]=Number(input.value);draw()}
+        }
+        button(controls,'Reset',()=>{Object.assign(labPrefs,{time:50,iv:0,slip:0});render()})
+        const info=add(body,'p')
+        info.setAttribute('aria-live','polite')
+        const graph=add(body,'div',null,'scenarioGraph')
+        const matrix=add(body,'div')
+        function draw() {
+          for (const update of Object.values(sliders)) update()
+          const c=p.cases[pick.selectedIndex]
+          const minutes=c.minutes*labPrefs.time/100
+          const value=(s,t)=>{
+            let net=c.cash-2*c.legs.length*labPrefs.slip
+            for (const leg of c.legs) {
+              const k=leg.strike, side=leg.kind==='call'?1:-1
+              const v=Math.max(.001,leg.iv+labPrefs.iv/100)*Math.sqrt(t/525600)
+              const d=v?Math.log(s/k)/v+v/2:0
+              net+=leg.units*(v?side*(s*normalCdf(side*d)-k*normalCdf(side*(d-v))):Math.max(0,side*(s-k)))
+            }
+            return net
+          }
+          info.textContent='Recorded net '+money(c.realized)+' · Entry risk '+money(c.risk)+' · Reference '+money(c.spot)+
+            ' · Modeled at reference '+money(value(c.spot,minutes))+' · '+minutes.toFixed(1)+' minutes left'
+          graph.replaceChildren()
+          const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+          svg.setAttribute('viewBox','0 0 700 220')
+          svg.setAttribute('role','img')
+          svg.setAttribute('aria-label','Hypothetical net P/L by underlying price. Red at selected time, dashed white at expiration. Values in table below.')
+          graph.append(svg)
+          function shape(tag,attrs,text) {
+            const node=document.createElementNS(svg.namespaceURI,tag)
+            for(const [k,v] of Object.entries(attrs)) node.setAttribute(k,v)
+            if(text!=null) node.textContent=text
+            svg.append(node)
+          }
+          const span=Math.min(.95*c.spot,Math.max(.01*c.spot,...c.legs.map(l=>Math.abs(l.strike-c.spot)*1.2)))
+          const prices=Array.from({length:161},(_,i)=>c.spot+span*(i/80-1))
+          const lines=[minutes,0].map(t=>prices.map(s=>value(s,t)))
+          const lo=Math.min(-1,...lines.flat()),hi=Math.max(1,...lines.flat())
+          const y=v=>18+160*(hi-v)/(hi-lo)
+          shape('path',{d:'M84 '+y(0)+' H684 M384 10 V181',stroke:'#88777b',fill:'none'})
+          lines.forEach((line,i)=>shape('polyline',{points:line.map((v,j)=>(84+3.75*j)+','+y(v)).join(' '),
+            stroke:i?'#e2d8da':'#ff4957','stroke-dasharray':i?'6 5':'none','stroke-width':2.5,fill:'none'}))
+          for (const v of [lo,hi]) shape('text',{x:79,y:y(v)+4,fill:'#efe1e3','text-anchor':'end'},money(v))
+          for (const i of [0,80,160]) shape('text',{x:84+3.75*i,y:205,fill:'#efe1e3','text-anchor':i===160?'end':i?'middle':'start'},money(prices[i]))
+          const left=matrix.querySelector('.panel')?.scrollLeft||0
+          matrix.replaceChildren()
+          table(['Price','At entry time','Selected time','Expiration'],[0,40,80,120,160].map(i=>[
+            money(prices[i]),...[c.minutes,minutes,0].map(t=>money(value(prices[i],t)))]),matrix)
+          matrix.querySelector('.panel').scrollLeft=left
+        }
+        pick.onchange=()=>{labPrefs.pick=pick.value;draw()}
+        draw()
+        add(body,'p','Red = selected time · Dashed = expiration. One package, European pricing, zero carry and original leg IVs with a parallel shift. Cash includes twice the opening cost estimate. These are scenarios, not historical marks.')
+      } else add(body,'p',p?'No validated closes.':'Portfolio ledger unavailable.')
+      add(body,'h2','Displayed liquidity · Package fills')
+      if(p) add(body,'p',p.cases.length+' verified closes · '+p.unsettled+' unsettled · '+p.invalid+' invalid')
+      if(p?.cases.length && p.fills.length) {
+        table(['Lots','Ahead','Orders','Units in','Partial entries','No entry observed','Unpriced units','Matched orders','Replay net','Scaled control','Change'],
+          p.fills.map(f=>[f.lots,f.ahead,f.orders,f.opened,f.partial,f.no_entry,f.unpriced,f.matched,money(f.net),money(f.control),money(f.net==null?null:f.net-f.control)]),body)
+        add(body,'p','Ahead reserves 0 or 1 displayed contract per leg. Units enter as whole packages. Net includes fees and impact for fully exited entries only, compared with recorded net scaled to the same filled units. Missing quotes cannot prove a failed fill. Never add alternative rows.')
+      } else add(body,'p',data.archive?'No comparable closed trades.':'One-second quotes unavailable.')
+      if (p && arm.value!=='operational') {
+        add(body,'h2','Managed shortlist · '+arm.selectedOptions[0].textContent)
+        table(['Strategy','Decision or signal result','Count'],Object.entries(p.decisions).flatMap(([style,reasons])=>
+          Object.entries(reasons).map(([reason,n])=>[label(style),reason,n])),body)
+      }
+      add(body,'h2','Operational screening · before managed portfolios')
+      const symbol=choose(body,'Scan ticker',[['QQQ','QQQ'],['NDX','NDX']])
+      symbol.value=labPrefs.symbol
+      const funnel=add(body,'div')
+      function explain() {
+        funnel.replaceChildren()
+        const f=data.screens[symbol.value]
+        if(!f) return add(funnel,'p','Scan ledger unavailable.')
+        add(funnel,'p',f.scans+' scans · '+f.reproduced+' reproduced · '+f.missing+' missing inputs · '+f.mismatched+' mismatched · '+f.unavailable+' unavailable')
+        table(['Book or scan check','Count'],Object.entries(f.books),funnel)
+        table(['Strategy','First failed filter or outcome','Candidates'],Object.entries(f.decisions).flatMap(([style,reasons])=>
+          Object.entries(reasons).filter(([,n])=>n).map(([reason,n])=>[label(style),reason,n])),funnel)
+        add(funnel,'p','Counts are per scan. The same spread can appear more than once. Skipped trades have no recorded P/L.')
+      }
+      symbol.onchange=()=>{labPrefs.symbol=symbol.value;explain()}
+      explain()
+    }
+    async function load(date) {
+      const id=++version,login=token
+      status.textContent='Loading…'
+      data=null
+      body.replaceChildren()
+      try {
+        const response=await privateRead('paper-lab'+(date?'?day='+encodeURIComponent(date):''),null,AbortSignal.timeout(10000))
+        if (!box.isConnected || id!==version || login!==token) return
+        day.replaceChildren(...response.days.map(d=>new Option(d,d)))
+        data=response.report
+        day.value=data?.day||''
+        status.textContent=data?'Closed session · ET':'Awaiting first closing study'
+        render()
+      } catch(e) {
+        if (!box.isConnected || id!==version || login!==token) return
+        if(e===401) return disconnect()
+        data=null;body.replaceChildren()
+        status.textContent='Research unavailable · Refresh to retry'
+      }
+    }
+    arm.onchange=()=>{labPrefs.arm=arm.value;render()}
+    day.onchange=()=>{labPrefs.day=day.value;load(day.value)}
+    box.ontoggle=()=>{if(box.open) load(labPrefs.day)}
+  }
   const shadowPrefs={arm:'operational',period:'20',study:'execution half_target'}
   function shadowReport() {
     const box=add(results,'details',null,'autoSession shadowCard')
@@ -3127,7 +3277,7 @@
     const fills=active==='Fills'
     load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();portfolioLimits();closingReport();shadowReport();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
+      if (!fills) {sessionReport();portfolioLimits();closingReport();shadowReport();paperLab();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
       if (fills) fillHistory(rows,closed)
       else {
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],

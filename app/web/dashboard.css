@@ -811,3 +811,9 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .recoveryControls select{min-width:0;max-width:100%}
 .recoveryStudy .panel{margin-bottom:14px;overflow:auto}
 .recoveryStudy .sessionBody{overflow-anchor:none}
+.paperLab .sessionBody{overflow-anchor:none}
+.paperLab select{max-width:100%;min-width:0}
+.paperLab .labControls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));align-items:center;gap:12px;padding:12px 0}
+.labControls input{display:block;width:100%;accent-color:#ff4957}
+.paperLab .scenarioGraph{background:#09090c;overflow:auto;border:1px solid #72333a}
+.paperLab .scenarioGraph svg{display:block;width:100%;min-width:520px;max-width:980px;margin:auto;font:12px monospace}
