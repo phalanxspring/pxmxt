@@ -9,6 +9,7 @@ from statistics import median
 import sys
 
 from app.services.execution_evidence import FILE as SECONDS
+from app.services.paper_archive import FILE as PAPER_SECONDS
 from review import qqq_edge as e
 from review.qqq_audit import price, waterfall
 from review.qqq_gates import gates
@@ -133,12 +134,14 @@ def portfolio_reports(root,start,end,lookup):
     return reports
 
 
-def run(root,start,end,*,books=False):
-    if not start<=end<datetime.now(e.ET).date() or end>date(2026,12,29):
+def run(root,start,end,*,books=False,paper_books=False):
+    if books and paper_books:
+        raise ValueError("Choose one source")
+    if not start<=end<datetime.now(e.ET).date() or (not paper_books and end>date(2026,12,29)):
         raise ValueError("Outside authorized study period")
-    if not books:
+    if not (books or paper_books):
         return portfolio_reports(root,start,end,None)
-    with closing(e.read(root/SECONDS)) as db:
+    with closing(e.read(root/(PAPER_SECONDS if paper_books else SECONDS))) as db:
         @lru_cache(maxsize=8192)
         def lookup(second):
             hit = db.execute("SELECT body FROM seconds WHERE at=?",(second,)).fetchone()
@@ -149,5 +152,6 @@ def run(root,start,end,*,books=False):
 
 if __name__=="__main__":
     print(json.dumps(run(Path(sys.argv[1]),date.fromisoformat(sys.argv[2]),
-                         date.fromisoformat(sys.argv[3]),books=sys.argv[4:]==["--books"]),
+                         date.fromisoformat(sys.argv[3]),books=sys.argv[4:]==["--books"],
+                         paper_books=sys.argv[4:]==["--paper-books"]),
                      indent=2,allow_nan=False))

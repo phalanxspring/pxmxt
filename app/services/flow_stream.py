@@ -135,6 +135,7 @@ async def record_seconds(root,monitor,batch):
 async def listen(root):
     from app.services.paper_stream import Feed
     consumer=None
+    paper_recorder=None
     recorder=None
     pending=[]
     global _latest
@@ -149,6 +150,8 @@ async def listen(root):
         if callable(getattr(stream,"add_level_one_option_handler",None)):
             stream.add_level_one_option_handler(feed.receive)
             consumer=asyncio.create_task(feed.consume())
+            from app.services import paper_archive
+            paper_recorder=asyncio.create_task(paper_archive.record(root,feed,enabled))
         stream.add_nasdaq_book_handler(monitor.receive)
         stream.add_options_book_handler(monitor.receive)
         stream.add_options_book_handler(monitor.options.receive)
@@ -196,6 +199,9 @@ async def listen(root):
             except asyncio.TimeoutError:
                 pass
     finally:
+        if paper_recorder:
+            paper_recorder.cancel()
+            await asyncio.gather(paper_recorder,return_exceptions=True)
         if consumer:
             consumer.cancel()
             await asyncio.gather(consumer,return_exceptions=True)
