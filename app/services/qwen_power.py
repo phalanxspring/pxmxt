@@ -22,6 +22,7 @@ PC="192.168.0.167"
 NAS="192.168.0.5"
 DOWN=("sleep","hibernate","shutdown","shutdownnow")
 MODES=("monitor","auto","keep","autosleep","wakeonly","autodown")
+SCHEDULED=("auto","autosleep","wakeonly","autodown")
 BLOCKS=("ready","unlocked","recent","sessions","workload","override","unknown","cooldown")
 
 
@@ -75,6 +76,7 @@ async def heartbeat():
                     update=time.monotonic()+15
                 stats=scheduler.status()
                 save("work",dict(at=time.time(),sampled=sampled,interlock=scheduler.power_lock is not None,queues=queues,active=stats["active"]+stats["waiting"],
+                     news_deferred=defer_news(),
                      last=scheduler.last_request,foreground=scheduler.last_foreground,demand=scheduler.last_interactive,
                      enabled=(ROOT/"enabled").exists() and not (ROOT/"pause-ai").exists()
                      and bool(os.getenv("DASHBOARD_QWEN_HOST"))))
@@ -87,6 +89,21 @@ def market(now):
     session=get_market_session(MarketCalendar.NYSE,exchange_date(now))
     return bool(session and session.market_open-timedelta(minutes=75)<=now<
                 session.market_close+timedelta(minutes=45))
+
+
+def defer_news():
+    return load("mode").get("mode") in SCHEDULED and not market(datetime.now(timezone.utc))
+
+
+def news_ready():
+    # In scheduled modes let the controller handle wake and model readiness.
+    mode=load("mode").get("mode")
+    if mode not in SCHEDULED:
+        return True
+    if not market(datetime.now(timezone.utc)):
+        return False
+    status=load("status")
+    return fresh(status,time.time()) and status.get("model")=="listed"
 
 
 def probe():
@@ -126,7 +143,7 @@ def policy(now,work,mode,window,online,agent,idle,quiet=0):
         return True,"Market window"
     if work["demand"] and now-work["demand"]<300:
         return True,"Interactive request"
-    if pending>=10:
+    if pending-work["queues"].get("news",0)>=10:
         return True,"Backlog"
     if pending or work["active"]:
         return False,"Work pending"
@@ -207,8 +224,13 @@ class Controller:
             self.next_probe=now+15
         if now-self.contact>40:
             self.agent="offline"
-        work=load("work")
+        raw_work=work=load("work")
         window=market(datetime.fromtimestamp(now,timezone.utc))
+        # Only discount explicitly parked stories. Preserve raw counts in status,
+        # missing queue keys, running jobs, scheduler waiters and the inference lock.
+        if (not window and self.mode in SCHEDULED and work.get("news_deferred") is True
+                and "news" in work.get("queues",{})):
+            work=dict(work,queues=dict(work["queues"],news=0))
         if not fresh(work,now) or not work.get("enabled") or window:
             self.idle=now
         if work.get("active") or sum(work.get("queues",{}).values()):
@@ -295,7 +317,7 @@ class Controller:
             elif reason=="Eligible" and not self.strict:
                 notice="Waiting for quiet Windows workload"
         save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
-             work=work if fresh(work,now) else None,reason=reason,notice=notice,last=self.last))
+             work=raw_work if fresh(raw_work,now) else None,reason=reason,notice=notice,last=self.last))
         return send
 
 

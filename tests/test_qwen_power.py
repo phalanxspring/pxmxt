@@ -280,3 +280,30 @@ def test_background_cooldown(clock,case,monkeypatch):
         assert poll(2,"vsessions" if case=="windows" else "vstrictready")==(
             b"guardedoff" if case=="pass" else b"none")
         if clock.lease: clock.lease[0].close()
+
+
+@pytest.mark.parametrize("news,flow,backfill,window,interactive,wake",[
+    (500,0,0,False,False,False),(100,4,5,False,False,False),
+    (100,5,5,False,False,True),(50,0,0,True,False,True),(50,0,0,False,True,True)])
+def test_news_never_contributes_to_wake(clock,monkeypatch,news,flow,backfill,window,interactive,wake):
+    sent=[]
+    monkeypatch.setattr(p,"wake",lambda:sent.append(True))
+    monkeypatch.setattr(p,"market",lambda dt:window)
+    clock.mode="autodown"
+    clock.online="unreachable"
+    clock.contact=0
+    queues=dict(news=news,flow=flow,backfill=backfill)
+    p.save("work",p.load("work")|dict(queues=queues,demand=p.time.time() if interactive else 0,
+                                     news_deferred=not window))
+    clock.tick(True)
+    assert bool(sent)==wake
+    assert p.load("status")["work"]["queues"]==queues
+
+
+@pytest.mark.parametrize("deferred,active,expected",[(True,0,"Eligible"),(False,0,"Work pending"),(True,1,"Work pending")])
+def test_only_parked_news_can_be_idle(clock,deferred,active,expected):
+    clock.mode="autodown"
+    p.save("work",p.load("work")|dict(queues=dict(news=100,flow=0,backfill=0),
+                                     active=active,news_deferred=deferred))
+    assert clock.tick(True)=="none"
+    assert p.load("status")["reason"]==expected

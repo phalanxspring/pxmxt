@@ -329,6 +329,9 @@ async def review_one(root):
     from app.services.model_scheduler import scheduler
     if (root/"pause-ai").exists() or not os.getenv("DASHBOARD_QWEN_HOST") or scheduler.pending or scheduler.active.total():
         return 10
+    from app.services.qwen_power import news_ready
+    if not news_ready():
+        return 10
     item = await asyncio.to_thread(pending,root,time.time())
     if not item:
         return 20

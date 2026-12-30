@@ -173,3 +173,29 @@ def test_gkg_fallback_and_recovery(tmp_path,monkeypatch):
     backup.assert_awaited_once()
     with closing(n.ledger(tmp_path)) as db:
         assert db.execute("select state from sources where name='GDELT GKG'").fetchone()==("standby",)
+
+
+def test_overnight_collection_and_premarket_replay(tmp_path,monkeypatch):
+    from app.services import qwen_power as power
+    monkeypatch.setattr(power,"HOME",tmp_path)
+    power.save("mode",dict(mode="autodown"))
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST","127.0.0.1")
+    monkeypatch.setattr(power,"market",lambda dt:False)
+    story(tmp_path,"Queued overnight",n.time.time()-7200)
+    ask=AsyncMock(return_value=R)
+    monkeypatch.setattr(n.ai,"ask",ask)
+    assert power.defer_news()
+    assert asyncio.run(n.review_one(tmp_path))==10
+    monkeypatch.setattr(power,"market",lambda dt:True)
+    assert not power.defer_news()
+    for age,model in [(30,"listed"),(0,"unreachable")]:
+        power.save("status",dict(at=n.time.time()-age,model=model))
+        assert asyncio.run(n.review_one(tmp_path))==10
+    ask.assert_not_called()
+    with closing(n.ledger(tmp_path)) as db:
+        assert db.execute("select attempts,reviewed from stories").fetchone()==(0,None)
+    power.save("status",dict(at=n.time.time(),model="listed"))
+    assert asyncio.run(n.review_one(tmp_path))==6
+    assert ask.await_args.args[0]=="news_replay"
+    with closing(n.ledger(tmp_path)) as db:
+        assert json.loads(db.execute("select review from stories").fetchone()[0])["replay"]
