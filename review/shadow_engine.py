@@ -127,6 +127,7 @@ def load_trials(root,session,until,file,arms):
                 if not edge.finite(net):
                     raise ValueError
                 receipt(r,at,signal,underlying)
+            r["managed_pick"] = signal.get("managed_pick")
             flags,friction = gates(r,at,signal)
             r["contract"] = contract(r,root_symbol=underlying)
             r["cost_pass"] = flags["half_target"]
@@ -309,6 +310,7 @@ def step(engine,folder,now):
             status["phase"]="settled"
     # Independent stream of research outputs. A failure cannot erase the base report.
     from review import regime_shadow
+    status["qwen_attribution"]="scheduled"
     status["regime_study"]="scheduled"
     if session and day>=regime_shadow.FIRST and status["phase"] in ("regular","closed"):
         path=f"regime-{day}.json"
@@ -319,6 +321,19 @@ def step(engine,folder,now):
                     raise ValueError("incomplete ledgers")
                 save(folder,path,research)
                 engine.last_regime=now
+                try:
+                    from review import qwen_attribution
+                    attribution=qwen_attribution.study(engine,session,now,research["frames"])
+                    attribution["receipt_gaps"]={a:v["invalid"] for a,v in report["portfolios"].items()}
+                    save(folder,f"qwen-attribution-{day}.json",attribution)
+                    engine.last_attribution=now
+                except Exception as ex:
+                    engine.last_attribution=type(ex).__name__
+            stamp=getattr(engine,"last_attribution",None)
+            if stamp==engine.last_regime:
+                status["qwen_attribution"]=stamp
+            else:
+                status["errors"]["qwen_attribution"]=stamp or "no output"
             status["regime_study"]=engine.last_regime
         except Exception as ex:
             status["errors"]["regime_study"]=type(ex).__name__
