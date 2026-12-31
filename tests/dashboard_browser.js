@@ -183,6 +183,11 @@
         screens:{QQQ:{scans:1,reproduced:1,missing:0,mismatched:0,unavailable:0,books:{eligible:2},
           decisions:{bear_call:{'net POP below 60%':7}}}}}})
     }
+    if (url.startsWith('/dashboard/shadow-scorecard?')) {
+      const row={key:'fixed_100',n:4,days:2,base:-10,alternative:12,delta:22,evidence:2}
+      return Response.json({execution_allowed:false,board:{through:'2026-12-31',sessions:2,
+        groups:{profit:{invalid:0,rows:[row]}}}})
+    }
     if (url==='/dashboard/shadow-scorecard') {
       const row={n:2,original:4,alternative:13,stress:7}
       return Response.json({execution_allowed:false,scorecard:{days:{'2026-12-17':Object.fromEntries(['QQQ volatility','execution half_target','execution buffered','allocation 500','allocation 750','allocation 1000','adaptive 1s'].map(k=>[k==='QQQ volatility'?k:'operational '+k,row]))},
@@ -557,6 +562,13 @@
     changeLab('Simulation portfolio','control')
     check(lab.textContent.includes('Portfolio ledger unavailable.') && !lab.querySelector('svg'),'clear prior scenario')
     lab.open=false
+    const studyPanel=get('results').querySelector('.researchBoard')
+    studyPanel.open=true
+    for(let i=0;i<25 && !studyPanel.querySelector('table');i++) await tick()
+    check(studyPanel.textContent.includes('$22.00') && studyPanel.textContent.includes('18 more changed days') &&
+      studyPanel.textContent.includes('coverage gap') && locked(),'cumulative research')
+    layout('cumulative research')
+    studyPanel.open=false
     const card=get('results').querySelector('.shadowCard')
     card.open=true
     for(let i=0;i<25 && !card.querySelector('table');i++) await tick()

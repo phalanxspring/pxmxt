@@ -498,7 +498,20 @@ def paper_lab_report(owner: str = Depends(paired), day: date | None = None):
 
 
 @router.get("/shadow-scorecard")
-def shadow_scorecard(owner: str = Depends(paired)):
+def shadow_scorecard(owner: str = Depends(paired),
+                     portfolio: Literal["operational", "primary", "control", "challenger"] | None = None,
+                     period: int = 366):
+    if portfolio is not None:
+        from app.services import shadow_board
+        from app.market_calendar import MarketCalendarError
+        if period not in (5, 20, 60, 366):
+            raise HTTPException(422, "Unknown research period.")
+        try:
+            board = shadow_board.load(portfolio, period)
+        except (OSError, ValueError, MarketCalendarError):
+            raise HTTPException(503, "Shadow studies unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False, board=board),
+                            headers={"Cache-Control": "private, no-store"})
     from app.services import shadow_dashboard
     try:
         card = shadow_dashboard.load()

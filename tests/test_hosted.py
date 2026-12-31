@@ -334,3 +334,18 @@ def test_paper_lab_private(public, monkeypatch, tmp_path):
     file.write_text('{"token":"private"}')
     r = public.get(path)
     assert r.status_code == 503 and 'private' not in r.text
+
+
+def test_shadow_board_private(public, monkeypatch, tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import shadow_board
+    monkeypatch.setattr(shadow_board, "ROOT", tmp_path)
+    path = "/dashboard/shadow-scorecard?portfolio=control"
+    assert public.get(path).status_code == 401
+    monkeypatch.setitem(app.dependency_overrides, paired, lambda: "paired")
+    r = public.get(path)
+    assert r.status_code == 200 and "no-store" in r.headers["cache-control"]
+    assert r.json()["execution_allowed"] is False
+    assert set(r.json()["board"]["groups"]) == set(shadow_board.GROUPS)
+    assert public.get(path+"&period=10000").status_code == 422
