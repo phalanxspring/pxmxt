@@ -47,6 +47,9 @@ def read_cases(rows):
                     raise ValueError
             if picks["control"] != int(options[0]["ev"] > 0):
                 raise ValueError
+            # Managed case decisions use include. The signals table uses pending.
+            state = {arm: ("pending" if value == "include" else value)
+                     for arm, value in state.items()}
             cases[slot, style] = (options[0], picks, state)
         except (ValueError, TypeError, AttributeError, KeyError):
             gaps["invalid"] += 1

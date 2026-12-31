@@ -86,3 +86,13 @@ def test_private_worker_output(tmp_path, monkeypatch):
     assert report["reviewers"]["primary"]["joint"]["delta"] == 25
     assert report["strategy"]["delta"] == 0
     assert json.loads((tmp_path/"status.json").read_text())["qwen_attribution"] == T+30
+
+
+def test_recorded_include_decisions_match_closed_control():
+    slot, style, info, states = case()
+    cases, gaps = q.read_cases([(slot, style, info, states.replace("pending", "include"))])
+    assert not gaps
+    result = q.rejection(cases, {(slot, style): R}, {}, {})
+    assert result["primary"]["veto"]["delta"] == 25
+    assert result["challenger"]["veto"]["matched"] == 1
+    assert result["challenger"]["veto"]["delta"] == 0
