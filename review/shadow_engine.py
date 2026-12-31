@@ -310,6 +310,7 @@ def step(engine,folder,now):
             status["phase"]="settled"
     # Independent stream of research outputs. A failure cannot erase the base report.
     from review import regime_shadow
+    status["managed_edge"]="scheduled"
     status["qwen_attribution"]="scheduled"
     status["regime_study"]="scheduled"
     if session and day>=regime_shadow.FIRST and status["phase"] in ("regular","closed"):
@@ -321,6 +322,26 @@ def step(engine,folder,now):
                     raise ValueError("incomplete ledgers")
                 save(folder,path,research)
                 engine.last_regime=now
+                try:
+                    from review import managed_edge
+                    study=managed_edge.study(engine,folder,session,now,research["frames"],report)
+                    recorded=time.time()
+                    for ledger in study["portfolios"].values():
+                        if ledger["stop_plan"]["at"]==now:
+                            ledger["stop_plan"]["at"]=recorded
+                        for decision in ledger["decisions"].values():
+                            if decision["at"]==now:
+                                decision["at"]=recorded
+                    save(folder,f"managed-edge-{day}.json",study)
+                    engine.last_edge=now
+                except Exception as ex:
+                    engine.last_edge=type(ex).__name__
+            edge_stamp=getattr(engine,"last_edge",None)
+            if edge_stamp==engine.last_regime:
+                status["managed_edge"]=edge_stamp
+            else:
+                status["errors"]["managed_edge"]=edge_stamp or "no output"
+            if engine.last_regime==now:
                 try:
                     from review import qwen_attribution
                     attribution=qwen_attribution.study(engine,session,now,research["frames"])
