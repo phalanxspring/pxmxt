@@ -456,3 +456,7 @@ Discovery now separates NDXP index research and /NQ and /ES futures price views 
 [NDX filters and closed paper fills](20-automatic-paper.md#ndx-filter-counts-and-closed-fills) · Per-stage diagnostics and same-day closed simulation history in Holdings.
 
 [Scheduled NDX index price fallback](20-automatic-paper.md#scheduled-ndx-index-price-fallback) · A single read may verify the index independently of chain quote time.
+
+## Compact dashboard · December 31, 2026
+
+See [L.3001–3600 compact desk](25-compact-desk.md) for the tested release scope, limitations and verification steps.

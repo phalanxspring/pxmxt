@@ -1,0 +1,118 @@
+/* Scoped to one authenticated tab. Leave native safety and status labels intact. */
+body.signed.pxPreview{--pad:5px}
+.signed.pxPreview>header{padding:3px 9px;min-height:46px;gap:4px 7px}
+.pxPreview>header #tradingMode,.pxPreview>header #ownerButton{display:none}
+.pxPreview #pxAccount{font-size:13px;min-height:34px;max-width:195px;background:#bc202d;color:white;font-weight:650;padding:5px 9px}
+.pxPreview #pxAccount[data-readonly=true]{background:#200d11;border-color:#ff565c}
+.pxPreview #pxAccount option{background:#141414}
+.pxPreview #pxExit{font-size:11px;color:#ff9292;min-height:32px;padding:3px 6px}
+.signed.pxPreview main #viewport{margin:4px;padding:6px 10px;min-width:0}
+.pxPreview #desk .viewHead{margin:0 0 5px;padding:0 0 5px;gap:6px}
+.pxPreview .viewHead h1{font-size:1.25em}
+.pxPreview #filters{gap:5px 8px;margin-block:4px;padding-block:4px}
+.pxPreview #filters :is(select,input:not([type=checkbox]),button),.pxPreview #workspaceTool{min-height:33px;padding-block:4px}
+.pxPreview .rankIntro,.pxPreview .positionCaption,.pxPreview .chartBar{margin-block:4px;padding-block:4px}
+.pxPreview .priceMap:not([hidden]){margin:6px 0}
+.pxPreview .mapAnalysis{padding:9px}
+.pxPreview .mapPlot{padding:7px}
+.pxPreview .panel td,.pxPreview .rankGrid .rankLine td{padding-block:4px}
+.pxPreview #results>.autoSession{margin-block:5px}
+.pxPreview #pxNav{display:grid;gap:1px}
+.pxPreview #sidebar #pxNav button,.pxPreview #sidebar .workspaceTabs button{justify-content:flex-start;text-align:left;width:100%;min-height:32px;padding:5px 9px;white-space:normal}
+.pxPreview #pxNav small{display:block;color:#ff8789;padding:9px 9px 3px;font-size:11px;letter-spacing:.09em}
+.pxPreview #pxNav button:disabled{opacity:.55}
+.pxPreview #pxNav button[data-selected=true]{color:white;background:#341317;border-left:2px solid #ff4545}
+.pxPreview #pxFocus{position:sticky;top:var(--bar-height);z-index:3;background:#191315;display:flex;align-items:center;gap:12px;padding:5px 10px;border-block:1px solid #68343a}
+.pxPreview #pxFocus button{min-height:34px;padding:4px 10px}
+.pxPreview #pxFocus strong{margin-right:auto}
+.pxPreview .pxFocusPanel{outline:1px solid #76353a;scroll-margin-top:calc(var(--bar-height) + 52px)}
+.pxPreview .pxFocusPanel>summary{font-weight:700}
+.pxPreview #pxTools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pxPreview #pxTools button{font-size:13px;min-height:31px;padding:4px 8px}
+.pxPreview .pxExpand{width:min(98vw,1550px);height:95dvh;max-height:95dvh;max-width:98vw}
+.pxPreview .pxExpand .ticketBody{max-height:none}
+.pxPreview.pxWide .priceMap:not([hidden]){height:calc(100dvh - var(--bar-height) - 92px);min-height:470px}
+@media(min-width:1100px){
+ .signed.pxPreview:not(.pxFold)>main{display:grid;grid-template-columns:175px minmax(0,1fr);align-items:start}
+ .signed.pxPreview:not(.pxFold) #sidebar{display:block;overflow:auto;max-height:calc(100dvh - var(--bar-height));padding:6px;scrollbar-width:thin}
+ .signed.pxPreview.pxFold #sidebar{display:none}
+ .signed.pxPreview #sidebar .workspaceTabs{display:block}
+ .signed.pxPreview .priceMap:not([hidden]){height:clamp(385px,48svh,540px)}
+ .signed.pxPreview.pxWide .priceMap:not([hidden]){height:calc(100dvh - var(--bar-height) - 92px)}
+ .signed.pxPreview .priceMap .mapPlot{grid-template-rows:27px 63px 34px 36px minmax(0,1fr) 30px}
+}
+@media(max-width:1099px){
+ .signed.pxPreview #sidebar:not(.expanded){display:none}
+ .signed.pxPreview #sidebar.expanded{display:block;max-height:60dvh;overflow:auto}
+ .signed.pxPreview #menu{display:flex}
+ .signed.pxPreview #sidebar #pxNav button{min-height:40px}
+ .pxPreview #pxNav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pxPreview #pxNav small{grid-column:1/-1}
+}
+@media(max-width:600px){
+ .pxPreview #pxAccount{max-width:155px}
+ .signed.pxPreview main #viewport{padding:5px;margin:0}
+ .pxPreview #filters :is(select,input:not([type=checkbox]),button){min-height:39px}
+}
+.pxPreview #pxTools[hidden]{display:none}
+.pxPreview #pxFold{display:none}
+@media(min-width:1100px){.pxPreview #pxFold{display:flex;min-height:32px}}
+.pxPreview #pxTicket{width:min(1100px,96vw);max-height:94dvh;color:#eee;background:#101010;border:1px solid #6b3238;padding:14px}
+#pxTicket::backdrop{background:#000a}
+#pxTicket :is(section,article){display:flex;align-items:center;flex-wrap:wrap;gap:10px 20px;margin:6px 0;padding:7px;border-bottom:1px solid #443239}
+#pxTicket :is(input,select,button){min-height:34px;padding:4px 8px;max-width:100%}
+#pxTicket label{font-size:13px;display:block}
+#pxTicket input,#pxTicket label select,#pxTicket article strong{display:block;margin-top:3px}
+#pxTicket h2{margin:0 auto 0 0;font-size:17px}
+#pxTicket svg{width:100%;height:clamp(200px,33vh,320px);stroke:none;fill:#ddd;font:11px monospace}
+#pxTicket .up{color:#32d583}
+#pxTicket .down{color:#ff5757}
+#pxTicket p{margin:6px 0;font-size:13px}
+.pxPreview #viewport[data-view="Discovery"] #results{display:flow-root;overflow-anchor:none}
+.pxPreview dialog.pxWorkspace{width:min(1150px,97vw);height:93dvh;max-height:94dvh;padding:10px;background:#101010;color:#eee;border:1px solid #69363b;overflow:auto}
+.pxWorkspace::backdrop{background:#000b}
+.pxWorkspace>section:first-child,.pxWorkspace#pxTicket>section:first-child{display:flex;align-items:center;justify-content:space-between;gap:6px;position:sticky;top:-10px;background:#151515;z-index:2;padding:6px;border-bottom:1px solid #68383a}
+.pxWorkspace h2{margin:0;font-size:17px}
+.pxWorkspace pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.pxWorkspace button{min-height:34px;padding:4px 10px}
+.pxWorkspace>div>div>button{display:block;text-align:left;width:100%;padding:9px}
+#pxTicket .pxLab .labPlot svg{height:clamp(160px,24vh,260px)}
+.pxPreview #pxTools button[hidden],.pxPreview #pxTicket .pxLab [hidden]{display:none!important}
+.pxPreview .pxWorkspace p{overflow-wrap:anywhere}
+
+.pxPreview :is(button:not(.mapNode),input:not([type=range]),select,summary){border-radius:6px}
+.pxPreview :is(.panel,.priceMap,.rankRegion,.tradeInspector,.viewHead,.mapAnalysis,.ticketPage,.autoSession,.pxWorkspace,.orderTicket,.mathDesk,#viewport,#pxFocus){border-radius:9px}
+.pxPreview .sessionStrip{border-radius:5px}
+@media(min-width:1100px){
+ .signed.pxPreview.pxFold>main{display:grid;grid-template-columns:0px minmax(0,1fr);align-items:start}
+ .signed.pxPreview #sidebar{min-width:0;width:175px;border-radius:0 9px 9px 0}
+ .signed.pxPreview.pxFold #sidebar{display:block;visibility:hidden;pointer-events:none;transform:translateX(-102%);overflow:hidden;max-height:calc(100dvh - var(--bar-height))}
+}
+@media(prefers-reduced-motion:no-preference){
+ .pxPreview :is(button:not(.mapNode),select,input,summary){transition:background-color 125ms,color 125ms,border-color 125ms}
+ .pxPreview .pxWorkspace[open]{animation:pxEnter 145ms ease-out}
+ @media(min-width:1100px){
+  .signed.pxPreview>main{transition:grid-template-columns 185ms ease-out}
+  .signed.pxPreview #sidebar{transition:transform 185ms ease-out,visibility 185ms}
+ }
+ @media(max-width:1099px){.signed.pxPreview #sidebar.expanded{animation:pxEnter 150ms ease-out}}
+}
+@keyframes pxEnter{from{opacity:.5;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.pxPreview #pxContracts{max-width:min(440px,75vw)}
+.pxPreview #pxHandoff:enabled{background:#af202d;color:white}
+.pxPreview #pxSchwab{background:#4b180f;border:1px solid #ff9461;color:#ffcfac;min-height:33px;padding:4px 9px}
+.pxPreview #pxRecords section{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-block:5px}
+.pxPreview #pxRecords [hidden]{display:none!important}
+.pxPreview #pxCheck output{display:block;padding:10px;color:#eee;background:#201719;overflow-wrap:anywhere}
+.pxPreview .pxWorkspace:is(#pxModel,#pxShadow,#pxOperational,#pxPosition,#pxTrades,#pxPick,#pxRecords){
+ width:min(1440px,99vw);height:96dvh;max-height:98dvh;padding:12px 18px
+}
+.pxWorkspace:is(#pxModel,#pxShadow,#pxOperational,#pxPosition,#pxPick) p{color:#d5cdd0;max-width:85ch;line-height:1.5}
+.pxWorkspace:is(#pxOperational,#pxShadow)>div>div,#pxModel dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:8px}
+.pxWorkspace:is(#pxOperational,#pxShadow)>div>div button,#pxModel dl div{padding:14px;background:#191618;border:1px solid #493438;border-radius:8px;overflow-wrap:anywhere}
+#pxModel dt{font-size:13px;color:#d8b7bd}
+#pxModel dd{margin:5px 0 0;font:600 18px/1.35 system-ui;font-variant-numeric:tabular-nums}
+#pxModel button{margin:4px}
+.pxPreview :is(button,input,select,summary):focus-visible{outline:2px solid #ff9e9e;outline-offset:2px}
+.pxWorkspace:is(#pxOperational,#pxShadow)>div>div button:hover{border-color:#fd626d;background:#32191d}
+@media(max-width:600px){.pxPreview .pxWorkspace>section:first-child h2{font-size:14px;overflow-wrap:anywhere}}

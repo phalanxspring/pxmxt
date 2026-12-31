@@ -1,0 +1,9 @@
+# L.3001–3600 compact desk release
+
+The hosted dashboard uses the existing JS and CSS routes. The authenticated shell starts in Compact view. Classic view removes the added controls and clears transient analysis. Compact view restores the shell. Disable the old preview extension when using this release.
+
+Operational models links to the existing reports. Shadow models reads the selected paper study tables and groups matched forward validation with profitability. Evidence and readiness never authorize a trade. Deployment dates are unknown unless recorded separately. Trade Intelligence uses the current scan or loaded paper holdings and fills. Research compares manual scenarios. All eight templates are simulations. Only matching fresh supported verticals in PAPER can transfer to the existing ticket, with separate confirmation and existing server gates. No new order route.
+
+Inference activity captures visible results and inspected evidence. The optional local archive requires an independent phrase. Browser profile and phrase determine access. There is no recovery. Up to 500 encrypted records, 30 days pruned on use, plaintext timestamps and a 30 minute unlock. No raw prompts or historical background inference are exposed. System health retains Schwab reconnect. Only explicit authentication failures visible in the dashboard trigger the header warning.
+
+Validation against 393d2f4 plus the scoped release files used an isolated database and synthetic credentials. Pytest passed 19,601 tests and 25 subtests with two dependency warnings. Run tests/dashboard_smoke.py normally, with --compact, and with --compact --native for three Firefox widths. Run tests/desk_vault.py and node tests/desk_lab.cjs separately. The browser fixtures use simulated providers. Authenticated owner verification still requires a signed-in browser and fresh Discovery updates. Do not assume fixture coverage establishes real-time connection or account data parity.

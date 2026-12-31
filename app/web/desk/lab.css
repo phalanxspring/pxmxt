@@ -1,0 +1,13 @@
+.pxLab{font-size:14px;color:#ddd;min-width:0}
+.pxLab section{display:flex;flex-wrap:wrap;align-items:center;gap:7px 16px;border-block:1px solid #3a3032;padding:7px;margin:3px 0}
+.pxLab [hidden]{display:none!important}
+.pxLab strong{display:block;color:#fff;font-size:16px}
+.pxLab p,.pxLab output{margin:5px 0;line-height:1.35;display:block;color:#c7bec0}
+.pxLab :is(input,select,button){display:block;min-height:32px;padding:4px 7px;max-width:100%;accent-color:#ff4545}
+.pxLab input{width:115px}
+.pxLab .labPlot svg{width:100%;height:clamp(160px,24vh,260px);stroke:none;display:block}
+.pxLab .labScroll{overflow:auto;max-height:245px}
+.pxLab .labScroll table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pxLab :is(td,th){padding:5px 9px;text-align:right}
+.pxLab .up{color:#32d583}.pxLab .down{color:#ff6868}
+.pxLab h3{font-size:15px;margin:5px 0}

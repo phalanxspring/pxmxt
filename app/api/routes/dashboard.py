@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.auth import get_current_user
 from app.services.dashboard_health import connections
+from app.web.bundle import render
 from app.market_calendar import MarketCalendar, MarketCalendarError, get_market_session
 from app.market_time import exchange_date
 from app.services.session_preview import session_window
@@ -67,4 +68,5 @@ async def dashboard_health():
 def asset_file(asset: str):
     if asset not in {"dashboard.js", "dashboard.css"}:
         raise HTTPException(status_code=404)
-    return FileResponse(WEB / asset, headers=HEADERS)
+    media = "text/javascript" if asset.endswith(".js") else "text/css"
+    return Response(render(asset), media_type=media, headers=HEADERS)

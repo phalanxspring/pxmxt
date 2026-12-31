@@ -4,9 +4,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import subprocess
+import runpy
+import sys
 
 root = Path(__file__).resolve().parents[1]
 web = root / "app/web"
+render = runpy.run_path(str(web / "bundle.py"))["render"]
 widths = (320, 768, 1280)
 files = {
     "/": ("text/html", f"""<iframe height="860"></iframe>
@@ -38,10 +41,14 @@ files = {
         }
         </script>""").replace(
         "</head>", '<script defer src="/test.js"></script></head>')),
-    "/dashboard/dashboard.js": ("text/javascript", (web / "dashboard.js").read_text()),
-    "/dashboard/dashboard.css": ("text/css", (web / "dashboard.css").read_text()),
+    "/dashboard/dashboard.js": ("text/javascript", render("dashboard.js")),
+    "/dashboard/dashboard.css": ("text/css", render("dashboard.css")),
     "/test.js": ("text/javascript", (root / "tests/dashboard_browser.js").read_text()),
 }
+if "--compact" in sys.argv:
+    from compact_browser import instrument
+    mime, js = files["/test.js"]
+    files["/test.js"] = mime, instrument(js, "--native" in sys.argv)
 done = Event()
 reports = []
 
