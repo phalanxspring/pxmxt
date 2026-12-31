@@ -219,18 +219,41 @@ function Get-SessionGuard([bool]$immediate=$false) {
 }
 function Test-ConnectionIdle {
     $tcp = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpConnections()
-    return @($tcp | Where-Object { $_.LocalEndPoint.Port -in @(1234,3389) -and $_.State -in @('Established','SynReceived','CloseWait') }).Count -eq 0
+    $active = @($tcp | Where-Object { $_.LocalEndPoint.Port -in @(1234,3389) -and $_.State -in @('Established','SynReceived','CloseWait') })
+    if ($active.Count -eq 0) { return $true }
+    $script:detail='model'
+    foreach ($c in $active) {
+        if ($c.LocalEndPoint.Port -eq 3389) { $script:detail='rdp' }
+        elseif ($c.RemoteEndPoint.Address.ToString() -in @('192.168.0.5','::ffff:192.168.0.5')) {
+            $script:peer=$c.RemoteEndPoint.Port
+        }
+    }
+    if ($active.Count -gt 1) { $script:detail='multiple' }
+    return $false
 }
 function Get-SuspendGuard {
+    $script:detail='unknown'
     if (-not (Test-ConnectionIdle)) { return 'workload' }
     $requests = @(& "$env:SystemRoot\System32\powercfg.exe" /requests)
-    if ($LASTEXITCODE -ne 0 -or @($requests -match '^None\.$').Count -lt 6 -or
-        @($requests -notmatch '^(?:[A-Z]+:|None\.|\s*)$').Count) { return 'workload' }
+    if ($LASTEXITCODE -ne 0) { $script:detail='powercheck'; return 'workload' }
+    if (@($requests -notmatch '^(?:[A-Z]+:|None\.|\s*)$').Count) {
+        $script:detail='powerrequest'
+        return 'workload'
+    }
+    if (@($requests -match '^None\.$').Count -lt 6) { $script:detail='powerformat'; return 'workload' }
+    $script:detail='cpucheck'
     $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -OperationTimeoutSec 5
     if ($null -eq $cpu.PercentProcessorTime) { return 'unknown' }
+    $script:cpuPct=[int]$cpu.PercentProcessorTime
+    if ($script:cpuPct -lt 0 -or $script:cpuPct -gt 100) { $script:cpuPct=-1; return 'unknown' }
+    $script:detail='gpucheck'
     $gpu = & "$env:SystemRoot\System32\nvidia-smi.exe" --query-gpu=utilization.gpu --format=csv,noheader,nounits
     if ($LASTEXITCODE -ne 0 -or "$gpu" -notmatch '^\d+$') { return 'unknown' }
-    if ([int]$cpu.PercentProcessorTime -ge 15 -or [int]$gpu -ge 10) { return 'workload' }
+    $script:gpuPct=[int]$gpu
+    if ($script:gpuPct -gt 100) { $script:gpuPct=-1; return 'unknown' }
+    if ($script:cpuPct -ge 15) { $script:detail='cpu'; return 'workload' }
+    if ($script:gpuPct -ge 10) { $script:detail='gpu'; return 'workload' }
+    $script:detail='quiet'
     return 'ready'
 }
 if ($Check) {
@@ -296,6 +319,10 @@ while ($true) {
                 Set-Content -LiteralPath (Join-Path $base 'sign-in-status.txt') -Value $note -Encoding ASCII
             } catch { }
         }
+        $script:peer=0
+        $script:cpuPct=-1
+        $script:gpuPct=-1
+        $script:detail='session'
         $guard=$sessionState
         if ($sessionState -in @('locked','away','prelogin')) { $guard='ready' }
         if ($guard -ne 'ready' -or $gap.Elapsed.TotalSeconds -gt 30 -or $previousState -ne $sessionState) {
@@ -323,7 +350,8 @@ while ($true) {
         }
         $nonce=[Guid]::NewGuid().ToString('N')
         $stamp=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-        $msg="$stamp $nonce v$guard"
+        $remaining=[int][Math]::Ceiling([Math]::Max(0.0,300.0-$suspendQuiet.Elapsed.TotalSeconds))
+        $msg="$stamp $nonce v$guard $script:detail $script:cpuPct $script:gpuPct $remaining $script:peer"
         $content=[Net.Http.StringContent]::new("$msg $(Get-Tag "poll $msg")")
         $response=$client.PostAsync('http://192.168.0.5:9123/poll',$content).GetAwaiter().GetResult()
         try {

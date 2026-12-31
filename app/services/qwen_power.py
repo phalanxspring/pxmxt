@@ -106,10 +106,17 @@ def news_ready():
     return fresh(status,time.time()) and status.get("model")=="listed"
 
 
+# Transient correlation only. Never exempt a socket from the Windows guard.
+_probe_port = None
+
+
 def probe():
+    global _probe_port
     conn=HTTPConnection(PC,1234,timeout=2)
     try:
-        conn.request("GET","/v1/models")
+        conn.connect()
+        _probe_port=(conn.sock.getsockname()[1],time.monotonic())
+        conn.request("GET","/v1/models",headers={"Connection":"close"})
         response=conn.getresponse()
         if response.status==200:
             models=json.loads(response.read(65536))["data"]
@@ -174,6 +181,9 @@ class Controller:
         self.agent="offline"
         self.contact=0
         self.online="unknown"
+        self.diagnostics=None
+        self.last_reset=None
+        self.probe_hits=0
         self.next_probe=0
         self.last=load("last")
         self.request=None
@@ -219,7 +229,13 @@ class Controller:
             self.lease[0].close()
             self.lease=None
         now=time.time()
-        if now>=self.next_probe and not poll:
+        # Windows samples open sockets immediately before its signed poll,
+        # then waits ten seconds after the response. Keep our own HTTP check
+        # inside that pause, away from the local final shutdown check.
+        age=now-self.contact
+        defer_probe=(self.mode=="autodown" and self.updated and
+                     0<=age<25 and not 1<=age<=4)
+        if now>=self.next_probe and not poll and not defer_probe and self.lease is None:
             self.online=probe()
             self.next_probe=now+15
         if now-self.contact>40:
@@ -316,7 +332,16 @@ class Controller:
                 notice="Wake only · update Windows agent for automatic shutdown"
             elif reason=="Eligible" and not self.strict:
                 notice="Waiting for quiet Windows workload"
-        save("status",dict(at=now,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
+        diagnostics=None
+        if self.diagnostics and 0<=now-self.contact<25:
+            diagnostics=dict(self.diagnostics,age=int(now-self.contact),
+                             last_reset=self.last_reset,probe_hits=self.probe_hits)
+        timers=None
+        if fresh(work,now) and work.get("enabled") and not window and self.mode=="autodown":
+            if split_idle(now,work,self.mode):
+                timers=dict(foreground=max(0,int(1800+max(self.idle,work["foreground"],work["demand"])-now+.999)),
+                            background=max(0,int(300+max(self.quiet,work["last"])-now+.999)))
+        save("status",dict(at=now,diagnostics=diagnostics,timers=timers,mode=self.mode,model=self.online,guard=self.agent,shutdown_now=immediate,
              work=raw_work if fresh(raw_work,now) else None,reason=reason,notice=notice,last=self.last))
         return send
 
@@ -363,15 +388,35 @@ class Server(HTTPServer):
         return True
 
     def process(self,raw):
-        match=re.fullmatch(rb"(\d{10}) ([a-f0-9]{32}) ([a-z]+) ([a-f0-9]{64})",raw)
+        match=re.fullmatch(rb"(\d{10}) ([a-f0-9]{32}) ([a-z]+)"
+                           rb"(?: ([a-z]{1,14}) (-1|\d{1,3}) (-1|\d{1,3}) (\d{1,3}) (\d{1,5}))?"
+                           rb" ([a-f0-9]{64})",raw)
         if not match:
             return
-        stamp,nonce,guard,mac=(x.decode() for x in match.groups())
+        stamp,nonce,guard,detail,cpu,gpu,remaining,port,mac=(x.decode() for x in match.groups(b""))
         now=time.time()
         label=guard.removeprefix("v")
         if (label not in (*BLOCKS,"fastready","fastrecent","strictready") or abs(now-int(stamp))>30 or nonce in self.used
-                or not hmac.compare_digest(mac,sign(self.key,"poll "+stamp+" "+nonce+" "+guard))):
+                or not hmac.compare_digest(mac,sign(self.key,"poll "+raw[:-65].decode("ascii")))):
             return
+        diagnostics=None
+        if detail:
+            if (not guard.startswith("v") or detail not in
+                    ("session","unknown","quiet","cpu","gpu","powercheck","powerformat",
+                     "powerrequest","cpucheck","gpucheck","model","rdp","multiple")
+                    or max(int(cpu),int(gpu))>100 or int(remaining)>300 or int(port)>65535):
+                return
+            if guard=="vstrictready" and (detail!="quiet" or int(remaining) or int(port)
+                    or not 0<=int(cpu)<15 or not 0<=int(gpu)<10):
+                return
+            hit=bool(detail in ("model","multiple") and _probe_port
+                     and int(port)==_probe_port[0] and 0<=time.monotonic()-_probe_port[1]<15)
+            if hit:
+                self.control.probe_hits+=1
+            if detail!="quiet":
+                self.control.last_reset=dict(at=now,reason=detail,probe=hit)
+            diagnostics=dict(reason=detail,cpu=int(cpu),gpu=int(gpu),remaining=int(remaining),probe=hit)
+        self.control.diagnostics=diagnostics
         self.used={n:t for n,t in self.used.items() if now-t<65}
         self.used[nonce]=now
         self.control.updated=guard.startswith("v")

@@ -316,7 +316,9 @@
     if (url==='/dashboard/qwen-power') {
       check(options.headers.Authorization==='Bearer synthetic','power auth')
       return Response.json({execution_allowed:false,power:{mode:'monitor',guard:'unlocked',model:'listed',
-        work:{queues:{news:0,flow:1},active:0},reason:'PC guard',notice:'Monitoring'}})
+        diagnostics:{reason:'session',cpu:-1,gpu:-1,remaining:300,age:2,probe_hits:1,
+          last_reset:{at:1798660000,reason:'model',probe:true}},
+        timers:{foreground:60,background:0},work:{queues:{news:0,flow:1},active:0},reason:'PC guard',notice:'Monitoring'}})
     }
     if (url==='/dashboard/health') return Response.json({schwab:'reachable',node:'responding',qwen:'not_listed'})
     if (url==='/dashboard/session') return new Response(null,{status:204,headers:{
@@ -714,6 +716,8 @@
       if (view==='Health') {
         const power=get('results').querySelector('.qwenPower')
         for(let i=0;i<10 && !power.textContent.includes('Windows guard');i++) await tick()
+        check(power.textContent.includes('NAS probe matched') && power.textContent.includes('CPU not sampled')
+          && power.textContent.includes('Foreground 60s') && power.textContent.includes('remaining 300s'),'guard diagnostics')
         check(power.textContent.includes('Windows guard unlocked') &&
           [...power.querySelectorAll('button')].filter(b=>b.disabled).length===5 && locked() && power.textContent.includes('Auto wake only') && power.textContent.includes('Auto wake + sleep') && power.textContent.includes('Auto wake + shutdown'),'guarded PC power')
         press('Manual Schwab Reconnect')

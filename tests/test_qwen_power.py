@@ -307,3 +307,86 @@ def test_only_parked_news_can_be_idle(clock,deferred,active,expected):
                                      active=active,news_deferred=deferred))
     assert clock.tick(True)=="none"
     assert p.load("status")["reason"]==expected
+
+
+def diag_poll(server, fields, nonce=1):
+    body=f"{int(p.time.time())} {nonce:032x} {fields}"
+    return (body+" "+p.sign(server.key,"poll "+body)).encode()
+
+
+@pytest.mark.parametrize("port,age,hit",[(45678,1,True),(45678,18,False),(45679,1,False)])
+def test_probe_diagnostic_never_bypasses_guard(clock,monkeypatch,port,age,hit):
+    server=SimpleNamespace(key=b'z'*32,used={},control=clock)
+    monkeypatch.setattr(p,"_probe_port",(45678,p.time.monotonic()-age))
+    raw=diag_poll(server,f"vworkload model -1 -1 300 {port}")
+    assert p.Server.process(server,raw.replace(b"300",b"299")) is None
+    assert p.Server.process(server,raw).startswith(b"none ")
+    assert p.Server.process(server,raw) is None
+    d=p.load("status")["diagnostics"]
+    assert d["probe"] is hit and d["probe_hits"]==int(hit)
+    assert str(port) not in str(d)
+    assert p.Server.process(server,diag_poll(server,"vworkload quiet 1 2 283 0",2)).startswith(b"none ")
+    assert p.load("status")["diagnostics"]["last_reset"]["probe"] is hit
+    clock.contact-=26
+    clock.tick()
+    assert p.load("status")["diagnostics"] is None
+
+
+@pytest.mark.parametrize("fields",["vworkload unknown 101 0 0 0","vstrictready quiet 15 0 0 0",
+    "vstrictready quiet 0 10 0 0","vstrictready quiet 1 1 1 0","vstrictready cpu 0 0 0 0",
+    "vworkload private 0 0 0 0","vworkload model -1 -1 300 65536"])
+def test_invalid_diagnostics(clock,fields):
+    server=SimpleNamespace(key=b'z'*32,used={},control=clock)
+    assert p.Server.process(server,diag_poll(server,fields)) is None
+
+
+def test_new_guard_legacy_transition(clock):
+    server=SimpleNamespace(key=b'z'*32,used={},control=clock)
+    clock.mode="monitor"
+    assert p.Server.process(server,diag_poll(server,"vstrictready quiet 2 3 0 0"))
+    assert clock.strict and p.load("status")["diagnostics"]["gpu"]==3
+    assert p.Server.process(server,diag_poll(server,"vunlocked",2))
+    assert not clock.strict and p.load("status")["diagnostics"] is None
+
+
+def test_probe_socket_lifetime_and_guard(clock,monkeypatch):
+    from unittest.mock import MagicMock
+    conn=MagicMock()
+    conn.sock.getsockname.return_value=(p.NAS,45000)
+    response=conn.getresponse.return_value
+    response.status=200
+    response.read.return_value=b'{"data":[{"id":"qwen/qwen3-14b"}]}'
+    monkeypatch.setattr(p,"HTTPConnection",lambda *a,**kw:conn)
+    monkeypatch.setattr(p,"_probe_port",None)
+    assert probe_actual()=="listed"
+    conn.request.assert_called_once_with("GET","/v1/models",headers={"Connection":"close"})
+    conn.close.assert_called_once()
+    server=SimpleNamespace(key=b'z'*32,used={},control=clock)
+    assert p.Server.process(server,diag_poll(server,"vworkload model -1 -1 300 45000")).startswith(b"none ")
+    assert p.load("status")["diagnostics"]["probe"]
+
+
+probe_actual=p.probe
+
+
+@pytest.mark.parametrize("age,due",[(0,False),(1.5,True),(3.5,True),(5,False),
+                                     (10,False),(20,False),(26,True)])
+def test_autodown_probe_in_agent_pause(clock,monkeypatch,age,due):
+    clock.mode="autodown"
+    clock.updated=True
+    clock.agent="workload"
+    clock.contact=p.time.time()-age
+    calls=[]
+    monkeypatch.setattr(p,"probe",lambda:calls.append(1) or "listed")
+    assert clock.tick()=="none"
+    assert bool(calls)==due
+    assert clock.agent=="workload"
+
+
+def test_no_probe_during_guarded_handoff(clock,monkeypatch):
+    clock.mode="autodown"
+    clock.updated=True
+    clock.contact=p.time.time()-2
+    clock.lease=(None,p.time.monotonic()+20)
+    monkeypatch.setattr(p,"probe",lambda:pytest.fail("probe during handoff"))
+    assert clock.tick()=="none"

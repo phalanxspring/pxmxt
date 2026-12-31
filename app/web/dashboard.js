@@ -6851,10 +6851,21 @@
   }
   function powerPanel() {
     const box=add(results,'section',null,'panel qwenPower')
+    const reasons={session:'Session check blocks workload sampling',unknown:'Windows check unavailable',
+      quiet:'Windows workload quiet',cpu:'CPU at or above 15%',gpu:'GPU at or above 10%',
+      powercheck:'Windows power query failed',powerformat:'Unexpected power query format',
+      powerrequest:'Windows power request or unrecognized output',cpucheck:'CPU reading unavailable',
+      gpucheck:'GPU reading unavailable',model:'Model connection on 1234',rdp:'RDP connection on 3389',
+      multiple:'Multiple model or RDP connections'}
+    const pct=v=>v>=0?v+'%':'not sampled'
     add(box,'h3','Qwen power management')
     const summary=add(box,'strong','Checking controller…')
     const info=add(box,'p','')
     const queue=add(box,'p','')
+    const detail=add(box,'p','')
+    const sample=add(box,'p','')
+    const reset=add(box,'p','')
+    const timers=add(box,'p','')
     const bar=add(box,'div',null,'pairFilter')
     const status=add(box,'p','')
     status.setAttribute('role','status')
@@ -6888,6 +6899,13 @@
         if (!p) throw 503
         summary.textContent=controls[p.mode].textContent+' · Qwen '+p.model+' · Windows guard '+p.guard
         info.textContent=p.reason+' · '+p.notice+(p.last?.at?' · Last request '+p.last.action+' '+stamp(p.last.at*1000)+' UTC':'')
+        const d=p.diagnostics,r=d?.last_reset
+        detail.textContent=d?'Windows · '+reasons[d.reason]+(d.probe?' · NAS model probe matched':''):
+          p.guard==='offline'?'Windows agent offline':'Detailed guard sample unavailable · check agent version or connection'
+        sample.textContent=d?'CPU '+pct(d.cpu)+' · GPU '+pct(d.gpu)+' · Quiet time remaining '+d.remaining+'s · Sample age '+d.age+'s':''
+        reset.textContent=d?'NAS probe matches since controller start '+d.probe_hits+
+          (r?' · Last quiet timer reset '+stamp(r.at*1000)+' UTC · '+reasons[r.reason]+(r.probe?' · NAS probe matched':''):''):''
+        timers.textContent=p.timers?'NAS cooldown remaining · Foreground '+p.timers.foreground+'s · Background '+p.timers.background+'s':''
         controls.shutdownnow.title=p.shutdown_now?'Skip idle timers only':'Requires updated Windows agent, unattended PC and idle Qwen outside protected hours'
         queue.textContent=p.work?'Active or waiting '+p.work.active+' · '+Object.entries(p.work.queues).map(([k,v])=>label(k)+' '+v).join(' · '):'Waiting for workload telemetry'
         for (const [k,b] of Object.entries(controls)) b.disabled=k===p.mode ||
@@ -6899,6 +6917,7 @@
         if (!valid()) return
         if (e===401) return disconnect()
         summary.textContent=e===409?'Blocked by safeguards':'Controller unavailable'
+        detail.textContent=sample.textContent=reset.textContent=timers.textContent=''
         info.textContent=queue.textContent=status.textContent=''
       } finally {
         busy=false
