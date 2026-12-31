@@ -2550,6 +2550,46 @@
       regime:'Matched QQQ fills only. Reversal error is a forecast score averaged across days. Lower error is better.',
       profit:'Operational includes QQQ and NDXP. Progress counts days that changed entries. Review requires 20 changed days and mean improvement above two standard errors.',
       'put-recovery':'Across independent ideas with both exits priced. Overlapping opportunities cannot be treated as one funded account.'}
+    const names={managed:'Managed-exit expectancy',passage:'First-passage probability',
+      friction:'Execution costs',smile:'Volatility by strike',veto:'Conditional rejection',
+      stopping:'Exit selection',exposure:'Portfolio exposure',bayes:'Bayesian selection',
+      tail:'Tail risk',joint:'Combined entry filters'}
+    let lane='forward'
+    function managedSection(data) {
+      const section=add(body,'section',null,'edgeStudies')
+      add(section,'h2','L.2501–3000 · QQQ net profitability')
+      const tools=add(section,'div',null,'pairFilter')
+      const view=add(tools,'select')
+      view.setAttribute('aria-label','Managed comparison sample')
+      view.add(new Option('Forward comparisons','forward'))
+      view.add(new Option('All matched · includes replay','matched'))
+      view.value=lane
+      add(tools,'strong',data.available+' / '+data.sessions+' closing reports available')
+      const panel=add(section,'div')
+      function showResults() {
+        panel.replaceChildren()
+        const forward=lane==='forward'
+        add(panel,'p',forward?'Predictions saved before the original exit trigger. Exit selection requires a rule saved before entry.':'Includes retrospective estimates. A rejected trade earns $0. Rejecting every trade can avoid losses without producing a profit.')
+        const headers=['Model','Net change','Original','Shadow','Trades','Days']
+        if(!forward) headers.push('Rejected')
+        table(headers,data.rows.map(r=>{
+          const v=r[lane]
+          const cells=[names[r.key],money(v.delta),money(v.baseline),money(v.alternative),v.n,v.days]
+          if(!forward) cells.push(v.rejected)
+          return cells
+        }),panel)
+      }
+      view.onchange=()=>{lane=view.value;showResults()}
+      showResults()
+      add(section,'h2','L.2951–3000 · Forward validation')
+      add(section,'p',data.scheduled+' / 160 scheduled sessions elapsed. The first 80 eligible days are split into 20 initial, 10 replication and 50 test days. The history selector only changes the profitability table.')
+      table(['Model','Eligible','More needed','Stage','Forward change','Gaps','Adjusted p','Status'],data.rows.map(r=>{
+        const stage=r.eligible<20?'Initial':r.eligible<30?'Replication':r.eligible<80?'Test':'Complete'
+        return [names[r.key],r.eligible+' / 80',r.remaining,stage,money(r.validation_delta),r.gaps,
+          r.adjusted==null?'—':r.adjusted.toFixed(4),r.status]
+      }),section)
+      add(section,'p','Each stage requires positive shadow net and improvement. Adjusted p must be below 0.05. Missing reports or unresolved trades block review. A valid day without matched trades does not count toward 80. Review never enables trading.')
+    }
     let version=0
     async function load() {
       const id=++version, login=token, top=body.scrollTop
@@ -2565,6 +2605,7 @@
         status.textContent=board?.through?'Extended studies through '+board.through+' ET':board?'Awaiting first extended close':'Extended studies unavailable'
         add(body,'p','Closed sessions only · Net after modeled costs · Positive change favors the study. Never add overlapping rows. A dash means no matched evidence. No automatic promotion.')
         const draw=(rows)=>table(['Study','Days','Sample','Baseline','Alternative','Net change','Evidence','Review status'],rows,body)
+        if(board?.managed) managedSection(board.managed)
         if(board) for(const [group,data] of Object.entries(board.groups)) {
           add(body,'h2',titles[group])
           add(body,'p',notes[group]+(data.invalid?' · Invalid reports excluded: '+data.invalid:''))

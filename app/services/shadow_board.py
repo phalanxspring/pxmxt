@@ -162,4 +162,6 @@ def load(arm, period, now=None):
                 samples.append({})
         groups[group] = dict(invalid=invalid, rows=[
             summarize(group, k, [s.get(k) for s in samples], period) for k in keys])
-    return dict(groups=groups, sessions=min(len(days), period), through=days[0][0] if days else None)
+    from app.services import managed_board
+    return dict(managed=managed_board.load(ROOT, arm, period, now, days, FIRST),
+                groups=groups, sessions=min(len(days), period), through=days[0][0] if days else None)

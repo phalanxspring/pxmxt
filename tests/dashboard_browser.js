@@ -186,6 +186,9 @@
     if (url.startsWith('/dashboard/shadow-scorecard?')) {
       const row={key:'fixed_100',n:4,days:2,base:-10,alternative:12,delta:22,evidence:2}
       return Response.json({execution_allowed:false,board:{through:'2026-12-31',sessions:2,
+        managed:{available:2,sessions:2,scheduled:3,rows:[{key:'managed',eligible:2,remaining:78,
+          gaps:0,validation_delta:14,status:'Collecting',forward:{delta:14,n:2,days:2,baseline:-5,alternative:9},
+          matched:{delta:41,n:3,days:2,baseline:-32,alternative:9,rejected:1}}]},
         groups:{profit:{invalid:0,rows:[row]}}}})
     }
     if (url==='/dashboard/shadow-scorecard') {
@@ -567,6 +570,13 @@
     for(let i=0;i<25 && !studyPanel.querySelector('table');i++) await tick()
     check(studyPanel.textContent.includes('$22.00') && studyPanel.textContent.includes('18 more changed days') &&
       studyPanel.textContent.includes('coverage gap') && locked(),'cumulative research')
+    const managed=studyPanel.querySelector('.edgeStudies')
+    check(managed.textContent.includes('2 / 80') && managed.textContent.includes('$14.00') &&
+          !managed.textContent.includes('$41.00'),'forward isolated')
+    const sampleSelect=managed.querySelector('select')
+    sampleSelect.value='matched'
+    sampleSelect.dispatchEvent(new Event('change'))
+    check(managed.textContent.includes('$41.00') && managed.textContent.includes('2 / 80') && locked(),'matched')
     layout('cumulative research')
     studyPanel.open=false
     const card=get('results').querySelector('.shadowCard')
