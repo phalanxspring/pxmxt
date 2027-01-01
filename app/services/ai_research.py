@@ -339,6 +339,13 @@ class Research:
         job = await asyncio.to_thread(plan,self.root,datetime.now(timezone.utc))
         if not job:
             return await self.catch_up(time.time())
+        if job["kind"] == "overnight":
+            from app.services import qwen_power
+            status = qwen_power.load("status")
+            if (qwen_power.fresh(status,time.time()) and status.get("mode") in qwen_power.SCHEDULED
+                    and status.get("model") == "unreachable" and status.get("guard") == "offline"):
+                self.state = "overnight report waiting for model"
+                return 55
         # Independent serial background lane. Leave the interactive slot free.
         if inference_stats.report()["active"]:
             self.state = "yielding to interactive work"

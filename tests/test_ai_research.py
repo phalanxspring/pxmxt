@@ -179,3 +179,35 @@ def test_full_scheduler_cycle(tmp_path,monkeypatch):
     assert not (ai.plan(root,AT+timedelta(seconds=30)) or {}).get("kind")=="review"
     assert ai.Research(root).dashboard()["reviews"][0]["pick"]==0
     assert ai.plan(root,AT.replace(hour=22))["kind"]=="close"
+
+
+@pytest.mark.parametrize("kind,mode,age,guard,model,wait", [
+    ("overnight","autodown",1,"offline","unreachable",True),
+    ("overnight","auto",1,"offline","unreachable",True),
+    ("overnight","autodown",26,"offline","unreachable",False),
+    ("overnight","monitor",1,"offline","unreachable",False),
+    ("overnight","autodown",1,"sessions","unreachable",False),
+    ("overnight","autodown",1,"offline","ready",False),
+    ("preopen","autodown",1,"offline","unreachable",False),
+])
+def test_overnight_retry(monkeypatch,tmp_path,kind,mode,age,guard,model,wait):
+    from app.services import qwen_power
+    worker = ai.Research(tmp_path)
+    worker.next_index = worker.next_shadow = float("inf")
+    (tmp_path/"enabled").touch()
+    monkeypatch.setenv("DASHBOARD_QWEN_HOST","localhost")
+    monkeypatch.setattr(ai,"RESERVE",0)
+    monkeypatch.setattr(ai,"plan",lambda *_: dict(kind=kind))
+    status = dict(mode=mode,guard=guard,model=model)
+    monkeypatch.setattr(qwen_power,"load",lambda _: dict(status,at=ai.time.time()-age))
+    monkeypatch.setattr(ai.inference_stats,"report",lambda: dict(active=0))
+    monkeypatch.setattr(ai,"process",AsyncMock(return_value={}))
+    monkeypatch.setattr(ai,"write",lambda *_: True)
+    if wait:
+        assert asyncio.run(worker.step()) == 55
+        ai.process.assert_not_awaited()
+        assert worker.last is None
+        status.update(model="ready",guard="sessions")
+    assert asyncio.run(worker.step()) == 3
+    ai.process.assert_awaited_once()
+    assert worker.last == kind
