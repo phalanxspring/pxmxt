@@ -77,7 +77,7 @@
   const picks=Array.from(document.querySelectorAll('#pickBoard:not([hidden]) details[data-pick]'))
   textNode(panel,'p','Choose a ranked contract for the pinned calculations and Qwen comparison. Earlier picks retain their recorded evidence only.')
   const cards=textNode(panel,'div','')
-  if(selected==='Holdings'||selected==='Fills'){
+  if(selected==='Holdings'||selected==='Fills & Outcomes'){
    const root=selected==='Holdings'?$('#paperHoldings'):$('#results')
    const open=paper()&&root&&!root.hidden?Array.from(root.querySelectorAll('details[data-position],.receiptList details:has(.tradeSummary)')):[]
    const closed=paper()&&root&&!root.hidden?Array.from(root.querySelectorAll('.automaticHoldings section table tr')).filter(tr=>tr.cells.length===8&&tr.cells[0].tagName==='TD'):[]

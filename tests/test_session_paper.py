@@ -593,3 +593,23 @@ def test_managed_single_vote_routing(tmp_path, monkeypatch, selected):
     with closing(p.ledger(tmp_path, p.STUDY)) as db, db:
         db.execute("UPDATE signals SET symbol='wrong'")
     assert audit(tmp_path, DAY)["signal_mismatches"] == 2
+
+
+def test_all_session_fills(tmp_path):
+    assert p.filled_sessions(tmp_path)["rows"] == []
+    for filename,arms in [(p.FILE,["QQQ","NDX"]),(p.STUDY,["primary","control","challenger"])]:
+        with closing(p.ledger(tmp_path,filename)) as db,db:
+            for arm in arms:
+                for n in range(11):
+                    db.execute("INSERT INTO trials VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        ("2026-12-31" if n else "2026-12-30",arm,"bull_put",n,T+n,
+                         '{"legs":[["A",1]],"cash":30}',T+n,10,T+n+1 if n else None,
+                         "target" if n else "unresolved"))
+    first = p.filled_sessions(tmp_path)
+    assert first["days"] == ["2026-12-31","2026-12-30"]
+    assert first["more"] and len(first["rows"]) == 50
+    assert {x["portfolio"] for x in first["rows"]} == {"operational","primary","control","challenger"}
+    older = p.filled_sessions(tmp_path,offset=50)
+    assert not older["more"] and older["rows"] == p.filled_sessions(tmp_path,"2026-12-30")["rows"]
+    assert len(older["rows"])==5 and all(x["net"] is None for x in older["rows"])
+    assert all(x["status"]=="closed" and x["net"]==10 for x in first["rows"])

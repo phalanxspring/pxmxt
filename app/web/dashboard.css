@@ -817,3 +817,7 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 .labControls input{display:block;width:100%;accent-color:#ff4957}
 .paperLab .scenarioGraph{background:#09090c;overflow:auto;border:1px solid #72333a}
 .paperLab .scenarioGraph svg{display:block;width:100%;min-width:520px;max-width:980px;margin:auto;font:12px monospace}
+
+#results>.fillsArchive{min-width:0;border-bottom:1px solid #58242a;padding-bottom:12px;margin-bottom:14px}
+.fillsArchive .panel{max-height:42svh;overflow:auto;overflow-anchor:none}
+.fillsArchive th{position:sticky;top:0;background:#190c0e}

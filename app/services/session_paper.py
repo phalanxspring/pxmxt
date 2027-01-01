@@ -639,3 +639,36 @@ def open_holdings(root, now):
                     risk=x["risk"],target=x["target"],stop=x["stop"],marked=marked,
                     net=net if marked or exit_at else None,trigger=x.get("exit_signal")))
     return dict(day=day,positions=rows,closed=sorted(closed,key=lambda x:-x["closed"]),at=now)
+
+
+def filled_sessions(root, day=None, offset=0):
+    """Actual simulation entries only. Shadow replays and pending signals aren't fills."""
+    from app.services.managed_study import ARMS
+    days, rows = set(), []
+    for filename, sources in ((FILE, tuple(ROOTS)), (STUDY, ARMS)):
+        if not (root/filename).is_file():
+            continue
+        with closing(read(root/filename)) as db:
+            allowed = ",".join("?" for _ in sources)
+            where = f" FROM trials WHERE entered IS NOT NULL AND symbol IN ({allowed})"
+            days.update(d for d, in db.execute("SELECT DISTINCT day"+where, sources))
+            query = "SELECT day,symbol,style,entered,terms,closed,reason,net"+where
+            args = list(sources)
+            if day:
+                query += " AND day=?"
+                args.append(str(day))
+            query += " ORDER BY entered DESC, rowid DESC LIMIT ?"
+            for date,symbol,style,entered,raw,closed,reason,net in db.execute(query, (*args,offset+51)):
+                resolved = closed is not None and reason not in (None,"unresolved")
+                status = "closed" if resolved else "unresolved" if reason or closed else "open"
+                rows.append((entered, date, symbol if filename==STUDY else "operational",
+                             "QQQ" if filename==STUDY else symbol, style, raw, status,
+                             closed if resolved else None, net if resolved else None, reason if resolved else None))
+    rows.sort(key=lambda row: -row[0])
+    page = []
+    for entered,date,portfolio,symbol,style,raw,status,closed,net,reason in rows[offset:offset+50]:
+        terms = json.loads(raw)
+        page.append(dict(day=date,portfolio=portfolio,symbol=symbol,strategy=style,
+                         legs=terms["legs"],cash=terms["cash"],entered=entered,
+                         status=status,closed=closed,net=net,reason=reason))
+    return dict(days=sorted(days,reverse=True),rows=page,more=len(rows)>offset+50)

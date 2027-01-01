@@ -11,7 +11,7 @@
     if (!tab) {
       const tools=get('workspaceTool')
       if (![...tools.options].some(o=>o.value===name))
-        nav(['Risk','Trade outcomes','Paper orders','Fills'].includes(name)?'Holdings':'Discovery')
+        nav(['Risk','Paper orders','Fills & Outcomes'].includes(name)?'Holdings':'Discovery')
       tools.value=name
       check(tools.value===name,'available tool '+name)
       tools.dispatchEvent(new Event('change'))
@@ -118,6 +118,8 @@
       check(options.headers.Authorization==='Bearer synthetic','operations auth')
       if (options.method==='POST') {
         check(options.headers['X-Dashboard']==='operations','operations header')
+        if(JSON.parse(options.body).action==='fills')return Response.json({start:100,end:200,
+          rows:[{at:120,symbols:['BROKER-TEST'],cash:50,realized:null}]})
         return Response.json({sources:[{text:'<img> evidence'}],source:1,aspect:'risk'})
       }
       return Response.json({queue:{interactive:'Qwen',research:'Qwen'},inference:{},health:{},peers:[],
@@ -204,6 +206,9 @@
         recommendations:{reviews:2,abstained:0,unmatched:0,groups:day===days[0]?{all:score}:{}}},
         trend:day===days[0]?[{day,score}]:[{day,score:null}]}})
     }
+    if(url.startsWith('/dashboard/paper-session?fills=true')) return Response.json({history:{
+      days:['2026-12-31','2026-12-30'],rows:[{day:'2026-12-30',portfolio:'challenger',symbol:'QQQ',
+      strategy:'bull_put',legs:[['LEG-A',1]],entered:100,closed:101,net:10,cash:20,status:'closed'}]}})
     if (url==='/dashboard/paper-session?holdings=true') {
       const x={symbol:'QQQ',strategy:'bear_call',entered:100,marked:120,net:5,legs:[['ABC',1],['DEF',-1]],
         cash:24,fees:6.6,risk:82.6,target:5,stop:20}
@@ -661,12 +666,13 @@
     comparison.querySelector('.pairShortcuts button').click()
     for(let i=0;i<15 && comparison.querySelector('svg');i++) await tick()
     check(comparison.textContent.includes('No fully priced') && locked(),'empty comparison')
-    nav('Fills')
+    nav('Fills & Outcomes')
     await tick()
     check(last.includes('fills_only=true'),'fills filter')
     check(get('results').textContent.includes('Win · Max profit') && get('results').textContent.includes('Gross P/L $30.00'),'reported fill summary')
     check(get('results').textContent.includes('Below both strikes'),'saved Qwen review')
-    layout('Fills')
+    check(get('results').textContent.includes('Challenger') && get('results').textContent.includes('LEG-A') && get('results').textContent.includes('Shadow'),'automatic archive')
+    layout('Fills & Outcomes')
     nav('Discoveries')
     check(get('results').textContent.includes('P90 / P95'),'recent scans')
     layout('discoveries')
@@ -1239,10 +1245,13 @@
       fields.minimum_volume.value==='0' && streams.length===beforeClose &&
       get('stopLive').disabled,'paused close preserves ticker')
     press('Live Trading')
-    nav('Trade outcomes')
+    nav('Fills & Outcomes')
     await tick()
     check(desk.textContent.includes('C500') && desk.textContent.includes('No verified settlement'),'reported expiry')
-    layout('Trade outcomes')
+    layout('Fills & Outcomes')
+    press('Load last 30 days')
+    await tick()
+    check(desk.textContent.includes('BROKER-TEST') && !desk.textContent.includes('LEG-A'),'selected account fills')
     nav('Decision Desk')
     await tick()
     check(desk.textContent.includes('No qualifying trade') && desk.textContent.includes('missing liquidity') &&

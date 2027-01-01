@@ -23,7 +23,7 @@
   }
   const groups = {
     Workspace:['Discovery','Holdings','Risk','Notifications'],
-    History:['Trade outcomes','Paper orders','Discoveries','Fills'],
+    History:['Paper orders','Discoveries','Fills & Outcomes'],
     Research:['Historical Replay','News Intelligence','Market Intelligence','Qwen Decision History','Strategy Backtesting','Model Performance','Model Lab','AI Research','Operations','Closing Forecast','Decision Desk']
   }
   const paths = {
@@ -31,10 +31,9 @@
     Holdings:'M3 7h18v13H3zM8 7V4h8v3M3 12h18m-10 0v2h2v-2',
     Risk:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM12 7v5m0 4v.1',
     Notifications:'M5 10a7 7 0 0 1 14 0v4l2 3H3l2-3zM10 20q2 2 4 0',
-    'Trade outcomes':'M4 4h16v16H4zM7 12l3 3 7-7',
     'Paper orders':'M5 3h14v18H5zM9 8h6m-6 4h6m-6 4h4',
     Discoveries:'M4 10a8.5 8.5 0 1 1 1 7M4 5v5h5m3-3v6l4 2',
-    Fills:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
+    'Fills & Outcomes':'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m5 0 3 3 5-6',
     'Historical Replay':'M3 11a9 9 0 1 1 3 8M3 5v6h6M12 7v6l4 2',
     'News Intelligence':'M3 4h15v16H3zM7 8h7M7 12h7M7 16h4M18 9h3v11h-3',
     'Market Intelligence':'M5 3v4m0 8v5M3 7h4v8H3zM12 6v5m0 7v4m-2-11h4v7h-4zM19 2v3m0 8v5m-2-13h4v8h-4z',
@@ -117,8 +116,8 @@
       Testing:['Strategy Backtesting','Model Performance','Model Lab','Operations']
     },
     Holdings:{
-      Portfolio:['Holdings','Risk','Trade outcomes'],
-      Paper:['Paper orders','Fills']
+      Portfolio:['Holdings','Risk','Fills & Outcomes'],
+      Paper:['Paper orders']
     }
   }
   const toolPicker=add($('desk'),'select')
@@ -216,8 +215,8 @@
     watchBox.replaceChildren()
     clearStudies()
     selection=data.selected
-    if (active==='Trade outcomes') return show(active)
     ownerButton.textContent='•••• '+data.suffix
+    if (active==='Fills & Outcomes') return show(active)
     pollWatch()
   }
   ownerButton.onclick=async()=>{
@@ -297,7 +296,7 @@
         watchBox.style.minHeight=''
         currentHolding=null
         if (ticket) ticket.resetAccount()
-        if (active==='Trade outcomes') {
+        if (active==='Fills & Outcomes') {
           selection=data.selected || null
           return show(active)
         }
@@ -411,7 +410,7 @@
     add(watchBox,'p',watchMessage(data)+(data.at?' · '+watchTime(data.at):''),'ticketHint')
     if (data.history_unavailable) add(watchBox,'p','Reported outcomes unavailable. Broker positions remain visible.','amber')
     if (data.rows?.some(r=>r.reported_expiry) && active==='Holdings')
-      button(watchBox,'View reported expiry in history',()=>show('Trade outcomes'))
+      button(watchBox,'View reported expiry in history',()=>show('Fills & Outcomes'))
     if (data.skipped) add(watchBox,'p',data.skipped+' unverified positions. Coverage incomplete.','amber')
     if (data.running) add(watchBox,'small','Server active after sign-out · Execution disabled')
     if (data.news && (data.news.breaking || data.news.window || data.news.conflict)) {
@@ -942,6 +941,7 @@
     $('paperMode').setAttribute('aria-pressed',String(!live))
     $('liveNotice').hidden = !live
     for (const item of document.querySelectorAll('.paperOnly')) item.hidden = live
+    if (active==='Fills & Outcomes') return show(active)
     if (live && paperScreen) {
       if (active==='Discovery') {
         reset()
@@ -1370,7 +1370,7 @@
     watchBox.after(paperBox)
     add(paperBox,'h2','Paper holdings')
     automaticPositions(add(paperBox,'section',null,'automaticHoldings'),version)
-    button(paperBox,'View closed fills',()=>show('Fills',true))
+    button(paperBox,'View closed fills',()=>show('Fills & Outcomes',true))
     button(paperBox,'Refresh paper positions',()=>paperHoldings())
     workingLimits(add(paperBox,'div'),version)
     try {
@@ -2254,24 +2254,129 @@
     const status=o?(o.result==='max_profit'?'Win · Max profit':'Loss · Max loss'):
       r.state==='manual_fill'?'Manual':'Simulation'
     tradeSummary(group,[
-      [label(t.strategy||'Spread'),t.symbol+' × '+t.quantity],
+      [r.state==='manual_fill'?(r.source==='user_reported_schwab'?'LIVE · Reported':'Manual · Unverified'):'PAPER · Manual',label(t.strategy||'Spread')+' · '+t.symbol+' × '+t.quantity],
       ['Short / Long',(q.short_strike??t.short_contract)+' / '+(q.long_strike??t.long_contract)],
       ['Expiry',t.expiration||'—'],['Entry',premium(r.fill_credit)],
       [status,o?money(o.gross_pnl):'Open']])
     add(group,'p','Short '+t.short_contract+' · Long '+t.long_contract)
     return group
   }
-  function fillHistory(rows,closed) {
-    button(results,closed?'All fills':'Closed fills only',()=>orders(0,!closed))
+  function automaticArchive(box) {
+    add(box,'h2','PAPER · Automatic portfolios')
+    const controls=add(box,'div',null,'opsForm')
+    const session=add(controls,'select')
+    session.setAttribute('aria-label','Paper session · Eastern')
+    session.add(new Option('All sessions',''))
+    const body=add(box,'div')
+    let generation=0
+    async function page(offset=0) {
+      const id=++generation
+      body.textContent='Loading paper fills…'
+      const day=session.value
+      try {
+        const {history:h}=await privateRead('paper-session?fills=true&offset='+offset+
+          (day?'&day='+encodeURIComponent(day):''),null,AbortSignal.timeout(15000))
+        if (!body.isConnected||generation!==id) return
+        if (!day) {
+          session.length=1
+          for (const date of h.days) session.add(new Option(date,date))
+        }
+        body.replaceChildren()
+        add(body,'p',(day||h.days.length+' sessions')+' · One contract per leg · Closed net P/L includes modeled costs. Shadow replays are excluded from fills.')
+        table(['Session ET','Mode','Portfolio','Shadow','Ticker','Strategy','Outcome','Net P/L','Entry','Exit','Entry cash','Legs'],
+          h.rows.map(x=>[x.day,'PAPER',x.portfolio[0].toUpperCase()+x.portfolio.slice(1),'No',x.symbol,label(x.strategy),
+            x.reason||label(x.status),money(x.net),stamp(x.entered*1000),x.closed?stamp(x.closed*1000):'—',
+            money(x.cash),x.legs.map(([id,s])=>(s>0?'Buy ':'Sell ')+id).join(' / ')]),body)
+        if(offset) button(body,'Newer paper fills',()=>page(offset-50))
+        if(h.more) button(body,'Older paper fills',()=>page(offset+50))
+      } catch {if(id===generation) body.textContent='Paper history unavailable. Refresh to retry.'}
+    }
+    session.onchange=()=>page()
+    page()
+  }
+  function brokerArchive(box) {
+    add(box,'h2','LIVE · Selected Schwab account · Read only')
+    add(box,'p','Valid trade transactions only · Cash flow is separate from realized P/L. Availability depends on Schwab history.')
+    const body=add(box,'div',null,'privateStudy')
+    async function windowOfTrades(before=null) {
+      const selected=selection
+      body.replaceChildren()
+      if(!selected) return add(body,'p','Choose a linked account in the header.')
+      const pane=add(body,'div','Loading Schwab transactions…')
+      try {
+        const r=await privateRead('operations',{action:'fills',selected,before},AbortSignal.timeout(30000))
+        if(!pane.isConnected||selected!==selection) return
+        pane.replaceChildren()
+        add(pane,'p',stamp(r.start*1000)+' to '+stamp(r.end*1000)+' · '+r.rows.length+' transactions')
+        button(pane,'Previous 30 days',()=>windowOfTrades(r.start))
+        if(before) button(pane,'Next 30 days',()=>windowOfTrades(Math.min(before+2592000,Math.floor(Date.now()/1000)-1)))
+        const list=add(pane,'div')
+        function page(i) {
+          list.replaceChildren()
+          table(['Time','Mode','Portfolio','Shadow','Symbols','Cash flow','Realized P/L'],r.rows.slice(i,i+50).map(x=>
+            [stamp(x.at),'LIVE',ownerButton.textContent,'No',x.symbols.join(', ')||'—',money(x.cash),money(x.realized)]),list)
+          if(i) button(list,'Newer transactions',()=>page(i-50))
+          if(i+50<r.rows.length) button(list,'Older transactions',()=>page(i+50))
+        }
+        page(0)
+      } catch {pane.textContent='Schwab history unavailable. Check the selected account and System Health.'}
+    }
+    body.before(button(box,'Load last 30 days',()=>windowOfTrades()))
+  }
+  async function reportedArchive(box) {
+    add(box,'h2','LIVE · Reported trade outcomes')
+    add(box,'p','Selected account · Owner reports only · Shadow: No. No verified settlement, realized P/L or model score is inferred.')
+    const body=add(box,'div',null,'privateStudy')
+    const pane=add(body,'div','Loading outcomes…')
+    try {
+      const data=await privateRead('holdings?history=true',null,AbortSignal.timeout(10000))
+      if(!pane.isConnected) return
+      pane.replaceChildren()
+      table(['Reported','Symbol','Strategy','Expiry','Short call','Long call','Quantity','Outcome','Source'],
+        data.records.map(r=>[stamp(r.requested*1000),r.symbol,label(r.strategy),
+          r.expiry,r.short,r.long,r.quantity,label(r.outcome),label(r.source)]),pane)
+    } catch {pane.textContent='Reported outcomes unavailable for this account.'}
+  }
+  function fillsPage(closed) {
+    reset()
+    if(!liveView) automaticArchive(add(results,'section',null,'fillsArchive'))
+    brokerArchive(add(results,'section',null,'fillsArchive'))
+    reportedArchive(add(results,'section',null,'fillsArchive'))
+    if(liveView) return
+    const box=add(results,'section')
+    add(box,'h2','Manual receipts · Shadow: No')
+    const body=add(box,'div')
+    async function page(index,only) {
+      body.replaceChildren()
+      const panel=add(body,'div','Loading receipts…')
+      try {
+        const rows=await privateReadReceipt(index,only)
+        if(!panel.isConnected) return
+        panel.replaceChildren()
+        fillHistory(rows,only,panel,page)
+        if(index) button(panel,'Previous',()=>page(index-1,only))
+        if(rows.length===20) button(panel,'Next',()=>page(index+1,only))
+      } catch {panel.textContent='Manual receipts unavailable.'}
+    }
+    page(0,closed)
+  }
+  async function privateReadReceipt(index,only) {
+    const response=await fetch(paperPath+'/orders?offset='+index*20+'&fills_only=true'+(only?'&reported_only=true':''),
+      {method:'GET',headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000),credentials:'omit',redirect:'error',cache:'no-store'})
+    if(!response.ok) throw response.status
+    return response.json()
+  }
+  function fillHistory(rows,closed,panel,page) {
+    button(panel,closed?'All fills':'Reported closes only',()=>page(0,!closed))
     const reports=rows.filter(r=>r.outcome)
     const wins=reports.filter(r=>r.outcome.result==='max_profit').length
     const gross=reports.reduce((sum,r)=>sum+r.outcome.gross_pnl,0)
     if (reports.length) {
-      add(results,'h2','This page · '+wins+' won / '+(reports.length-wins)+' lost · Gross P/L '+money(gross))
-      note('User-reported outcomes before fees · Fees unknown · Excluded from model scores')
+      add(panel,'h2','This page · '+wins+' won / '+(reports.length-wins)+' lost · Gross P/L '+money(gross))
+      add(panel,'p','User-reported outcomes before fees · Fees unknown · Excluded from model scores')
     }
-    if (!rows.length) note('No fills on this page.')
-    const list=add(results,'div',null,'receiptList')
+    if (!rows.length) add(panel,'p','No fills on this page.')
+    const list=add(panel,'div',null,'receiptList')
     for (const r of rows) {
       const group=receiptRow(list,r)
       const source=r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):
@@ -3407,12 +3512,10 @@
     box.ontoggle=()=>{clearTimeout(timer);if(box.open) loadSession(days.value)}
   }
   function orders(page=0,closed=false) {
-    const fills=active==='Fills'
-    load(paperPath+'/orders?offset='+page*20+(fills?'&fills_only=true':'')+(closed?'&reported_only=true':''),rows=>{
+    if(active==='Fills & Outcomes') return fillsPage(closed)
+    load(paperPath+'/orders?offset='+page*20+(closed?'&reported_only=true':''),rows=>{
       note('Paper simulations and user-reported fills · Manual timestamps show when recorded · Page '+(page+1))
-      if (!fills) {sessionReport();portfolioLimits();closingReport();researchBoard();shadowReport();paperLab();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()}
-      if (fills) fillHistory(rows,closed)
-      else {
+      sessionReport();portfolioLimits();closingReport();researchBoard();shadowReport();paperLab();integrationReport();comparisonReport();profitabilityReport();recoveryReport();periodReturns()
       table(['Processed','Ticker','Strategy','Long / Short','Qty','Limit','Fill','Status'],
         rows.map(r=>[stamp(r.processed_at),r.ticket.symbol,label(r.ticket.strategy),
           r.ticket.long_contract+' / '+r.ticket.short_contract,r.ticket.quantity,
@@ -3420,7 +3523,6 @@
           r.state==='manual_fill'?(r.source==='user_reported_schwab'?'Schwab · User reported':'Manual · User reported'):(r.research_only?'Research · ':'')+(r.state==='working'?'Working · '+waitReason(r):label(r.state))]))
       const list=results.querySelector(':scope > .panel')
       if (list && rows.some(r=>r.state==='working')) followOrders(list,rows)
-      }
       if (page) button(results,'Previous',()=>orders(page-1,closed))
       if (rows.length===20) button(results,'Next',()=>orders(page+1,closed))
     })
@@ -6673,17 +6775,6 @@
       button(filters,'Refresh forecast',()=>show(view))
       return load('/dashboard/strike-forecast?full=true',drawClosing)
     }
-    if (view==='Trade outcomes') {
-      button(filters,'Refresh',()=>show('Trade outcomes'))
-      return load('/dashboard/holdings?history=true',data=>{
-        if (!liveView) button(results,'View closed fills',()=>show('Fills',true))
-        add(results,'h2','Reported trade outcomes')
-        note('Selected account · Owner reports only. No verified settlement, realized P/L or model score is inferred.')
-        table(['Reported','Symbol','Strategy','Expiry','Short call','Long call','Quantity','Outcome','Source'],
-          data.records.map(r=>[stamp(new Date(r.requested*1000).toISOString()),r.symbol,label(r.strategy),
-            r.expiry,r.short,r.long,r.quantity,label(r.outcome),label(r.source)]))
-      })
-    }
     if (view === 'Discovery') {
       const preset = add($('title'),'small','Checking market hours…')
       preset.id = 'sessionPreset'
@@ -6754,7 +6845,7 @@
       add(tools,'button','Scan once').value = 'once'
       checkSchedule()
     }
-    if (view==='Paper orders' || view==='Fills') orders(0,closed===true)
+    if (view==='Paper orders' || view==='Fills & Outcomes') orders(0,closed===true)
     if (view==='Notifications') alerts()
     if (view==='System health') health()
   }
@@ -7025,7 +7116,7 @@
   filters.onsubmit = event => {
     event.preventDefault()
     const args = new URLSearchParams(new FormData(filters))
-    if (active==='Paper orders' || active==='Fills') return orders()
+    if (active==='Paper orders' || active==='Fills & Outcomes') return orders()
     if (groups.Research.includes(active)) return runResearch(args)
     if (active==='Notifications') return alerts()
     if (active==='System health') return health()

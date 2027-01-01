@@ -249,6 +249,8 @@ def test_automatic_holdings_boundary(public,monkeypatch,tmp_path):
     from app.api.routes.ticket import paired
     from app.hosted import app
     from app.services import session_paper
+    archive="/dashboard/paper-session?fills=true"
+    assert public.get(archive).status_code==401
     path="/dashboard/paper-session?holdings=true"
     assert public.get(path).status_code==401
     assert public.post(path,json={}).status_code==405
@@ -258,6 +260,11 @@ def test_automatic_holdings_boundary(public,monkeypatch,tmp_path):
     result=public.get(path)
     assert result.json()["execution_allowed"] is False
     assert result.json()["holdings"]["positions"]==[]
+    assert public.get(archive+"&holdings=true").status_code==422
+    assert public.get(archive+"&offset=-1").status_code==422
+    saved=public.get(archive+"&day=2026-12-31")
+    assert saved.json()==dict(execution_allowed=False,history=dict(days=[],rows=[],more=False))
+    assert "no-store" in saved.headers["cache-control"]
     assert "no-store" in result.headers["cache-control"]
 
 

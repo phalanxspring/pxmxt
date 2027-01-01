@@ -345,7 +345,7 @@ def benchmark(data):
                                                 and errors[-1]<min(errors[:3])))
 
 
-def trades(owner,selected):
+def trades(owner,selected,*,fills=False,before=None):
     from datetime import timedelta
     import re
     from app.data.providers.accounts import activity
@@ -358,6 +358,8 @@ def trades(owner,selected):
             raise broker.Expired()
         number,key = matches[0]
         now = datetime.now(timezone.utc)
+        if fills:
+            now = datetime.fromtimestamp(before,timezone.utc) if before else now.replace(microsecond=0)
         start = now-timedelta(days=30)
         rows = broker.fetch(client,client.get_transactions,key,start_date=start,end_date=now,
                             transaction_types=[client.Transactions.TransactionType.TRADE])
@@ -371,11 +373,16 @@ def trades(owner,selected):
                 item.kind!="TRADE" or not start<=item.occurred_at<=now):
             raise ValueError()
         seen.add(item.reference)
+        if fills and (item.status!="VALID" or item.occurred_at==now):
+            continue
         symbols = sorted({s for s in item.symbols if re.fullmatch(r"[A-Z$./][A-Z0-9 ./$-]{0,31}",s)})
         result.append(dict(at=item.occurred_at.isoformat(),symbols=symbols,
                            status=item.status if item.status in ("VALID","PENDING","INVALID") else "Other",
                            cash=None if item.cash_flow is None else float(item.cash_flow),
                            realized=None if item.realized_pnl is None else float(item.realized_pnl)))
+    if fills:
+        return dict(start=int(start.timestamp()),end=int(now.timestamp()),execution_allowed=False,
+                    rows=sorted(result,key=lambda r:r["at"],reverse=True))
     known = [r["realized"] for r in result if r["realized"] is not None and r["status"]=="VALID"]
     return dict(total=len(result),reported=len(known),wins=sum(x>0 for x in known),
                 realized=sum(known) if known else None,

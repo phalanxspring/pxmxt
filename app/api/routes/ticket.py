@@ -234,7 +234,8 @@ def ai_dashboard(claims: dict = Depends(get_current_user), shadow_only: bool = F
 
 class Study(BaseModel):
     model_config = ConfigDict(strict=True,extra="forbid",allow_inf_nan=False)
-    action: Literal["ask","stress","trades"]
+    action: Literal["ask","stress","trades","fills"]
+    before: int | None = Field(default=None, ge=2592001, le=4102444800)
     selected: str | None = Field(default=None,pattern="^[a-f0-9]{64}$")
     question: str | None = Field(default=None,min_length=1,max_length=400)
     move: float = Field(default=-5,ge=-40,le=40)
@@ -293,7 +294,11 @@ async def study(request: Request,owner: str = Depends(paired)):
             state = monitor.status(owner,args.action=="stress")
             if not args.selected or args.selected!=state.get("selected"):
                 raise HTTPException(409)
-            if args.action=="trades":
+            if args.action=="fills":
+                if args.before and args.before>datetime.now(timezone.utc).timestamp():
+                    raise HTTPException(422)
+                data = await run_in_threadpool(trades,owner,args.selected,fills=True,before=args.before)
+            elif args.action=="trades":
                 data = await run_in_threadpool(trades,owner,args.selected)
             else:
                 data = await run_in_threadpool(stress,state,datetime.now(timezone.utc),args.move/100,args.iv/100)
@@ -421,8 +426,19 @@ def discovery_bars(symbol: str = Query(min_length=1,max_length=15), owner: str =
 @router.get("/paper-session")
 def paper_session(owner: str = Depends(paired), day: str | None = Query(None,pattern=r"^\d{4}-\d{2}-\d{2}$"),
                   start: date | None = None, end: date | None = None, integration: bool = False,
-                  holdings: bool = False, recovery: bool = False, profitability: date | None = None):
+                  holdings: bool = False, recovery: bool = False, profitability: date | None = None,
+                  fills: bool = False, offset: int = Query(0,ge=0,le=1_000_000)):
     from app.services import session_paper
+    if fills:
+        import sqlite3
+        if holdings or recovery or integration or start or end or profitability:
+            raise HTTPException(422)
+        try:
+            history = session_paper.filled_sessions(session_paper.ROOT,day,offset)
+        except (sqlite3.Error,OSError,ValueError,KeyError,TypeError):
+            raise HTTPException(503,"Paper fill history unavailable.") from None
+        return JSONResponse(dict(execution_allowed=False,history=history),
+                            headers={"Cache-Control":"private, no-store"})
     if profitability is not None:
         import sqlite3
         from app.services import qqq_profit

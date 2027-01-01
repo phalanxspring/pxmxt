@@ -77,10 +77,10 @@ function installDesk(){
   if(selected!==view){selected=view;if(focus)unfocus()}
   markCurrent()
   for(const b of nav.querySelectorAll('[data-view]')){
-   b.disabled=!paper()&&['Paper orders','Fills'].includes(b.dataset.view)
+   b.disabled=!paper()&&b.dataset.view==='Paper orders'
   }
   const isDiscovery=view==='Discovery'
-  tools.hidden=!isDiscovery&&!(paper()&&['Holdings','Fills'].includes(view))
+  tools.hidden=!isDiscovery&&!(paper()&&['Holdings','Fills & Outcomes'].includes(view))
   chart.hidden=!isDiscovery
   if(!isDiscovery&&body.classList.contains('pxWide')){body.classList.remove('pxWide');chart.textContent='Expand chart'}
  }
@@ -97,7 +97,7 @@ function installDesk(){
   if(view==='Discovery')return $('#discoveryTab').click()
   const available=()=>Array.from(tool.options).some(o=>o.value===view)
   if(!available()){
-   const hold=['Risk','Trade outcomes','Paper orders','Fills'].includes(view)
+   const hold=['Risk','Paper orders','Fills & Outcomes'].includes(view)
    const tab=[...document.querySelectorAll('.workspaceTabs button')].find(b=>b.textContent===(hold?'Holdings':'Discovery'))
    tab?.click()
   }
@@ -141,7 +141,7 @@ function installDesk(){
  folder('TRADING')
  action(nav,'Trade Ticket',()=>openManual())
  action(nav,'Trade Intelligence',openTrade)
- item('Orders','Paper orders');item('Fills');item('Risk');item('Trade outcomes')
+ item('Orders','Paper orders');item('Fills & Outcomes');item('Risk')
  folder('PERFORMANCE')
  action(nav,'Operational models',openOperational)
  action(nav,'Shadow models',openShadow)

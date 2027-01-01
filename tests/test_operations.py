@@ -97,6 +97,16 @@ def test_trades(monkeypatch):
     monkeypatch.setattr(broker,"fetch",fake)
     result = ops.trades("owner","y!!")
     assert result["realized"] is None and result["rows"][0]["cash"]==15
+    end = datetime(2025,12,31,tzinfo=timezone.utc)
+    def archive(*args,**kwargs):
+        assert kwargs["end_date"]==end and kwargs["start_date"]==end-timedelta(days=30)
+        return [dict(record,activityId=i,time=(end-timedelta(hours=i)).isoformat(),
+                     status="PENDING" if i==1 else "VALID") for i in range(104)]
+    monkeypatch.setattr(broker,"fetch",archive)
+    page = ops.trades("owner","y!!",fills=True,before=int(end.timestamp()))
+    assert len(page["rows"])==102 and page["execution_allowed"] is False
+    assert set(page["rows"][0])=={"at","symbols","cash","realized","status"}
+    monkeypatch.setattr(broker,"fetch",fake)
     record["accountNumber"]="123"
     with pytest.raises(ValueError):
         ops.trades("owner","y!!")
