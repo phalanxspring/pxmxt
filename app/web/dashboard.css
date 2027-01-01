@@ -821,3 +821,30 @@ summary.tradeSummary:hover,details[open]>summary.tradeSummary{background:#291317
 #results>.fillsArchive{min-width:0;border-bottom:1px solid #58242a;padding-bottom:12px;margin-bottom:14px}
 .fillsArchive .panel{max-height:42svh;overflow:auto;overflow-anchor:none}
 .fillsArchive th{position:sticky;top:0;background:#190c0e}
+
+.nas-tools{display:flex;align-items:center;gap:5px;flex:none}
+.nas-tools>button{cursor:pointer;border:1px solid #65303a;background:#180e11;color:#fff;border-radius:6px;padding:8px 10px;font:600 14px/1.25 Arial,sans-serif}
+.nas-tools>button:hover,.nas-tools a:hover{color:#ff8491;border-color:#ff5260}
+.nas-tools [popover]{position:fixed;inset:74px auto auto 4vw;margin:0;width:min(320px,92vw);max-height:75vh;overflow:auto;box-sizing:border-box;background:#120d0f;border:1px solid #76323c;border-radius:10px;box-shadow:0 10px 40px #000b;color:white;padding:20px;text-align:left;font:15px/1.5 Arial,sans-serif;white-space:normal}
+.nas-tools [popover]:not(:popover-open){display:none}
+.nas-tools [popover]:popover-open{display:block}
+.nas-tools [popover] :is(a,span,small){display:block;padding:11px 0;margin:0;color:#ff8993;text-decoration:none}
+.nas-tools [popover] a{color:white;border-top:1px solid #493338}
+.nas-tools [popover] a:hover{color:#ff8993}
+.nas-tools [popover] h2{font:600 20px Arial,sans-serif;color:white}
+.nas-tools [popover] p{color:#ccc}
+.nas-tools :focus-visible{outline:2px solid #ff8993;outline-offset:2px}
+body:not(.signed)>header>.nas-tools[data-nas-app="PXM-XT"]{display:none}
+.nas-tools [popover] a>span{display:inline;color:#fa7986;padding:0}
+.nas-tools [popover] small{font:600 12px/1.5 monospace;letter-spacing:.07em;text-transform:uppercase}
+.nas-tools [popover] [aria-current]{border-top:1px solid #493338;font-weight:600}
+.nas-tools [popover] h2,.nas-tools [popover] p{margin:10px 0;line-height:1.45}
+.nas-tools[data-nas-app="Files"] [popover]{inset:64px 3vw auto auto}
+.nas-tools[data-nas-app="Remote Desktop"]{position:fixed;right:10px;top:10px;z-index:10000;background:#0c090a;border-radius:8px;padding:4px}
+.nas-tools[data-nas-app="Remote Desktop"] [popover]{inset:62px 3vw auto auto}
+body:has(.client-body):not(:has(#guac-menu.open)) .nas-tools[data-nas-app="Remote Desktop"]{display:none}
+@media(max-width:650px){
+ .nas-tools>button{padding:7px 6px;font-size:12px;min-width:0}
+ .nas-tools [popover]{max-height:calc(100dvh - 90px)}
+}
+body:not(:has(.client-body)) .nas-tools[data-nas-app="Remote Desktop"]{right:50%;transform:translateX(50%)}

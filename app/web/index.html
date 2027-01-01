@@ -12,6 +12,12 @@
 <button id="menu" hidden aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
 <strong class="brand"><svg viewBox="0 0 36 32" aria-hidden="true"><path d="M1 26 12 6h6L7 26zm10 0L22 6h6L17 26zm10 0 8-14 4 7-4 7z" fill="currentColor" stroke="none"/></svg>PXMX-T</strong>
+<div class="nas-tools" data-nas-app="PXM-XT">
+<button type="button" popovertarget="nas-switcher" aria-label="Switch applications">⠿ Apps</button>
+<section popover="auto" id="nas-switcher" aria-label="Applications"><small>NASDAQ / Applications</small><a href="https://www.nasdaq.it.com/applications/" target="_blank" rel="noopener noreferrer">Applications<span aria-hidden="true"> ↗</span></a><span aria-current="page">PXM-XT · Current</span><a href="https://files.nasdaq.it.com/" target="_blank" rel="noopener noreferrer">Files<span aria-hidden="true"> ↗</span></a><a href="https://desktop.nasdaq.it.com/" target="_blank" rel="noopener noreferrer">Remote Desktop<span aria-hidden="true"> ↗</span></a></section>
+<button type="button" popovertarget="nas-session" aria-label="Portal session">Session</button>
+<section popover="auto" id="nas-session" aria-label="Portal session"><small>NASDAQ / Session</small><h2>YubiKey sign-in</h2><p>Each app checks your Authentik session. Sign out of each app separately. Disconnect open desktops in Guacamole.</p><a href="https://www.nasdaq.it.com/outpost.goauthentik.io/sign_out" target="_blank" rel="noopener noreferrer">Sign out of portal<span aria-hidden="true"> ↗</span></a></section>
+</div>
 <div id="tradingMode" role="group" aria-label="Trading mode" hidden>
 <button type="button" id="paperMode" aria-pressed="true">Paper Trading</button>
 <button type="button" id="liveMode" aria-pressed="false" aria-describedby="liveNotice">Live Trading</button>
