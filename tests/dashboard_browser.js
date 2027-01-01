@@ -266,6 +266,9 @@
     }
     if (url.startsWith('/dashboard/discovery-bars?')) {
       const symbol=new URL(url,location.href).searchParams.get('symbol')
+      if(url.includes('archive=true'))return Response.json({symbol,samples:[[Date.now()-360000,101.25]],
+        prices:{close:{price:102.50,at:Date.now()-720000},after:{price:101.25,at:Date.now()-360000}}})
+      if(closed && symbol==='QQQ')return Response.json({symbol,chart_scope:String(window.testWidth).padStart(32,'a'),bars:[],windows:[]})
       return Response.json({symbol,chart_scope:String(window.testWidth).padStart(32,'a'),prices:{close:{price:98.76,at:Date.parse('2026-12-24T18:00:00Z')},
         premarket:{price:99.12,at:Date.parse('2026-12-28T12:00:00Z')},after:null},windows:[],bars:Array.from({length:90},(_,i)=>[(Math.floor(Date.now()/60000)-90+i)*60000,99,101,98,100,1000])})
     }
@@ -1214,6 +1217,7 @@
     nav('Discovery')
     await tick()
     check(get('marketClock').textContent.includes('Until Market Open') && get('countdown').textContent.includes(':'),'countdown')
+    check(map.textContent.includes('Last close$102.50') && map.textContent.includes('ARCHIVE · VIEW ONLY') && get('stopLive').disabled,'idle QQQ archive')
     const fields = form.elements
     check(fields.symbol.value==='QQQ' && fields.strategies.value==='all_strategies' &&
       fields.maximum_loss.value==='5000' && fields.minimum_probability_of_profit.value==='40' &&
@@ -1221,6 +1225,7 @@
       !fields.min_dte && fields.max_dte.value==='0' && fields.max_dte.options.length===61,'closed preset')
     press('Start live')
     await tick()
+    check(map.textContent.includes('ARCHIVE · VIEW ONLY') && map.textContent.includes('After hours$101.25'),'empty minute response archive')
     const restored=map.querySelector('.savedDot')
     check(restored,'saved dots restored after switching tickers')
     restored.click()

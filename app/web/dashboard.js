@@ -1253,6 +1253,7 @@
       note((age>=0 && age<=15000 ? 'Recent snapshot' : 'Historical or unverified snapshot')+
         ' · Delay status unknown. Scan separately for eligible option legs.')
     })
+    if (marketState==='closed') paintMap(idleChart={symbol})
   }
   const paperPath = '/api/v1/paper'
   function premium(value) {
@@ -1723,12 +1724,29 @@
   }
   const sessionTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
     month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+  let idleChart
+  async function loadArchivedPrices(run,state) {
+    if(state.archiveRequested) return
+    state.archiveRequested=true
+    try {
+      const data=await privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)+'&archive=true',null,AbortSignal.timeout(10000))
+      if((!isRunning(run) && run!==idleChart) || run.chart!==state ||
+         data.symbol!==run.symbol || !data.samples?.length) return
+      state.archive=data
+      if(run===background || active!=='Discovery') return
+      refreshView(run,()=>paintMap(run))
+    } catch(e) {
+      if(e===401 && (run===feed || run===idleChart)) disconnect()
+    } finally {
+      if(run===idleChart && !state.archive) priceMap.textContent='No archived '+run.symbol+' price. Start live to request recent bars.'
+    }
+  }
   async function loadSessionPrices(run,state) {
     state.requested=Date.now()
     state.fetching=true
     try {
       const d=await privateRead('discovery-bars?symbol='+encodeURIComponent(run.symbol)+'&sessions=true',null,AbortSignal.timeout(15000))
-      if (run!==feed || run.chart!==state || d.symbol!==run.symbol || !Array.isArray(d.bars)) return
+      if (!isRunning(run) || run.chart!==state || d.symbol!==run.symbol || !Array.isArray(d.bars)) return
       if (/^[a-f0-9]{32}$/.test(d.chart_scope)) state.dotKey='pxmxt.dots.v1.'+d.chart_scope+'.'+run.symbol
       state.history=d.bars
       state.prices=d.prices
@@ -1738,8 +1756,10 @@
       if (e===401 && run===feed) disconnect()
     } finally {
       state.fetching=false
-      if (run===feed && run.chart===state && !state.history?.length && !run.points?.length)
+      if (run===feed && run.chart===state && !state.history?.length && !state.archive && !run.points?.length) {
+        loadArchivedPrices(run,state)
         priceMap.textContent='No recent '+run.symbol+' price available. Waiting for live data…'
+      }
     }
   }
   function refreshSessionPrices() {
@@ -1793,17 +1813,22 @@
     } catch {return []}
   }
   function paintMap(run) {
-    if (!run || feed!==run || run.intelligence) return
+    if (!run || (feed!==run && run!==idleChart) || run.intelligence) return
     priceMap.hidden=false
     const state=run.chart??={minutes:1,count:80,line:false,anchor:null}
-    if (!state.requested) loadSessionPrices(run,state)
+    if (run===idleChart || marketState==='closed') loadArchivedPrices(run,state)
+    if (run!==idleChart && !state.requested) loadSessionPrices(run,state)
     const historical=!(run.deadline>Date.now()) || run.retrying || !run.points?.length
     const points=historical?[]:run.points
     const bar=state.history?.at(-1)
     const sample=run.points?.at(-1)
     const archive=savedDots(run,state,sample,historical)
-    const useBar=bar && (!sample || sample.preview || bar[0]+60000>=sample.time)
-    const last=useBar && (historical || sample.preview)
+    const useBar=bar && (!sample || bar[0]+60000>=(Date.parse(sample.observed)||sample.time))
+    const archived=state.archive?.samples.at(-1)
+    const useArchive=archived && (historical || sample?.preview) &&
+      (!bar || archived[0]>bar[0]+60000) && (!sample || archived[0]>(Date.parse(sample.observed)||0))
+    const last=useArchive ? {...sample,price:archived[1],preview:true,observed:new Date(archived[0]).toISOString()}
+      : useBar && (historical || sample.preview)
       ? {...sample,price:bar[4],preview:true,observed:new Date(bar[0]+60000).toISOString()}
       : sample
     if (!last) {
@@ -1900,11 +1925,21 @@
       graph.onpointerleave=()=>state.cursor()
     }
     const {name,badge,intervals,style,reset,graph,readout,foot}=plot.chart
-    sessionStrip(plot.chart.strip,state.prices)
+    const prices={...state.prices}
+    let supplemented=false
+    for(const [key,entry] of Object.entries(state.archive?.prices||{})) {
+      if(entry && (!prices[key] || prices[key].at<entry.at)) {
+        prices[key]=entry
+        supplemented=true
+      }
+    }
+    plot.chart.strip.title=supplemented?'Includes archived Schwab observations · Eastern time · View only':'Completed one-minute bar closes · Eastern time · View only'
+    sessionStrip(plot.chart.strip,supplemented?prices:state.prices)
     name.textContent=run.symbol+'  '+money(last.price)
-    badge.textContent=historical?'HISTORY · VIEW ONLY':last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
+    badge.textContent=useArchive?'ARCHIVE · VIEW ONLY':historical?'HISTORY · VIEW ONLY':last.preview?'STALE · VIEW ONLY':'SCAN PRICE · ET'
     intervals.forEach((b,i)=>b.setAttribute('aria-pressed',String(state.minutes===[1,5,15,30][i])))
-    style.textContent=state.line?'Candles':'Line'
+    style.disabled=!state.history?.length && !!state.archive
+    style.textContent=style.disabled?'Samples':state.line?'Candles':'Line'
     reset.setAttribute('aria-pressed',String(!state.anchor))
     const step=state.minutes*60000
     const key=t=>Math.floor(t/step)*step
@@ -1920,10 +1955,16 @@
       }
     }
     for (const bar of state.history||[]) append(...bar,false)
+    const sampledOnly=!state.history?.length && !!state.archive
+    if (sampledOnly || useArchive) {
+      const cutoff=(state.history?.at(-1)?.[0]??0)+60000
+      for (const [at,price] of state.archive.samples)
+        if (sampledOnly || at>cutoff) append(at,price,price,price,price,null,true)
+    }
     const timeOf=p=>p.preview?(Date.parse(p.observed)||p.time):p.time
     const historyEnd=state.history?.at(-1)?.[0]??0
     for (const p of run.points||[]) {
-      if (timeOf(p)>=historyEnd+60000 && (!p.preview || !historyEnd))
+      if (timeOf(p)>=historyEnd+60000 && (!p.preview || !useBar && !useArchive))
         append(timeOf(p),p.price,p.price,p.price,p.price,null,true)
     }
     for (const d of archive) {
@@ -1979,8 +2020,8 @@
         path('M'+X+' 0V400','#2b2125')
       }
       if (b.v!=null) draw('rect',{x:X-w/2,y:400-65*b.v/volume,width:w,height:65*b.v/volume,fill:color,opacity:.48})
-      if (state.line) {
-        line+=(!i||b.t-visible[i-1].t>step?'M':'L')+X+' '+y(b.c)*4
+      if (state.line || sampledOnly) {
+        line+=(!i||b.t-visible[i-1].t>(sampledOnly?Math.max(step,360000):step)?'M':'L')+X+' '+y(b.c)*4
         draw('circle',{cx:X,cy:y(b.c)*4,r:2,fill:color})
       } else {
         path('M'+X+' '+y(b.h)*4+'V'+y(b.l)*4,color)
@@ -2049,7 +2090,7 @@
       node.setAttribute('aria-pressed',String(p===run.selectedPoint))
       if (node.dataset.sample===focus) node.focus({preventScroll:true})
     }
-    foot.textContent=(state.history?.length?'Schwab history · ':'Scan samples only · ')+(historical?'Last recorded · ':last.rows.length+' matches · Quote ')+stamp(last.observed)
+    foot.textContent=(useArchive?'Archived Schwab samples · ':state.history?.length?'Schwab history · ':'Scan samples only · ')+(historical||useArchive?'Last recorded · ':last.rows.length+' matches · Quote ')+stamp(last.observed)
     overlayCurve(run,plot)
   }
   function overlayCurve(run,plot) {
@@ -3581,6 +3622,7 @@
     }
   }
   function stopFeed() {
+    idleChart=null
     priceMap.hidden=true
     priceMap.replaceChildren()
     results.style.minHeight=''
@@ -4233,7 +4275,9 @@
         }
         return stopBackground()
       }
+      const keepChart=!run.intelligence && status===422 && marketState==='closed'
       stopFeed()
+      if(keepChart) paintMap(idleChart={symbol:run.symbol})
       return message(reason,true)
     }
     if (run!==background && !run.intelligence && detail?.code==='market_data_quality_rejected') button(results,'View latest quote',quote)
@@ -6682,6 +6726,8 @@
         else filters.requestSubmit()
       } else if (restart) queueFeed()
       else if (changed) emptyDiscovery()
+      if(closed && !feed && !resume && !restart && fields.symbol.value==='QQQ')
+        paintMap(idleChart={symbol:'QQQ'})
     }
     $('sessionPreset').textContent = closed ?
       'Market closed' :
@@ -7143,8 +7189,11 @@
       const route = all ? 'all/' : /^(long|short)_/.test(strategy) ? 'standalone/' : ''
       const suffix = route+symbol+'?'+args
       queueMicrotask(()=>showName(symbol))
-      if (event.submitter?.value==='once')
-        return load('/api/v1/opportunities/'+suffix,data=>discovery(data,null,null,suffix))
+      if (event.submitter?.value==='once') {
+        const request=load('/api/v1/opportunities/'+suffix,data=>discovery(data,null,null,suffix))
+        if (marketState==='closed') paintMap(idleChart={symbol})
+        return request
+      }
       reset()
       startDiscovery(symbol,suffix)
     } else {

@@ -109,3 +109,68 @@ def sessions(rows,now):
                     prices[name]=dict(price=indexed[t][4],at=t+60000)
                     break
     return dict(prices=prices,windows=windows)
+
+
+def archived(root, symbol, now):
+    """Display-only last trades, keyed by actual trade time, never synthetic OHLC."""
+    import json
+    import sqlite3
+    from contextlib import closing
+    from app.market_calendar import get_market_session, MarketCalendar
+    from app.market_time import EXCHANGE_TIMEZONE
+    from app.services import market_snapshots as snapshots, strike_desk
+    from app.services.exit_study import read
+
+    result = dict(samples=[], prices=dict(close=None, premarket=None, after=None))
+    if symbol not in snapshots.BASKET:
+        return result
+    end = now.timestamp()
+    start = end-7*86400
+    points = {}
+    batch = snapshots.BASKET.index(symbol)//80
+    try:
+        with snapshots.read(root) as db:
+            for raw, received in db.execute(
+                """SELECT body,received FROM quotes WHERE slot BETWEEN ? AND ?
+                   AND batch=? AND state='received' ORDER BY slot DESC LIMIT 2016""",
+                (start,end,batch)):
+                try:
+                    row = json.loads(raw)[symbol]
+                    price = snapshots.number(row["last"])
+                    at = snapshots.number(row["trade_at"])
+                    if row["realtime"] is True and price and at and start<=at<=received<=end:
+                        points.setdefault(int(at*1000),price)
+                except (ValueError,KeyError,TypeError):
+                    continue
+    except sqlite3.Error:
+        pass
+    days = {}
+    for i in range(8):
+        day = now.astimezone(EXCHANGE_TIMEZONE).date()-timedelta(days=i)
+        session = get_market_session(MarketCalendar.NYSE,day)
+        if session:
+            days[day]=session
+    if symbol=="QQQ":
+        recent = next((s for s in days.values() if s.market_close<=now),None)
+        if recent and recent.market_close.timestamp()>=start:
+            try:
+                with closing(read(root/strike_desk.FILE)) as db:
+                    row = db.execute("SELECT price FROM closes WHERE day=? AND received<=?",
+                                     (str(recent.session_date),end)).fetchone()
+                if row and snapshots.number(row[0]):
+                    at = int(recent.market_close.timestamp()*1000)
+                    result["prices"]["close"]=dict(at=at,price=row[0])
+                    points[at]=row[0]
+            except sqlite3.Error:
+                pass
+    for at,price in sorted(points.items()):
+        local = datetime.fromtimestamp(at/1000,EXCHANGE_TIMEZONE)
+        session = days.get(local.date())
+        if not session or not 4<=local.hour<20:
+            continue
+        result["samples"].append([at,price])
+        if local<session.market_open:
+            result["prices"]["premarket"]=dict(at=at,price=price)
+        elif local>session.market_close:
+            result["prices"]["after"]=dict(at=at,price=price)
+    return result

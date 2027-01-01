@@ -66,3 +66,30 @@ def test_summer_hours():
     prices=chart.sessions([[stamp-60000,1,1,1,1,1],[stamp,2,2,2,2,1]],at)['prices']
     assert prices['close']==dict(price=1,at=stamp)
     assert prices['after'] is None
+
+
+def test_holiday_archive(tmp_path):
+    from datetime import datetime
+    import json
+    from contextlib import closing
+    from app.services import market_snapshots as ms, strike_desk
+    def t(h):
+        return datetime.fromisoformat("2026-12-31T"+h+":00-05:00").timestamp()
+    now=datetime.fromisoformat("2027-01-01T02:00:00-05:00")
+    assert not chart.archived(tmp_path,"QQQ",now)["samples"]
+    with closing(ms.ledger(tmp_path)) as db,db:
+        for h,price,real in [("09:25",99,True),("15:55",100,True),("19:50",105,True),("19:55",999,False)]:
+            at=t(h)
+            row=dict(realtime=real,last=price,trade_at=at)
+            db.execute("insert into quotes values(?,?,?,?,?,?,?,?,?)",
+                ("2026-12-31","test",at,ms.BASKET.index("QQQ")//80,"received",at+3,1,0,json.dumps({"QQQ":row})))
+    assert chart.archived(tmp_path,"QQQ",now)["prices"]["close"] is None
+    with closing(strike_desk.ledger(tmp_path)) as db,db:
+        db.execute("insert into closes values(?,?,?)",("2026-12-31",101,t("17:00")))
+    result=chart.archived(tmp_path,"QQQ",now)
+    assert [r[1] for r in result["samples"]]==[99,100,101,105]
+    assert result["prices"]["close"]==dict(price=101,at=t("16:00")*1000)
+    assert result["prices"]["after"]["price"]==105
+    assert result["prices"]["premarket"]["price"]==99
+    assert not chart.archived(tmp_path,"SPY",now)["samples"]
+    assert not chart.archived(tmp_path,"QQQ",now.replace(day=10))["samples"]

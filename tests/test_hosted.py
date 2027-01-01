@@ -356,3 +356,18 @@ def test_shadow_board_private(public, monkeypatch, tmp_path):
     assert r.json()["execution_allowed"] is False
     assert set(r.json()["board"]["groups"]) == set(shadow_board.GROUPS)
     assert public.get(path+"&period=10000").status_code == 422
+
+
+def test_archive_chart_private_readonly(public,monkeypatch,tmp_path):
+    from app.api.routes.ticket import paired
+    from app.hosted import app
+    from app.services import qqq_history, discovery_chart
+    path="/dashboard/discovery-bars?symbol=QQQ&archive=true"
+    assert public.get(path).status_code==401
+    monkeypatch.setitem(app.dependency_overrides,paired,lambda:"paired")
+    monkeypatch.setattr(qqq_history,"ROOT",tmp_path)
+    monkeypatch.setattr(discovery_chart,"recent",lambda *_:1/0)
+    r=public.get(path)
+    assert r.status_code==200 and "no-store" in r.headers["cache-control"]
+    assert r.json()["execution_allowed"] is False and r.json()["samples"]==[]
+    assert public.post(path,json={}).status_code==405
