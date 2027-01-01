@@ -87,3 +87,9 @@ The existing 15-second GET /v1/models check now requests connection close and re
 The Windows timer measures the five-minute workload quiet period. NAS timers cover foreground and background grace only. Windows session eligibility, queue and inference locks, demand, protected hours, two signed guard checks and final local checks remain independent. Update agent after controller deployment using the verified installer in a fresh elevated Windows PowerShell 5.1 process.
 
 In guarded full shutdown mode, the controller schedules due model checks one to four seconds after a signed updated-agent poll, during the Windows ten-second pause. Checks can therefore be farther apart than 15 seconds. After 25 seconds without a poll the ordinary probe schedule resumes. The controller skips probes during the exclusive shutdown handoff. No socket is exempt from the Windows veto.
+
+### Guarded full shutdown wake policy · January 2027
+
+In Auto wake + shutdown only, the controller can automatically wake an offline PC during the NYSE protected window, from 75 minutes before open to 45 minutes after close. Outside the window, interactive inference and backlog counts cannot power on the machine. Explicit Wake PC and the independent Remmina wake utility remain available. Other modes retain their existing policies. This does not prevent firmware, peripheral, or external network wakes.
+
+The controller saves the reason for a dispatched wake in the last-action record and prints the category to its user journal. It records no request content. A dispatched wake still requires confirmation. Windows activity, demand, runnable jobs, cooldowns, and the inference lock continue to block shutdown independently.

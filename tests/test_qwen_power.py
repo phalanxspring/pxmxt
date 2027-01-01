@@ -284,7 +284,7 @@ def test_background_cooldown(clock,case,monkeypatch):
 
 @pytest.mark.parametrize("news,flow,backfill,window,interactive,wake",[
     (500,0,0,False,False,False),(100,4,5,False,False,False),
-    (100,5,5,False,False,True),(50,0,0,True,False,True),(50,0,0,False,True,True)])
+    (100,5,5,False,False,False),(50,0,0,True,False,True),(50,0,0,False,True,False)])
 def test_news_never_contributes_to_wake(clock,monkeypatch,news,flow,backfill,window,interactive,wake):
     sent=[]
     monkeypatch.setattr(p,"wake",lambda:sent.append(True))
@@ -390,3 +390,47 @@ def test_no_probe_during_guarded_handoff(clock,monkeypatch):
     clock.lease=(None,p.time.monotonic()+20)
     monkeypatch.setattr(p,"probe",lambda:pytest.fail("probe during handoff"))
     assert clock.tick()=="none"
+
+
+@pytest.mark.parametrize("instant,expected",[
+    ("2027-01-01T06:49:11+00:00",False),
+    ("2027-01-02T15:00:00+00:00",False),
+    ("2027-01-04T13:14:59+00:00",False),
+    ("2027-01-04T13:15:00+00:00",True),
+    ("2026-12-24T18:45:00+00:00",False),
+    ("2027-06-07T12:15:00+00:00",True),
+])
+def test_guarded_market_wake_boundary(instant,expected):
+    at=datetime.fromisoformat(instant)
+    now=at.timestamp()
+    work=dict(at=now,enabled=True,demand=now,active=1,queues=dict(news=68,flow=10,backfill=5))
+    wanted,reason=p.policy(now,work,"autodown",p.market(at),"unreachable","offline",0)
+    assert wanted is expected
+    if expected:
+        assert reason=="Market window"
+
+
+@pytest.mark.parametrize("mode,manual,trigger",[
+    ("autodown",True,"Manual wake"),("autodown",False,None),
+    ("wakeonly",False,"Interactive request"),("keep",False,"Keep awake")])
+def test_wake_provenance(clock,monkeypatch,mode,manual,trigger):
+    now=p.time.time()
+    calls=[]
+    monkeypatch.setattr(p,"wake",lambda:calls.append(True))
+    clock.mode=mode
+    clock.online="unreachable"
+    clock.contact=0
+    p.save("work",p.load("work")|dict(demand=now))
+    if manual:
+        p.save("command",dict(id="explicit",at=now,action="wake"))
+    assert clock.tick(True)=="none"
+    assert len(calls)==int(trigger is not None)
+    assert p.load("last").get("trigger")==trigger
+
+
+def test_guarded_demand_still_blocks_shutdown(clock):
+    clock.mode="autodown"
+    now=p.time.time()
+    p.save("work",p.load("work")|dict(demand=now))
+    assert clock.tick(True)=="none"
+    assert p.load("status")["reason"]=="Interactive request"

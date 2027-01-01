@@ -148,6 +148,11 @@ def policy(now,work,mode,window,online,agent,idle,quiet=0):
     pending=sum(work["queues"].values())
     if window:
         return True,"Market window"
+    # Guarded full shutdown is schedule-only. Never convert queued work
+    # or a high-priority inference into an unattended off-hours boot.
+    # Online demand still vetoes shutdown via the ordinary checks below.
+    if mode=="autodown" and online=="unreachable":
+        return False,"Waiting for market window or manual wake"
     if work["demand"] and now-work["demand"]<300:
         return True,"Interactive request"
     if pending-work["queues"].get("news",0)>=10:
@@ -190,7 +195,7 @@ class Controller:
         self.notice="Monitoring"
         self.worker=None
 
-    def start_wake(self,now):
+    def start_wake(self,now,trigger):
         if self.worker is not None and self.worker.poll() is None:
             return
         try:
@@ -198,11 +203,14 @@ class Controller:
         except OSError:
             self.notice="Wake worker unavailable"
             return
-        self.record(now,"wake")
+        self.record(now,"wake",trigger)
         self.notice="Checking PC"
 
-    def record(self,now,action):
+    def record(self,now,action,trigger=None):
         self.last=dict(at=now,action=action)
+        if trigger is not None:
+            self.last["trigger"]=trigger
+            print("Qwen wake dispatched:",trigger,flush=True)
         save("last",self.last)
         self.idle=now
         self.notice=action+" sent · awaiting verification"
@@ -264,7 +272,7 @@ class Controller:
                 self.idle=now
                 self.notice="Mode updated"
             elif action=="wake":
-                self.start_wake(now)
+                self.start_wake(now,"Manual wake")
             elif action in DOWN and self.mode!="keep":
                 self.request=(action,now+35,command["at"])
                 self.notice="Checking safeguards"
@@ -288,7 +296,7 @@ class Controller:
         since=now-self.last.get("at",0)
         if (self.mode in ("auto","keep","autosleep","wakeonly","autodown") and wanted and self.online=="unreachable"
                 and self.agent=="offline" and since>=600):
-            self.start_wake(now)
+            self.start_wake(now,reason)
         send="none"
         if self.request and self.request[0]=="shutdownnow":
             if not immediate or now>self.request[1]:
