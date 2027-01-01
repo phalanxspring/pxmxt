@@ -127,6 +127,7 @@ def load_trials(root,session,until,file,arms):
                 if not edge.finite(net):
                     raise ValueError
                 receipt(r,at,signal,underlying)
+            r["decision_spot"] = signal.get("spot")
             r["managed_pick"] = signal.get("managed_pick")
             flags,friction = gates(r,at,signal)
             r["contract"] = contract(r,root_symbol=underlying)
@@ -308,6 +309,19 @@ def step(engine,folder,now):
             delay=15 if now<end+120 else 60
         else:
             status["phase"]="settled"
+    from review import bullish_shadow
+    status["bullish_filter"] = "scheduled"
+    if session and day >= bullish_shadow.FIRST and status["phase"] in ("regular", "closed"):
+        try:
+            invalid = {a:v["invalid"] for a,v in report["portfolios"].items()}
+            result = bullish_shadow.study(engine.root, session, now, engine.trials, invalid)
+            save(folder, f"bullish-filter-{day}.json", result)
+            status["bullish_filter"] = now
+            if not result["prior_available"] or set(invalid) != set(ARMS) or any(
+                    p["invalid"] or p["total"]["unknown"] for p in result["portfolios"].values()):
+                status["errors"]["bullish_filter"] = "incomplete evidence"
+        except Exception as ex:
+            status["errors"]["bullish_filter"] = type(ex).__name__
     # Independent stream of research outputs. A failure cannot erase the base report.
     from review import regime_shadow
     status["managed_edge"]="scheduled"
